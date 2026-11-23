@@ -314,6 +314,8 @@ struct IslandWindow::Impl {
     // every expansion. Transitions are short time-based curves repainted by
     // CalendarTimer only while they run.
     static constexpr int CalendarDayHit=900,CalendarPrevHit=940,CalendarNextHit=941,CalendarTodayHit=942,CalendarAreaHit=950;
+    // 本 fork：架子卡片的剪贴板行，960 起，避开日历已用的 900/940-950。
+    static constexpr int ShelfRowHit=960;
     struct CalendarMotion { double start=-1; int direction=1; calendar::Date from{}; };
     calendar::Date calendarSelected{};
     std::optional<IslandAlmanacReading> almanacReading;
@@ -376,7 +378,9 @@ struct IslandWindow::Impl {
     float WidgetWidth(dynamic_island::ExpandedWidget value) const {
         using W=dynamic_island::ExpandedWidget;
         switch(value){case W::Music:return 232;case W::CalendarWeather:return display.calendarStyle==IslandCalendarStyle::ChineseAlmanac?IslandAlmanacWidth:300;
-        case W::Focus:return 130;case W::System:return 276;case W::Todos:return 232;case W::Clock:return 200;}
+        case W::Focus:return 130;case W::System:return 276;case W::Todos:return 232;case W::Clock:return 200;
+        // 本 fork：架子卡片与待办同宽，四行文字刚好放下。
+        case W::Shelf:return 232;}
         return 180;
     }
     float WidgetHeight(dynamic_island::ExpandedWidget value) const {
@@ -1234,6 +1238,61 @@ struct IslandWindow::Impl {
     // Today's to-dos, in the spirit of a Reminders widget: a header with a
     // completion ring, up to four rows (circle completes, title edits) and a
     // quiet "new" pill. Completed rows sink below open ones and are struck out.
+    // 本 fork 新增：架子卡片。只画最近几条复制内容，不画文件网格 ——
+    // 卡片窄，文件图标在 220 宽里挤不下名字，留作后续。
+    // 布局常量按卡片宽度取值，不复用旧版那套以整块灵动岛宽度为基准的坐标。
+    static constexpr int ShelfRows = 4;
+    static constexpr float ShelfRowHeight = 26;
+    void ShelfCard(WidgetRect card, float alpha) {
+        if (alpha <= .01f) return;
+        auto& c = *canvas;
+        const float x = card.x, y = card.y, w = card.width;
+        const auto& rows = view.shelfRows;
+        const std::wstring title = view.english ? L"Clipboard" : L"剪贴板";
+        const float titleWidth = c.MeasureText(title, 13, WidgetTextWeight::Semibold);
+        c.Text(title, {x, y, titleWidth + 2, 20}, 13, 0xffffff, alpha, WidgetTextWeight::Semibold);
+        const std::wstring summary = rows.empty() ? std::wstring{}
+            : std::to_wstring(rows.size()) + (view.english ? L" items" : L" 条");
+        c.Text(summary, {x + titleWidth + 8, y + 1, 90, 20}, 10.5f, 0xffffff, .42f * alpha,
+               WidgetTextWeight::Medium);
+        if (rows.empty()) {
+            // 空状态：与待办卡片同一套视觉语言。
+            c.AnnularSector(x + w / 2, y + 58, 13, 14.5f, 0, 360, 0xffffff, .22f * alpha);
+            c.Line(x + w / 2 - 4, y + 54, x + w / 2 + 4, y + 62, 0xffffff, .45f * alpha, 1.6f);
+            c.Line(x + w / 2 + 4, y + 54, x + w / 2 - 4, y + 62, 0xffffff, .45f * alpha, 1.6f);
+            c.Text(view.english ? L"Nothing copied yet" : L"还没有复制记录",
+                   {x, y + 80, w, 18}, 12, 0xffffff, .82f * alpha,
+                   WidgetTextWeight::Medium, WidgetTextAlign::Center);
+            c.Text(view.english ? L"Copy text to see it here" : L"复制文字后显示在这里",
+                   {x, y + 101, w, 16}, 10.5f, 0xffffff, .42f * alpha,
+                   WidgetTextWeight::Normal, WidgetTextAlign::Center);
+            return;
+        }
+        const std::size_t shown = std::min<std::size_t>(ShelfRows, rows.size());
+        for (std::size_t row = 0; row < shown; ++row) {
+            const auto& entry = rows[row];
+            const float top = y + 26 + static_cast<float>(row) * ShelfRowHeight;
+            // 行底：淡背景，给出可点击的范围感。
+            c.Rounded({x - 4, top, w + 8, ShelfRowHeight - 3}, 6, 0xffffff, .06f * alpha);
+            // 文本压成一行，超宽截断。
+            const std::wstring& line = entry.line;
+            const float textWidth = w - 30;
+            c.Text(FitWeightedText(c, line, textWidth, 11.5f, WidgetTextWeight::Normal),
+                   {x, top + 6, textWidth, 16}, 11.5f, 0xffffff, .92f * alpha);
+            // 固定过的用一个小圆点标记，和旧版的视觉提示一致。
+            if (entry.pinned)
+                c.AnnularSector(x + w - 6, top + ShelfRowHeight / 2 - 1, 0, 3, 0, 360,
+                                Green, alpha);
+            workspaceHits.push_back({{x - 4, top, w + 8, ShelfRowHeight - 3},
+                                     ShelfRowHit + static_cast<int>(row), {}});
+        }
+        if (rows.size() > shown) {
+            c.Text(view.english ? L"More in clipboard history" : L"更多记录在剪贴板历史",
+                   {x, y + 26 + static_cast<float>(shown) * ShelfRowHeight + 2, w, 14},
+                   9.5f, 0xffffff, .38f * alpha, WidgetTextWeight::Normal,
+                   WidgetTextAlign::Center);
+        }
+    }
     void TodoCard(WidgetRect card,float alpha) {
         if(alpha<=.01f)return;
         auto& c=*canvas;
@@ -1364,6 +1423,8 @@ struct IslandWindow::Impl {
             if(kind==W::CalendarWeather){CalendarCard(card,alpha);continue;}
             if(kind==W::Clock){ClockCard(card,alpha);continue;}
             if(kind==W::System){DrawIslandPerformanceCard(c,card,performanceSample,compactData,view.english,alpha);continue;}
+            // 本 fork：架子卡片。
+            if(kind==W::Shelf){ShelfCard(card,alpha);continue;}
             c.PushClip(card);
             const float inner=cardWidth-24,cx=x+cardWidth/2;
             if(kind==W::Music){
@@ -2128,6 +2189,13 @@ struct IslandWindow::Impl {
         Activity();
     }
     void Click(int hit) {
+        // 本 fork：架子卡片的一行。把 id 交回宿主去复制，窗口自己不动剪贴板。
+        if(hit>=ShelfRowHit&&hit<ShelfRowHit+ShelfRows){
+            const std::size_t index=static_cast<std::size_t>(hit-ShelfRowHit);
+            if(index<view.shelfRows.size()&&view.shelfCopy){const auto id=view.shelfRows[index].id;
+                const auto callback=view.shelfCopy;try{callback(id);}catch(...){}} 
+            return;
+        }
         if(hit>CalendarDayHit&&hit<=CalendarDayHit+31){EnsureCalendar();SelectCalendarDay({calendarYear,calendarMonth,hit-CalendarDayHit});return;}
         if(hit==CalendarPrevHit||hit==CalendarNextHit){ShiftCalendarMonth(hit==CalendarNextHit?1:-1);return;}
         if(hit==CalendarTodayHit){CalendarToday();return;}

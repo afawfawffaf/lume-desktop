@@ -15,6 +15,8 @@ add_library(lume-platform-windows STATIC
   platform/windows/local_settings_file_store.cpp
   platform/windows/todo/windows_local_time.cpp
   platform/windows/lx_sync_runner.cpp
+  # 本 fork：剪贴板与文件架子的数据层。
+  platform/windows/clipboard/clipboard_history.cpp
 )
 target_include_directories(lume-platform-windows PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-platform-windows PUBLIC cxx_std_17)

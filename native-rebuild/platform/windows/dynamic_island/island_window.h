@@ -15,11 +15,23 @@
 #include <vector>
 
 namespace lume::platform::windows {
+// 本 fork 新增：架子卡片的一行剪贴板内容。与旧版一样，页面只拿到字符串和
+// 标志位，不碰剪贴板本身，所以绘制不会阻塞。
+struct IslandShelfRow {
+    std::uint64_t id = 0;
+    std::wstring line;   // 已压成一行的文本
+    std::wstring when;   // "09:34" 之类，可为空
+    bool pinned = false;
+};
 struct IslandPresentation {
     dynamic_island::Media media;
     std::wstring time, date;
     unsigned remaining = 0;
     bool focusing = false, finished = false, english = false;
+    // 本 fork 新增：架子卡片的剪贴板行（不要文件网格），由会话在每次呈现前填入。
+    std::vector<IslandShelfRow> shelfRows;
+    // 点击某行时回调宿主复制，窗口自己不动剪贴板。
+    std::function<void(std::uint64_t)> shelfCopy;
 };
 // Ephemeral notifications never enter the todo store or reminder history.
 // Without an activation callback the capsule opens its full message inside

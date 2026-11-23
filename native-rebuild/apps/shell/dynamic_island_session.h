@@ -43,6 +43,10 @@ struct DynamicIslandSessionOptions {
     std::function<std::wstring()> previewWallpaper;
     // Optional display inventory port; production reads the connected Windows monitors.
     std::function<std::vector<platform::windows::IslandMonitor>()> monitors;
+    // 本 fork 新增：架子卡片的剪贴板数据。会话只读取宿主给的行，
+    // 不碰剪贴板本身；点击某行时把 id 交回宿主去复制。
+    std::function<std::vector<platform::windows::IslandShelfRow>()> shelfRows;
+    std::function<void(std::uint64_t)> shelfCopy;
     // Optional isolated voice ports. Production uses a dedicated WAV device;
     // verification can observe synchronized presentation without audible output.
     std::function<void(bool)> reminderVoice;

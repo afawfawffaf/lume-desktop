@@ -44,6 +44,7 @@
 #include "platform/windows/music_score_source.h"
 #include "platform/windows/lx_sync_runner.h"
 #include "apps/shell/music_page_session.h"
+#include "platform/windows/clipboard/clipboard_history.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/reminder/local_reminder_runtime.h"
 #include "platform/windows/shell_activation.h"
@@ -221,6 +222,26 @@ struct DesktopApplication::State {
             value.externalSetPlaying=[this](bool playing){systemMedia.SetPlaying(playing);};
         }
         value.openSettings=[this]{Open(ManagerPage::DynamicIsland);};
+        // 本 fork 新增：架子卡片的数据。只把已经压成一行的文本交给会话，
+        // 剪贴板本身只在宿主线程里读。
+        value.shelfRows=[this]{
+            std::vector<platform::windows::IslandShelfRow> rows;
+            for(const auto& entry:clipboardHistory.Rows()){
+                platform::windows::IslandShelfRow row;
+                row.id=entry.id;
+                row.line=platform::windows::clipboard::ToLine(entry.text,60);
+                row.pinned=entry.pinned;
+                rows.push_back(std::move(row));
+            }
+            return rows;
+        };
+        value.shelfCopy=[this](std::uint64_t id){
+            for(const auto& entry:clipboardHistory.Rows()){
+                if(entry.id!=id)continue;
+                platform::windows::clipboard::CopyToClipboard(entry.text);
+                return;
+            }
+        };
         value.previewWallpaper=[] {
             wchar_t executable[32768]{};
             const auto length=GetModuleFileNameW(nullptr,executable,32768);
@@ -657,6 +678,20 @@ struct DesktopApplication::State {
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
 
+    // ---- 剪贴板历史（本 fork 新增）-----------------------------------------
+    // 每次唤醒采样一次。序号只在有程序写入剪贴板时才变，所以没变化时几乎零开销。
+    void DrainClipboard(){
+        const auto sequence = GetClipboardSequenceNumber();
+        if(sequence == clipboardSequence) return;
+        clipboardSequence = sequence;
+        if(!clipboardEnabled) return;
+        if(const auto entry = platform::windows::clipboard::Read()) {
+            clipboardHistory.Add(entry->text);
+            // 新内容进列表后立刻让卡片重画，否则要等下一次别的状态变化。
+            PostCurrentState();
+        }
+    }
+
     // ---- 桌面歌词大卡片（本 fork 新增）-------------------------------------
     // 卡片开在桌面层，像组件一样记住自己的矩形。打开不阻塞壳层：页面先空着，
     // 脚本就绪后再要快照。
@@ -1039,6 +1074,8 @@ struct DesktopApplication::State {
     void DrainPendingWork(){
         DrainMaterialCapturePermission();
         DrainReport();
+        // 本 fork 新增：剪贴板采样。序号没变时直接返回，开销可忽略。
+        DrainClipboard();
         while(!musicCommands.empty()) {
             const auto command=musicCommands.front();musicCommands.pop_front();
             if(const auto state=music.HandlePage(command))Post(*state);
@@ -1286,6 +1323,10 @@ struct DesktopApplication::State {
     std::wstring lxSyncScript, lxSyncOutput;
     bool lxSyncActive=false;
     nlohmann::json lxSyncState={{"active",false},{"stage","download"},{"done",0},{"total",0}};
+    // 本 fork 新增：剪贴板历史。架子卡片读它，复制回填也走它。
+    lume::platform::windows::clipboard::History clipboardHistory;
+    unsigned long clipboardSequence=0;
+    bool clipboardEnabled=true;
     MusicLibraryCoordinator musicLibraryCoordinator{
         !options.musicLibrary.root.empty(),
         {
