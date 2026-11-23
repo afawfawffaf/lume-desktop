@@ -22,6 +22,22 @@ using Json = nlohmann::json;
 
 constexpr std::size_t kMaxImportPaths = 256;
 constexpr std::size_t kMaxScanFiles = 1024;
+
+// 本 fork：搜索用的折叠与匹配。只折叠 ASCII 大小写，与页面侧的行为一致。
+std::string Folded(std::string_view value) {
+    std::string out;
+    out.reserve(value.size());
+    for (const char c : value) {
+        out.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+    }
+    return out;
+}
+
+bool Matches(const music::Track& track, std::string_view needle) {
+    return Folded(track.title).find(needle) != std::string::npos ||
+        Folded(track.artist).find(needle) != std::string::npos ||
+        Folded(track.album).find(needle) != std::string::npos;
+}
 constexpr std::size_t kMaxScanEntries = 16384;
 constexpr std::size_t kMaxArtworkFiles = 256;
 constexpr std::uint64_t kMaxArtworkDiskBytes = 64ull * 1024 * 1024;
@@ -396,13 +412,20 @@ struct MusicLibrarySession::Impl {
         return metadata.artworkPng;
     }
 
-    std::wstring State(std::size_t offset, std::size_t limit) const {
+    std::wstring State(std::size_t offset, std::size_t limit, std::string_view query = {}) const {
         Json tracks = Json::array();
         const auto& entries = library.Entries();
         limit = std::min<std::size_t>(limit, 256);
-        const auto begin = std::min(offset, entries.size()), end = begin + std::min(limit, entries.size() - begin);
+        // 本 fork：一页只是窗口，匹配在整库上做，所以查询能找到当前页之外的曲目。
+        std::vector<const music::LibraryEntry*> matched;
+        const auto needle = Folded(query);
+        matched.reserve(entries.size());
+        for (const auto& entry : entries) {
+            if (needle.empty() || Matches(entry.track, needle)) matched.push_back(&entry);
+        }
+        const auto begin = std::min(offset, matched.size()), end = begin + std::min(limit, matched.size() - begin);
         for (auto i = begin; i < end; ++i) {
-            const auto& entry = entries[i];
+            const auto& entry = *matched[i];
             const auto& track = entry.track;
             tracks.push_back({{"id", track.id}, {"title", track.title}, {"artist", track.artist},
                 {"album", track.album}, {"source", ""}, {"artwork", track.artwork},
@@ -410,7 +433,7 @@ struct MusicLibrarySession::Impl {
                 {"error", entry.unavailable}});
         }
         return Wide(Json{{"version", 1}, {"scope", "musicLibrary"}, {"type", "state"}, {"loaded", loaded},
-            {"error", error}, {"total", entries.size()}, {"offset", begin}, {"limit", limit},
+            {"error", error}, {"total", matched.size()}, {"offset", begin}, {"limit", limit},
             {"tracks", std::move(tracks)}}.dump());
     }
 
@@ -462,8 +485,8 @@ bool MusicLibrarySession::SaveQueue(const music::MusicSnapshot& snapshot) {
 std::optional<music::MusicSnapshot> MusicLibrarySession::RestoredQueue() {
     try { return impl_->RestoredQueue(); } catch (...) { impl_->error = "queue-unreadable"; return {}; }
 }
-std::wstring MusicLibrarySession::State(std::size_t offset, std::size_t limit) const {
-    return impl_->State(offset, limit);
+std::wstring MusicLibrarySession::State(std::size_t offset, std::size_t limit, std::string_view query) const {
+    return impl_->State(offset, limit, query);
 }
 std::optional<std::string> MusicLibrarySession::Artwork(std::string_view id) {
     try { return impl_->Artwork(id); } catch (...) { impl_->error = "artwork-unavailable"; return {}; }

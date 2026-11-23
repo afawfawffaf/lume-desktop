@@ -51,7 +51,8 @@ public:
     // Local-only queue, <= kMaxMusicTracks; unknown/provider IDs fail without replacing disk state.
     bool SaveQueue(const music::MusicSnapshot& snapshot);
     std::optional<music::MusicSnapshot> RestoredQueue();
-    std::wstring State(std::size_t offset = 0, std::size_t limit = 100) const;
+    // 本 fork：query 为空时是普通页窗口；非空时在整库上匹配后再取页。
+    std::wstring State(std::size_t offset = 0, std::size_t limit = 100, std::string_view query = {}) const;
     // Bounded PNG bytes for a native resource handler; never a file path or data URI.
     std::optional<std::string> Artwork(std::string_view id);
     const std::string& LastError() const noexcept;

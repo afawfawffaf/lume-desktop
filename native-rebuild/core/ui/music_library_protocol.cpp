@@ -23,13 +23,19 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
         if (command.action == "snapshot") {
             if (json.size() != 3) return {};
         } else if (command.action == "page") {
-            if (json.size() != 5 || !json.at("offset").is_number_integer() ||
+            // 本 fork：query 可选，无过滤时保持较短的写法。
+            if ((json.size() != 5 && json.size() != 6) || !json.at("offset").is_number_integer() ||
                 !json.at("limit").is_number_integer()) return {};
             const auto offset = json.at("offset").get<std::int64_t>();
             const auto limit = json.at("limit").get<std::int64_t>();
             if (offset < 0 || offset > 4096 || limit < 1 || limit > 100) return {};
             command.offset = static_cast<std::size_t>(offset);
             command.limit = static_cast<std::size_t>(limit);
+            if (json.size() == 6) {
+                if (!json.at("query").is_string()) return {};
+                command.query = json.at("query").get<std::string>();
+                if (command.query.size() > 128) return {};
+            }
         } else if (command.action == "visibility") {
             if (json.size() != 4 || !json.at("visible").is_boolean()) return {};
             command.visible = json.at("visible").get<bool>();

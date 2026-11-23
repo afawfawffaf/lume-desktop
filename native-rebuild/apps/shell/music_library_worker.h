@@ -50,6 +50,8 @@ public:
     bool Import(std::vector<std::wstring> paths);
     bool Remove(std::string id);
     bool Page(std::size_t offset = 0, std::size_t limit = 100);
+    // 本 fork：带搜索词的翻页；空串等同于不过滤。
+    bool Page(std::size_t offset, std::size_t limit, std::string query);
     // Play returns a library window of at most kMaxMusicTracks containing id.
     // Enqueue/InsertNext return only the requested track.
     bool Play(std::string id,

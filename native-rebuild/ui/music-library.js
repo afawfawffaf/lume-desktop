@@ -13,7 +13,10 @@ const artwork=value=>{
 
 export function validMusicLibraryCommand(action,fields) {
   if(action==='snapshot')return exact(fields,[]);
-  if(action==='page')return exact(fields,['offset','limit'])&&integer(fields.offset,0,4096)&&integer(fields.limit,1,100);
+  // 本 fork：page 可带可选的 query，在整库上匹配。
+  if(action==='page')return (exact(fields,['offset','limit'])||exact(fields,['offset','limit','query']))&&
+    integer(fields.offset,0,4096)&&integer(fields.limit,1,100)&&
+    (fields.query===undefined||text(fields.query,128));
   if(action==='visibility')return exact(fields,['visible'])&&typeof fields.visible==='boolean';
   // 本 fork 新增：LX 歌单同步与文件夹导入都是无参命令。
   if(action==='sync-lx'||action==='import-folder')return exact(fields,[]);
@@ -55,7 +58,7 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     // 本 fork 新增：LX 歌单同步与文件夹导入。
     importFolder:()=>post('import-folder'),
     syncLx:()=>post('sync-lx'),
-    page:offset=>post('page',{offset,limit:100}),
+    page:(offset,query='')=>post('page',query?{offset,limit:100,query}:{offset,limit:100}),
     play:id=>post('play',{id}),
     enqueue:(id,next=false)=>post(next?'insertNext':'enqueue',{id}),
     remove:id=>post('remove',{id}),

@@ -11,6 +11,8 @@ struct MusicLibraryCommand {
     std::string id;
     std::size_t offset = 0;
     std::size_t limit = 100;
+    // 本 fork：大小写不敏感的子串，由本机在整库上匹配，而不只是当前这一页。
+    std::string query;
     bool visible = false;
 };
 

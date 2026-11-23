@@ -15,6 +15,8 @@ public:
     struct LibraryPort {
         std::function<void(bool)> setVisible;
         std::function<bool(std::size_t, std::size_t)> page;
+        // 本 fork：带搜索词的翻页。
+        std::function<bool(std::size_t, std::size_t, std::string)> search;
         std::function<bool(std::string)> remove;
         std::function<bool(std::string, MusicLibraryPlaybackAction)> play;
         std::function<bool(const music::MusicSnapshot&)> saveQueue;

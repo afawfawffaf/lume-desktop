@@ -1347,6 +1347,8 @@ struct DesktopApplication::State {
         {
             [this](bool visible){musicLibrary.SetVisible(visible);},
             [this](std::size_t offset,std::size_t limit){return musicLibrary.Page(offset,limit);},
+            // 本 fork：带搜索词的翻页。
+            [this](std::size_t offset,std::size_t limit,std::string query){return musicLibrary.Page(offset,limit,std::move(query));},
             [this](std::string id){return musicLibrary.Remove(std::move(id));},
             [this](std::string id,MusicLibraryPlaybackAction action){return musicLibrary.Play(std::move(id),action);},
             [this](const music::MusicSnapshot& snapshot){return musicLibrary.SaveQueue(snapshot);}

@@ -27,7 +27,10 @@ using Action = MusicLibraryPlaybackAction;
 using Json = nlohmann::json;
 constexpr std::size_t kMaxRequests = 32;
 constexpr std::size_t kMaxPageArtwork = 100;
-constexpr std::size_t kMaxArtworkBytes = 8 * 1024 * 1024;
+// 本 fork：一页最多 100 首歌的封面。8 MB 不够用 —— 实测一个 109 首的曲库
+// 封面合计 9.6 MB，超出的部分会被静默清空，页面上那些行就只剩占位图标。
+// 取 16 MB，与旧版一致，仍能装下一整页。
+constexpr std::size_t kMaxArtworkBytes = 16 * 1024 * 1024;
 
 bool Id(std::string_view id) {
     return id.size() > 6 && id.size() <= 96 && id.substr(0, 6) == "local-" &&
@@ -101,6 +104,8 @@ struct MusicLibraryWorker::Impl {
         std::vector<std::wstring> paths;
         std::string id;
         std::size_t offset = 0, limit = 100;
+        // 本 fork：空表示不过滤，页面是匹配结果上的一个窗口。
+        std::string query;
         Action action = Action::None;
         std::uint64_t generation = 0, artworkEpoch = 0;
         explicit Request(Kind input) : kind(input) {}
@@ -253,7 +258,7 @@ struct MusicLibraryWorker::Impl {
         std::unique_ptr<platform::windows::WallpaperMediaServer>& media,
         bool& hasArtwork) {
         hasArtwork = false;
-        Json json = Json::parse(Utf8(session.State(pageOffset, pageLimit)));
+        Json json = Json::parse(Utf8(session.State(pageOffset, pageLimit, pageQuery)));
         if (!error.empty()) json["error"] = error;
         std::set<std::string> keep;
         if (visible) {
@@ -345,6 +350,7 @@ struct MusicLibraryWorker::Impl {
             if (!cacheReady) Cache(session);
             pageOffset = request.offset;
             pageLimit = request.limit;
+            pageQuery = request.query;
             break;
         case Kind::Play: {
             if (!cacheReady) Cache(session);
@@ -530,6 +536,8 @@ struct MusicLibraryWorker::Impl {
     std::shared_ptr<std::atomic<std::uint64_t>> artworkEpoch =
         std::make_shared<std::atomic<std::uint64_t>>(0);
     std::size_t pageOffset = 0, pageLimit = 100;
+    // 本 fork：当前的搜索词。BuildState 据此在整库上匹配。
+    std::string pageQuery;
 };
 
 MusicLibraryWorker::MusicLibraryWorker(MusicLibraryWorkerOptions options)
@@ -559,6 +567,15 @@ bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit) {
     if (!limit) return false;
     Impl::Request request(Impl::Kind::Page);
     request.offset = offset; request.limit = std::min<std::size_t>(limit, 256);
+    return impl_->Submit(std::move(request));
+}
+// 本 fork：带搜索词的翻页。
+bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit, std::string query) {
+    if (!limit) return false;
+    if (query.size() > 128) return false;
+    Impl::Request request(Impl::Kind::Page);
+    request.offset = offset; request.limit = std::min<std::size_t>(limit, 256);
+    request.query = std::move(query);
     return impl_->Submit(std::move(request));
 }
 bool MusicLibraryWorker::Play(std::string id, Action action) {

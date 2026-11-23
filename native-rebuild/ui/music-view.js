@@ -124,10 +124,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   else if(view.visualizer!==DEFAULT_MUSIC_VISUALIZER)
     settings={...settings,preferences:{...settings.preferences,mode:view.visualizer}};
   const document = root.ownerDocument;
+  // 本 fork：本地搜索的防抖计时器。
+  let localSearchTimer=null;
   const pageLibrary=()=>localLibrary?{...library,localLimit:localLibrary.state.limit,
     // 本 fork 新增：同步进行中由页面禁用「同步 LX 歌单」按钮。
-    localSyncing:localLibrary.state.sync?.active===true}:library;
-  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state});
+    localSyncing:localLibrary.state.sync?.active===true}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state});
   // Optional native adapter: queryFonts({signal}) resolves [{family:string}], like queryLocalFonts().
   const fontPicker=createMusicFontPicker(root,{queryFonts,onUpload:onFontUpload,getFontLabel});
   const wallpaperGallery=createMusicWallpaperGallery({document,query:queryBackgrounds,onSelect:onBackgroundSelect});
@@ -614,6 +615,12 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
 
   function filterList(target) {
     view={...view,listQuery:target.value.slice(0,512)};
+    // 本 fork：本地列表只是整库上的一个页窗口，匹配必须交给本机去做，
+    // 否则只能过滤当前这一页。
+    if(view.nav==='local'&&localLibrary){
+      scheduleLocalSearch();
+      return;
+    }
     // Keep the active native editor (including selection and IME) in place.
     const next=document.createElement('div');
     next.innerHTML=musicPage(state,{...pageOptions(),fragment:'home-content'});
@@ -624,6 +631,15 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         else if(!current.isEqualNode(replacement))current.replaceWith(replacement);
       }
     }
+  }
+
+  // 每敲一个字都发一次请求太浪费，攒 180ms 再问。
+  function scheduleLocalSearch() {
+    clearTimeout(localSearchTimer);
+    localSearchTimer=setTimeout(()=>{
+      localSearchTimer=null;
+      localLibrary?.page(0,view.listQuery.trim());
+    },180);
   }
 
   function cancelSeek() {
@@ -755,8 +771,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       if(action&&library.signedIn&&online&&!online.request(action))return;
       if (NAVS.includes(button.dataset.musicNav)) render({nav:button.dataset.musicNav, screen:"home", panel:"",
         playlistId:"",query:"",search:"",listQuery:"",listSearchOpen:false});
-      if(button.dataset.musicNav==='local')localLibrary?.load();
-      return;
+      if(button.dataset.musicNav==='local')localLibrary?.load();      return;
     }
     if(button.dataset.musicPlaylist !== undefined) {
       const collection=(library.playlists || []).concat(library.recommendations || [])
@@ -796,7 +811,8 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     else if(action==='local-retry')localLibrary?.load();
     else if(action==='local-previous'||action==='local-more') {
       const {offset=0,limit=50}=localLibrary?.state||{};
-      localLibrary?.page(Math.max(0,offset+(action==='local-more'?limit:-limit)));
+      // 本 fork：翻页时带上当前搜索词，否则关键词会被丢掉。
+      localLibrary?.page(Math.max(0,offset+(action==='local-more'?limit:-limit)),view.listQuery.trim());
     } else if(action==='online-retry')online?.retry();
     else if(action==='account-home') {
       render({screen:'home',panel:'',nav:'recommendations',playlistId:'',query:'',search:'',listQuery:'',listSearchOpen:false});

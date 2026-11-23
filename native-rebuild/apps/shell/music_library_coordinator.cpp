@@ -25,7 +25,12 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     if (!available_) { Failure("unavailable"); return; }
     bool accepted = false;
     if (command.action == "snapshot") accepted = library_.page(0, 100);
-    else if (command.action == "page") accepted = library_.page(command.offset, command.limit);
+    else if (command.action == "page") {
+        // 本 fork：带查询时在整库上匹配，不带时保持原来的页窗口语义。
+        accepted = command.query.empty() ? library_.page(command.offset, command.limit)
+                                         : (library_.search ? library_.search(command.offset, command.limit, command.query)
+                                                            : library_.page(command.offset, command.limit));
+    }
     else if (command.action == "remove") accepted = library_.remove(command.id);
     else accepted = library_.play(command.id, command.action == "play" ? MusicLibraryPlaybackAction::Play :
         command.action == "enqueue" ? MusicLibraryPlaybackAction::Enqueue : MusicLibraryPlaybackAction::InsertNext);
