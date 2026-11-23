@@ -42,6 +42,7 @@
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/music_login_diagnosis.h"
 #include "platform/windows/music_score_source.h"
+#include "platform/windows/lx_sync_runner.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/reminder/local_reminder_runtime.h"
 #include "platform/windows/shell_activation.h"
@@ -617,6 +618,96 @@ struct DesktopApplication::State {
             :L"{\"version\":1,\"type\":\"reminder-status\",\"available\":false}");
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
+
+    // ---- LX 歌单同步（本 fork 新增）----------------------------------------
+    // 歌单来源与输出目录只在这里到 helper 进程之间传递，页面不参与。
+    void ResolveLxSyncPaths() {
+        if(lxSyncScript.empty()) {
+            std::wstring module(32768,L'\0');
+            const auto length=GetModuleFileNameW(nullptr,module.data(),static_cast<DWORD>(module.size()));
+            if(length&&length<module.size()) {
+                module.resize(length);
+                lxSyncScript=(std::filesystem::path(module).parent_path()/L"lxsync.py").wstring();
+            }
+        }
+        if(lxSyncOutput.empty())lxSyncOutput=L"D:\\Music\\LX music";
+    }
+    void PublishSyncProgress() {
+        // 交给协调器发布：它统一递增 revision，页面才会接受这条状态。
+        musicLibraryCoordinator.SetSyncState(lxSyncState);
+    }
+    void ImportFolder() {
+        if(options.musicLibrary.root.empty()){musicLibraryCoordinator.Failure("unavailable");return;}
+        IFileOpenDialog* dialog=nullptr;
+        if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
+            musicLibraryCoordinator.Failure("unavailable");return;
+        }
+        DWORD dialogOptions=0;
+        if(SUCCEEDED(dialog->GetOptions(&dialogOptions)))
+            dialog->SetOptions(dialogOptions|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);
+        dialog->SetTitle(L"选择要导入的音乐文件夹");
+        std::wstring chosen;
+        const auto shown=dialog->Show(window.Handle());
+        // 取消选择不是失败：页面保持当前状态。
+        if(SUCCEEDED(shown)){
+            IShellItem* item=nullptr;
+            if(SUCCEEDED(dialog->GetResult(&item))){
+                PWSTR path=nullptr;
+                if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path)))chosen=path;
+                if(path)CoTaskMemFree(path);
+                item->Release();
+            }
+        }
+        dialog->Release();
+        if(FAILED(shown)||chosen.empty()){
+            if(FAILED(shown)&&shown!=static_cast<HRESULT>(0x800704C7L))musicLibraryCoordinator.Failure("unavailable");
+            return;
+        }
+        if(!musicLibrary.Import(std::vector<std::wstring>{chosen}))musicLibraryCoordinator.Failure("busy");
+    }
+    void StartLxSync() {
+        ResolveLxSyncPaths();
+        if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
+        lxSyncActive=true;
+        lxSyncState=nlohmann::json{{"active",true},{"stage","download"},{"done",0},{"total",0}};
+        PublishSyncProgress();
+        if(!lxSync.Start(lxSyncScript,lxSyncOutput)) {
+            lxSyncActive=false;
+            lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
+            PublishSyncProgress();
+            musicLibraryCoordinator.Failure("unavailable");
+        }
+    }
+    void DrainLxSync() {
+        try {
+            ApplyLxSyncEvents();
+        } catch(const std::exception& error) {
+            lume::platform::windows::diag::Log("music","lx-sync error "+std::string(error.what()));
+            lxSyncActive=false;
+            lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
+            musicLibraryCoordinator.Failure("unavailable");
+        }
+    }
+    void ApplyLxSyncEvents() {
+        for(const auto& event:lxSync.Drain()) {
+            if(event.finished) {
+                lxSyncActive=false;
+                lxSyncState=nlohmann::json{{"active",false},
+                    {"stage",event.stage.empty()?std::string("download"):event.stage},
+                    {"done",event.total},{"total",event.total}};
+                PublishSyncProgress();
+                if(event.failed) {musicLibraryCoordinator.Failure(event.error);continue;}
+                // 新文件已经落盘，导入和下载在同一轮里完成。
+                if(!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))
+                    musicLibraryCoordinator.Failure("busy");
+                continue;
+            }
+            lxSyncState=nlohmann::json{{"active",true},
+                {"stage",event.stage.empty()?std::string("download"):event.stage},
+                {"done",event.done},{"total",event.total}};
+            PublishSyncProgress();
+        }
+    }
     void RecordDiagnosticMessage(std::string_view bytes) {diagnosticOperations.Record(bytes);}
     void Post(const std::wstring& message){
         TraceState(message);
@@ -846,6 +937,8 @@ struct DesktopApplication::State {
         }
         if(const auto state=musicOnline.DrainNotification())Post(*state);
         musicLibraryCoordinator.Process(musicLibrary.Drain());
+        // LX 歌单同步的事件在这里被取出；helper 进程是独立进程，不占用 UI 线程。
+        DrainLxSync();
         const auto snapshot=music.Snapshot();
         musicDesktop.Update(snapshot);
         dynamicIsland.Update(islandMediaAdapter.Project(snapshot,dynamicIsland.Snapshot().enabled));
@@ -1072,6 +1165,13 @@ struct DesktopApplication::State {
     MusicLibraryWorker musicLibrary;
     MusicDesktopSession musicDesktop;
     NotesSession notes;
+    // 本 fork 新增：LX 歌单同步。独立 helper 进程拉取歌单，完成后导入曲库。
+    // 声明在协调器之前：协调器的导入端口捕获 this 并在命令到来时调用这些成员，
+    // 构造顺序保证 lxSync 先于任何命令就绪。
+    lume::platform::windows::LxSyncRunner lxSync{[this]{Wake();}};
+    std::wstring lxSyncScript, lxSyncOutput;
+    bool lxSyncActive=false;
+    nlohmann::json lxSyncState={{"active",false},{"stage","download"},{"done",0},{"total",0}};
     MusicLibraryCoordinator musicLibraryCoordinator{
         !options.musicLibrary.root.empty(),
         {
@@ -1086,7 +1186,13 @@ struct DesktopApplication::State {
             [this](const music::MusicSnapshot& snapshot){music.RestoreQueue(snapshot,true);},
             [this](std::vector<music::Track> tracks,std::string id){music.PlayTracks(std::move(tracks),std::move(id),true);},
             [this](std::vector<music::Track> tracks,bool insertNext){music.EnqueueTracks(std::move(tracks),insertNext,true);}
-        },[this](const std::wstring& state){Post(state);}};
+        },[this](const std::wstring& state){Post(state);},
+        {
+            // 本 fork 新增的导入端口。
+            [this]{StartLxSync();},
+            [this]{ImportFolder();},
+            [this]{return lxSync.Running();}
+        }};
     MusicPreferencesSession musicPreferences;
     MusicFontAssetSession musicFonts;
     UpdateNotificationSession updateNotifications;

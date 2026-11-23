@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [ValidateSet('32','64','Both')][string]$Architecture = 'Both',
     [switch]$IncludeVerification
@@ -24,7 +24,7 @@ foreach ($bits in $bitsList) {
     $machine = if ($bits -eq '32') { 'x86' } else { 'x64' }
     $testing = if ($IncludeVerification) { 'ON' } else { 'OFF' }
     $targets = if ($IncludeVerification) { 'LumeMinimizeHost lume-minimize-animation-runtime-test' } else { 'LumeMinimizeHost' }
-    $command = '""{0}" {1} >nul && set "VSLANG=1033" && cmake -S "{2}" -B "{3}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING={4} && cmake --build "{3}" --target {5} --parallel 2"' -f $vcvars,$machine,$source,$build,$testing,$targets
+    $command = 'call "{0}" {1} >nul && set "VSLANG=1033" && cmake -S "{2}" -B "{3}" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl -DBUILD_TESTING={4} && cmake --build "{3}" --target {5} --parallel 2"' -f $vcvars,$machine,$source,$build,$testing,$targets
     & $env:COMSPEC /d /s /c $command *> $buildLog
     if ($LASTEXITCODE -ne 0) {
         Get-Content -LiteralPath $buildLog -Tail 50

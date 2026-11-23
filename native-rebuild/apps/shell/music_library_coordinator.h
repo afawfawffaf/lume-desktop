@@ -25,16 +25,27 @@ public:
         std::function<void(std::vector<music::Track>, std::string)> playTracks;
         std::function<void(std::vector<music::Track>, bool)> enqueueTracks;
     };
+    // 本 fork 新增：LX 歌单同步与文件夹导入。
+    // 同步由独立进程完成，这里只负责发起并把进度写回页面状态。
+    struct ImportPort {
+        std::function<void()> syncLx;
+        std::function<void()> importFolder;
+        // True while the helper process still runs; a second request is refused.
+        std::function<bool()> syncRunning;
+    };
     using Post = std::function<void(const std::wstring&)>;
 
     // Construction stores ports only: no playback, publication or I/O.
-    MusicLibraryCoordinator(bool available, LibraryPort, PlaybackPort, Post);
+    MusicLibraryCoordinator(bool available, LibraryPort, PlaybackPort, Post,
+                            ImportPort = {});
     void Command(const ui::MusicLibraryCommand&);
     // Rejected external import requests use the same page ACK policy.
     void Failure(const std::string&);
     void Process(std::vector<MusicLibraryWorkerResult>);
     // Call after desktop/island consumers, and before worker shutdown, as before.
     void SaveQueue(const music::MusicSnapshot&);
+    // 本 fork 新增：把同步进度并入下一次发布的状态，由协调器统一递增 revision。
+    void SetSyncState(const nlohmann::json&);
     bool Restored() const noexcept { return restored_; }
     const nlohmann::json& Snapshot() const noexcept { return state_; }
 private:
@@ -42,6 +53,7 @@ private:
     bool available_;
     LibraryPort library_;
     PlaybackPort playback_;
+    ImportPort import_;
     Post post_;
     std::uint64_t revision_ = 0;
     bool restored_ = false;

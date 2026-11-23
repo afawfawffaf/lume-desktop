@@ -124,7 +124,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   else if(view.visualizer!==DEFAULT_MUSIC_VISUALIZER)
     settings={...settings,preferences:{...settings.preferences,mode:view.visualizer}};
   const document = root.ownerDocument;
-  const pageLibrary=()=>localLibrary?{...library,localLimit:localLibrary.state.limit}:library;
+  const pageLibrary=()=>localLibrary?{...library,localLimit:localLibrary.state.limit,
+    // 本 fork 新增：同步进行中由页面禁用「同步 LX 歌单」按钮。
+    localSyncing:localLibrary.state.sync?.active===true}:library;
   const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state});
   // Optional native adapter: queryFonts({signal}) resolves [{family:string}], like queryLocalFonts().
   const fontPicker=createMusicFontPicker(root,{queryFonts,onUpload:onFontUpload,getFontLabel});
@@ -837,6 +839,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     }
     else if (action === "close-panel") closePanel();
     else if (action === "import-local") surface.querySelector("[data-music-file-input]")?.click();
+    // 本 fork 新增：同步 LX 歌单。按钮状态由 localLibrary.state.sync 决定。
+    else if (action === "sync-lx") {
+      if (localLibrary?.state.sync?.active === true) return;
+      if (!(localLibrary?.syncLx?.() === true)) notice("无法同步 LX 歌单");
+    }
     else if (action === "clear-search") {
       if(view.search&&library.signedIn&&online&&view.nav!=='local') {
         const collection=(library.playlists||[]).concat(library.recommendations||[])

@@ -2,11 +2,26 @@
 #include <utility>
 
 namespace lume::shell {
-MusicLibraryCoordinator::MusicLibraryCoordinator(bool available, LibraryPort library, PlaybackPort playback, Post post)
-    : available_(available), library_(std::move(library)), playback_(std::move(playback)), post_(std::move(post)) {}
+MusicLibraryCoordinator::MusicLibraryCoordinator(bool available, LibraryPort library, PlaybackPort playback, Post post,
+                                                 ImportPort import)
+    : available_(available), library_(std::move(library)), playback_(std::move(playback)),
+      import_(std::move(import)), post_(std::move(post)) {}
 
 void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     if (command.action == "visibility") { library_.setVisible(command.visible); return; }
+    // 导入动作先于 available_ 判定：同步由独立进程完成，不依赖库已就绪。
+    if (command.action == "import-folder") {
+        if (import_.importFolder) import_.importFolder();
+        else Failure("unavailable");
+        return;
+    }
+    if (command.action == "sync-lx") {
+        if (!import_.syncLx) { Failure("unavailable"); return; }
+        // A running helper is refused rather than queued; the page shows busy.
+        if (import_.syncRunning && import_.syncRunning()) { Failure("busy"); return; }
+        import_.syncLx();
+        return;
+    }
     if (!available_) { Failure("unavailable"); return; }
     bool accepted = false;
     if (command.action == "snapshot") accepted = library_.page(0, 100);
@@ -15,6 +30,15 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     else accepted = library_.play(command.id, command.action == "play" ? MusicLibraryPlaybackAction::Play :
         command.action == "enqueue" ? MusicLibraryPlaybackAction::Enqueue : MusicLibraryPlaybackAction::InsertNext);
     if (!accepted) Failure("busy");
+}
+
+// 本 fork 新增：把同步进度并入当前状态并发布。
+// 走 Publish 统一递增 revision，页面才会接受这条消息。
+void MusicLibraryCoordinator::SetSyncState(const nlohmann::json& sync) {
+    auto json = state_;
+    json["sync"] = sync;
+    const auto bytes = json.dump(-1, ' ', true);
+    Publish(std::wstring(bytes.begin(), bytes.end()));
 }
 
 void MusicLibraryCoordinator::Failure(const std::string& error) {

@@ -1,11 +1,14 @@
-param([Parameter(Mandatory=$true)][string]$OutputDirectory)
+﻿param([Parameter(Mandatory=$true)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $installation=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if(!$installation){throw 'MSVC x64 Build Tools are required for the C++/WinRT material module.'}
 $version=(Get-Content (Join-Path $installation 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt')).Trim()
 $msvc=Join-Path $installation "VC/Tools/MSVC/$version"
-$sdk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'
+# 本机 SDK 可能不在默认位置（例如装在 D: 盘）。注册表记录着真实根目录，
+# 先读它，读不到再回退默认路径。
+$sdk=(Get-ItemProperty 'HKLM:/SOFTWARE/WOW6432Node/Microsoft/Windows Kits/Installed Roots' -ErrorAction SilentlyContinue).KitsRoot10
+if(!$sdk){$sdk=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10'}
 $sdkVersion=(Get-ChildItem (Join-Path $sdk Include) -Directory | Where-Object {Test-Path (Join-Path $_.FullName 'cppwinrt/winrt/Windows.Graphics.Capture.h')} | Sort-Object {[version]$_.Name} -Descending | Select-Object -First 1).Name
 if(!$sdkVersion){throw 'Windows SDK with C++/WinRT capture headers is required.'}
 $output=[IO.Path]::GetFullPath($OutputDirectory)

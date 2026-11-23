@@ -14,6 +14,7 @@ add_library(lume-platform-windows STATIC
   platform/windows/native_home_window.cpp
   platform/windows/local_settings_file_store.cpp
   platform/windows/todo/windows_local_time.cpp
+  platform/windows/lx_sync_runner.cpp
 )
 target_include_directories(lume-platform-windows PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-platform-windows PUBLIC cxx_std_17)

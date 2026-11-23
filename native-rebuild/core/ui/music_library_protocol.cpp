@@ -40,6 +40,9 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
             if (command.id.size() <= 6 || command.id.size() > 96 || command.id.compare(0,6,"local-")!=0 ||
                 command.id.find_first_not_of("0123456789",6) != std::string::npos)
                 return {};
+        } else if (command.action == "sync-lx" || command.action == "import-folder") {
+            // 本 fork 新增：同步 LX 歌单、导入文件夹都是无参命令。
+            if (json.size() != 3) return {};
         } else return {};
         return command;
     } catch (...) { return {}; }

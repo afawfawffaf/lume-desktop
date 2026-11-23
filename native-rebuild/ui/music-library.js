@@ -15,10 +15,15 @@ export function validMusicLibraryCommand(action,fields) {
   if(action==='snapshot')return exact(fields,[]);
   if(action==='page')return exact(fields,['offset','limit'])&&integer(fields.offset,0,4096)&&integer(fields.limit,1,100);
   if(action==='visibility')return exact(fields,['visible'])&&typeof fields.visible==='boolean';
+  // 本 fork 新增：LX 歌单同步与文件夹导入都是无参命令。
+  if(action==='sync-lx'||action==='import-folder')return exact(fields,[]);
   return ['play','enqueue','insertNext','remove'].includes(action)&&exact(fields,['id'])&&id(fields.id);
 }
 export function validMusicLibraryMessage(message) {
-  return exact(message,['version','type','revision','loaded','error','total','offset','limit','tracks']) &&
+  // 本 fork 新增可选的 sync 字段（同步进度）；带它时必须结构合法，不带时行为不变。
+  const optionalSync = message.sync === undefined || validLibrarySync(message.sync);
+  return exact(message,['version','type','revision','loaded','error','total','offset','limit','tracks','sync']) &&
+    optionalSync &&
     message.version===1&&message.type==='music-library-state'&&integer(message.revision,0,Number.MAX_SAFE_INTEGER)&&
     typeof message.loaded==='boolean'&&text(message.error,128)&&integer(message.total,0,4096)&&
     integer(message.offset,0,4096)&&integer(message.limit,1,100)&&Array.isArray(message.tracks)&&
@@ -27,6 +32,12 @@ export function validMusicLibraryMessage(message) {
       id(track.id)&&['title','artist','album'].every(key=>displayText(track[key]))&&track.source===''&&artwork(track.artwork)&&
       Number.isFinite(track.duration)&&track.duration>=0&&track.duration<=1e9&&
       typeof track.available==='boolean'&&text(track.error,128));
+}
+// 同步进度：active 表示 helper 正在跑，stage/done/total 供页面显示进度。
+export function validLibrarySync(sync) {
+  return exact(sync,['active','stage','done','total']) &&
+    typeof sync.active==='boolean' &&
+    text(sync.stage,32) && integer(sync.done,0,100000) && integer(sync.total,0,100000);
 }
 export function createMusicLibrary({send,onChange,onError}={}) {
   let state={tracks:[],total:0,offset:0,limit:100,loaded:false,error:'',pending:false};
@@ -41,6 +52,9 @@ export function createMusicLibrary({send,onChange,onError}={}) {
   return {
     get state(){return {...state,tracks:[...state.tracks]};},
     load:()=>post('snapshot'),
+    // 本 fork 新增：LX 歌单同步与文件夹导入。
+    importFolder:()=>post('import-folder'),
+    syncLx:()=>post('sync-lx'),
     page:offset=>post('page',{offset,limit:100}),
     play:id=>post('play',{id}),
     enqueue:(id,next=false)=>post(next?'insertNext':'enqueue',{id}),
@@ -61,8 +75,10 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     receive(message) {
       if(disposed||!validMusicLibraryMessage(message)||message.revision<=revision)return false;
       revision=message.revision;
-      const {tracks,total,offset,limit,loaded,error}=message;
-      state={tracks,total,offset,limit,loaded,error,pending:false};emit();
+      const {tracks,total,offset,limit,loaded,error,sync}=message;
+      // sync 存在时表示同步有进展：正在跑就保持 pending，页面据此禁用按钮。
+      const pending=sync?sync.active===true:false;
+      state={tracks,total,offset,limit,loaded,error,pending,sync:sync??null};emit();
       if(error)onError?.(error);
       return true;
     },
