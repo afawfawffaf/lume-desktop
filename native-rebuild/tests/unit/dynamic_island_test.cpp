@@ -258,7 +258,7 @@ void CheckAnimationSettings(){
 void CheckExpandedWidgets(){
     using namespace platform::windows;
     using W=dynamic_island::ExpandedWidget;
-    unsigned valid=0,legacyValid=0,clockValid=0,fiveValid=0;
+    unsigned valid=0,legacyValid=0,clockValid=0,fiveValid=0,shelfValid=0,shelfFiveValid=0;
     for(unsigned code=0;code<=dynamic_island::ExpandedLayoutMaximum;++code){
         std::vector<W> values{W::Music};
         const bool accepted=dynamic_island::DecodeExpandedLayout(code,values);
@@ -274,25 +274,38 @@ void CheckExpandedWidgets(){
             }else if(code<=dynamic_island::ExpandedLayoutClockMaximum){
                 ++clockValid;
                 Check(dynamic_island::HasExpandedWidget(values,W::Clock),"only layouts containing clock use the extension range");
-            }else{
+            }else if(code<=dynamic_island::ExpandedLayoutFiveMaximum){
                 ++fiveValid;
                 Check(values.size()==5,"the new permutation range always decodes five distinct widgets");
+            }else if(code<dynamic_island::ExpandedLayoutShelfFiveOffset){
+                // 本 fork：含 Shelf 的 1-4 元素组合。
+                ++shelfValid;
+                Check(dynamic_island::HasExpandedWidget(values,W::Shelf),"only shelf layouts use the shelf combination range");
+            }else{
+                // 本 fork：含 Shelf 的五元素排列。
+                ++shelfFiveValid;
+                Check(values.size()==5&&dynamic_island::HasExpandedWidget(values,W::Shelf),
+                      "the shelf permutation range always decodes five widgets including shelf");
             }
         }
         else Check(values==std::vector<W>{W::Music},"bad layout leaves the previous selection untouched");
     }
-    Check(valid==1237&&legacyValid==206&&clockValid==311&&fiveValid==720,
-          "all 517 existing codes remain unchanged and 720 distinct five-widget layouts are canonical");
+    // 本 fork 加入 Shelf 后合法值增加；官方的 1237 个原样保留。
+    Check(valid==3079&&legacyValid==206&&clockValid==311&&fiveValid==720&&
+          shelfValid==42&&shelfFiveValid==1800,
+          "existing codes stay unchanged and every shelf layout is canonical");
     std::vector<W> original;
     Check(dynamic_island::DecodeExpandedLayout(53,original)&&original==std::vector<W>{W::Music,W::CalendarWeather,W::Todos},
           "legacy music-calendar-todos layout 53 is unchanged");
     Check(dynamic_island::EncodeExpandedLayout({W::Clock})==1302&&
           dynamic_island::EncodeExpandedLayout({W::Music,W::Clock})==1309,
           "clock-only and mixed clock layouts have the shared versioned encoding");
+    // 本 fork：Shelf 现在是合法 widget，不再放进非法列表。
     for(const auto& invalid:std::vector<std::vector<W>>{{W::Clock,W::Clock},{W::Music,W::CalendarWeather,W::Focus,W::System,W::Todos,W::Clock},
-          {static_cast<W>(6)},{static_cast<W>(-1)}})
+          {static_cast<W>(7)},{static_cast<W>(-1)}})
         Check(dynamic_island::EncodeExpandedLayout(invalid)>dynamic_island::ExpandedLayoutMaximum,"invalid widget selections cannot produce a valid code");
-    for(const auto* value:{L"01",L"1296",L"1297",L"1303",L"1344",L"4417",L"-1",L"1.0",L"6|extra"})
+    // 本 fork：4417 现在是 shelf 组合段的起点，属合法值；换成仍越界的数。
+    for(const auto* value:{L"01",L"1296",L"1297",L"1303",L"1344",L"6259",L"-1",L"1.0",L"6|extra"})
         Check(ui::ParsePageCommand(std::wstring(L"v1|dynamicIsland|expandedLayout|")+value)==PageCommand::Invalid,"noncanonical layouts are rejected");
     Files files;std::uint64_t now=10000;
     std::vector<IslandTodo> tasks{{"today-one",L"完成新展开态",L"10:00"},{"today-two",L"检查交互细节",L"11:00"}};
