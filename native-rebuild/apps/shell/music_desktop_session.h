@@ -36,7 +36,7 @@ public:
     // UI-thread only; parent owns the COM apartment and ordinary message pump.
     // Callbacks may Update/Shutdown, but must defer destruction of this object.
     MusicDesktopSession(HINSTANCE, MusicDesktopSessionOptions, CommandHandler,
-                        std::function<void()> openSettings);
+                        std::function<void()> openSettings, std::function<void()> expand = {});
     ~MusicDesktopSession();
     MusicDesktopSession(const MusicDesktopSession&) = delete;
     MusicDesktopSession& operator=(const MusicDesktopSession&) = delete;

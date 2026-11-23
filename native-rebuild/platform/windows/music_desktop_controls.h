@@ -46,13 +46,16 @@ public:
     using WidgetHandler = std::function<void(WidgetAction, const widget::Preferences&)>;
     using MaterialHandler = std::function<void(bool frosted, HWND source)>;
     using WakeHandler = std::function<void()>;
+    // 本 fork 新增：双击封面打开桌面歌词大卡片。gesture 不是播放命令。
+    using ExpandHandler = std::function<void()>;
     static constexpr widget::Limits Limits{320, 152, 320, 152, 720, 720};
 
     // All public calls and destruction belong to the constructing UI thread.
     // The parent initializes COM, owns persistence and keeps callbacks short.
     // Callbacks may Update/Hide/Shutdown but must defer object destruction.
     // Construction/Update never shows a window or enables system media controls.
-    MusicDesktopControls(HINSTANCE, CommandHandler, WidgetHandler = {}, WakeHandler = {});
+    MusicDesktopControls(HINSTANCE, CommandHandler, WidgetHandler = {}, WakeHandler = {},
+                         ExpandHandler = {});
     ~MusicDesktopControls();
     MusicDesktopControls(const MusicDesktopControls&) = delete;
     MusicDesktopControls& operator=(const MusicDesktopControls&) = delete;

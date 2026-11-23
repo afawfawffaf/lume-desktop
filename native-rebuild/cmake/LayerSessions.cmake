@@ -68,6 +68,15 @@ target_compile_definitions(lume-music-desktop-session PRIVATE UNICODE _UNICODE W
 target_link_libraries(lume-music-desktop-session PUBLIC lume-music-desktop-controls lume-platform-windows)
 lume_enable_native_warnings(lume-music-desktop-session)
 
+# 本 fork 新增：桌面音乐大卡片（双击音乐组件封面弹出的歌词面板）。
+add_library(lume-music-page-session STATIC apps/shell/music_page_session.cpp
+  platform/windows/music/music_page_window.cpp)
+target_include_directories(lume-music-page-session SYSTEM PRIVATE "${LUME_WEBVIEW2_PACKAGE}/build/native/include")
+target_include_directories(lume-music-page-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-music-page-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-music-page-session PUBLIC lume-widget-window lume-platform-windows PRIVATE lume-widget-material lume-window-surface dwmapi shell32 ole32)
+lume_enable_native_warnings(lume-music-page-session)
+
 add_library(lume-performance-session STATIC apps/shell/performance_session.cpp)
 
 add_library(lume-weather-session STATIC apps/shell/weather_session.cpp platform/windows/weather/weather_tooltip.cpp)
@@ -201,4 +210,4 @@ target_link_libraries(lume-desktop-application PRIVATE lume-material-permission-
 target_link_libraries(lume-desktop-application PRIVATE lume-diagnostic-job-session lume-island-media-adapter)
 target_link_libraries(lume-desktop-application PRIVATE lume-desktop-service-lifecycle)
 target_link_libraries(lume-desktop-application PRIVATE lume-music-library-coordinator)
-target_link_libraries(lume-desktop-application PUBLIC lume-music-library lume-music-desktop-session lume-notes-session)
+target_link_libraries(lume-desktop-application PUBLIC lume-music-library lume-music-desktop-session lume-music-page-session lume-notes-session)

@@ -43,6 +43,7 @@
 #include "platform/windows/music_login_diagnosis.h"
 #include "platform/windows/music_score_source.h"
 #include "platform/windows/lx_sync_runner.h"
+#include "apps/shell/music_page_session.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/reminder/local_reminder_runtime.h"
 #include "platform/windows/shell_activation.h"
@@ -325,11 +326,45 @@ struct DesktopApplication::State {
                 const auto current=music.Snapshot();
                 if(exiting||command.session!=current.session||!current.current||command.id!=current.current->id)return;
                 musicCommands.push_back(command);Wake();
-            },[this]{Open(ManagerPage::MusicDesktop);}),
+            },[this]{Open(ManagerPage::MusicDesktop);},
+            // 本 fork 新增：双击组件封面打开/收起桌面歌词卡片。
+            [this]{ToggleMusicPage();}),
         notes(instance,NotesSessionOptions{this->options.notesPath,this->options.notesWidgetPath,this->options.verification,nullptr,
             Poster()}),
         musicPreferences(std::filesystem::u8path(this->options.musicPreferencesPath),files),
         musicFonts(MusicFontOptions(this->options,[this]{return SelectedFontFamilies();})),
+        // 本 fork 新增：桌面歌词大卡片。四个回调分别处理播放命令、偏好、
+        // 背景和打开设置页；卡片与管理器窗口共用同一队列和 revision。
+        musicPage(instance,MusicPageSessionOptions{this->options.musicPagePath,this->options.verification,&files},
+            [this](const ui::MusicPageCommand& command){
+                const auto current=music.Snapshot();
+                if(exiting||command.session!=current.session||!current.current||command.id!=current.current->id)return;
+                musicCommands.push_back(command);Wake();
+            },
+            [this](const ui::MusicPreferencesCommand& command){
+                if(exiting)return;
+                const auto reply=musicPreferences.HandlePage(command);
+                Post(reply);
+                if(musicPage.IsOpen()){
+                    // 记为已送达，否则下一个 tick 会看到差异又把同一帧发一遍。
+                    musicPagePreferencesSent=reply;
+                    musicPage.Post(reply);
+                }
+                Wake();
+            },
+            [this](const ui::MusicBackgroundCommand& command){
+                if(exiting)return;
+                if(musicPage.IsOpen())musicBackground.SetVisible(true);
+                const auto reply=musicBackground.HandlePage(command,window.Handle());
+                Post(reply);
+                if(musicPage.IsOpen()){
+                    musicPageBackgroundSent=reply;
+                    musicPage.Post(reply);
+                }
+                Wake();
+            },
+            [this]{if(!exiting)Open(ManagerPage::Music);},
+            [this]{PushMusicPage();}),
         updateNotifications(instance,UpdateOptions(this->options,[this](bool manual){return RequestUpdate(manual);},
             [this](const update_notification::Notice& notice){return PresentUpdate(notice);}),
             [this](bool manual){return RequestUpdate(manual);},[this]{Wake();}),
@@ -415,6 +450,9 @@ struct DesktopApplication::State {
             }
             else if(const auto reply=musicDesktop.HandleMessage(std::wstring(message))) {
                 Post(*reply);
+            }
+            else if(const auto pageReply=musicPage.HandleMessage(std::wstring(message))) {
+                Post(*pageReply);
             }
             else if(const auto systemFontsReply=music::fonts::HandleMusicSystemFonts(message)) {
                 Post(*systemFontsReply);
@@ -618,6 +656,80 @@ struct DesktopApplication::State {
             :L"{\"version\":1,\"type\":\"reminder-status\",\"available\":false}");
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
+
+    // ---- 桌面歌词大卡片（本 fork 新增）-------------------------------------
+    // 卡片开在桌面层，像组件一样记住自己的矩形。打开不阻塞壳层：页面先空着，
+    // 脚本就绪后再要快照。
+    void ToggleMusicPage(){
+        if(exiting)return;
+        if(musicPage.IsOpen()){
+            // 卡片在时背景表面归它所有；下次主窗口打开时再重新决定。
+            musicPage.Close();
+            musicBackground.SetVisible(false);
+            return;
+        }
+        // 每次打开都是新窗口，上一张卡片收到的内容不能抑制这一张的首帧。
+        musicPageLyricsKey.clear();
+        musicPageLyricsSent=false;
+        musicPagePreferencesSent.clear();
+        musicPageBackgroundSent.clear();
+        // 卡片自己画背景，所以在任何 choose/select 到达前就要标记为可见，
+        // 否则会话会拒绝它自己的操作。
+        musicBackground.SetVisible(true);
+        if(musicPage.Open()){
+            musicPage.ConfigureMusicFonts(musicFonts.AssetDirectory().wstring(),
+                [this](std::wstring_view filename){return musicFonts.AssetSize(filename);});
+            PushMusicPage();
+        } else {
+            musicBackground.SetVisible(false);
+        }
+    }
+    // 让卡片与组件、管理器窗口保持同一个 revision。
+    void PushMusicPage(const music::MusicSnapshot& snapshot){
+        if(!musicPage.IsOpen())return;
+        // 播放每秒跳动多次；每次都重建背景状态和偏好会淹没卡片，也会覆盖
+        // 用户正在进行的编辑。只有快照和歌词是每帧的，另两个按各自的 revision 走。
+        const auto preferencesState=musicPreferences.State();
+        const auto backgroundState=musicBackground.State();
+        ui::MusicPageState page;
+        page.snapshot=snapshot;
+        page.pageOpen=true;
+        page.pageVisible=true;
+        // 与管理器窗口的 music-state 用同一个判断，两个界面才对账号行的说法一致。
+        page.accountSignedIn=options.music.accountSignedIn ? options.music.accountSignedIn() : false;
+        musicPage.Post(ui::EncodeMusicPageState(page));
+        // 只有文档能接收消息后才尝试歌词：发给还在加载的 WebView 会被丢弃，
+        // 而把该曲目标记为已送达会让整首歌期间卡片都是空的。
+        if(snapshot.current && musicPage.Ready()){
+            const auto key=std::to_string(snapshot.session)+"\n"+snapshot.current->id;
+            if(musicPageLyricsKey!=key){
+                // 换曲立刻清空舞台，避免上一首的歌词压在新歌下面滚动。
+                musicPageLyricsKey=key;
+                musicPageLyricsSent=false;
+                musicPage.Post(ui::EncodeMusicLyrics({snapshot.session,snapshot.current->id,{}}));
+            }
+            if(!musicPageLyricsSent){
+                const auto lines=music.CurrentLyrics();
+                // 首次读取会启动后台抓取并返回空；完成后的歌词在后续 tick 送到。
+                if(!lines.empty()){
+                    musicPageLyricsSent=true;
+                    musicPage.Post(ui::EncodeMusicLyrics({snapshot.session,snapshot.current->id,lines}));
+                }
+            }
+        }
+        if(!musicPage.Ready())return;
+        // 这两个都带 revision。重发不变的是浪费，重发过期的会在编辑中途
+        // 把值改回去。
+        if(preferencesState!=musicPagePreferencesSent){
+            musicPagePreferencesSent=preferencesState;
+            musicPage.Post(preferencesState);
+        }
+        if(backgroundState!=musicPageBackgroundSent){
+            musicPageBackgroundSent=backgroundState;
+            musicPage.Post(backgroundState);
+        }
+    }
+    void PushMusicPage(){PushMusicPage(music.Snapshot());}
 
     // ---- LX 歌单同步（本 fork 新增）----------------------------------------
     // 歌单来源与输出目录只在这里到 helper 进程之间传递，页面不参与。
@@ -941,6 +1053,8 @@ struct DesktopApplication::State {
         DrainLxSync();
         const auto snapshot=music.Snapshot();
         musicDesktop.Update(snapshot);
+        // 本 fork 新增：卡片与组件共用同一份快照，只有卡片开着时才真正发送。
+        PushMusicPage(snapshot);
         dynamicIsland.Update(islandMediaAdapter.Project(snapshot,dynamicIsland.Snapshot().enabled));
         musicLibraryCoordinator.SaveQueue(snapshot);
         for(const auto& state:musicBackground.Drain())Post(state);
@@ -1195,6 +1309,12 @@ struct DesktopApplication::State {
         }};
     MusicPreferencesSession musicPreferences;
     MusicFontAssetSession musicFonts;
+    // 本 fork 新增：桌面歌词大卡片。打开时不阻塞壳层，页面先空着再要快照。
+    // 声明在 musicPreferences/musicFonts 之后：卡片的消息分发会用到它们。
+    MusicPageSession musicPage;
+    std::string musicPageLyricsKey;
+    bool musicPageLyricsSent=false;
+    std::wstring musicPagePreferencesSent,musicPageBackgroundSent;
     UpdateNotificationSession updateNotifications;
     std::deque<ui::MusicPageCommand> musicCommands;
     LocalReminderRuntime reminders;
@@ -1317,6 +1437,7 @@ int RunDesktopApplication(HINSTANCE instance){
         const auto directory=std::filesystem::u8path(options.musicPreferencesPath).parent_path();
         options.musicLibrary.root=directory/L"music-library";
         options.musicDesktop.path=(directory/L"music-widget.json").u8string();
+        options.musicPagePath=(directory/L"music-page.json").u8string();
         options.notesPath=(directory/L"notes.json").u8string();
         options.notesWidgetPath=(directory/L"notes-widget.json").u8string();
     }

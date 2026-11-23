@@ -54,6 +54,8 @@ struct DesktopApplicationOptions {
     MusicOnlineOptions musicOnline;
     MusicLibraryWorkerOptions musicLibrary;
     MusicDesktopSessionOptions musicDesktop;
+    // 本 fork 新增：桌面歌词大卡片的配置文件（music-page.json）。
+    std::string musicPagePath;
     MusicFontAssetSessionOptions musicFonts;
     // The local notes document and the desktop note widget preferences.
     std::string notesPath,notesWidgetPath;

@@ -65,9 +65,10 @@ const char* LoadStatus(widget::LoadState state) {
 
 struct MusicDesktopSession::Impl {
     Impl(HINSTANCE instance, MusicDesktopSessionOptions options, CommandHandler commandHandler,
-         std::function<void()> openSettings)
+         std::function<void()> openSettings, std::function<void()> expand)
         : options(std::move(options)), commandHandler(std::move(commandHandler)),
           openSettings(std::move(openSettings)),
+          expand(std::move(expand)),
           store(this->options.files ? *this->options.files : localFiles, MusicDesktopControls::Limits),
           controls(instance, [this](const auto& command) {
               if (stopped || this->options.verification || !this->commandHandler) return;
@@ -76,7 +77,13 @@ struct MusicDesktopSession::Impl {
           }, [this](WidgetAction action, const auto& value) {
               Native(action, value);
               NotifyChanged();
-          }, this->options.wake) {
+          }, this->options.wake, [this] {
+              // 本 fork 新增：双击封面把卡片打开/收起。验证模式不显示任何界面，
+              // 只上报手势本身。
+              if (stopped || this->options.verification || !this->expand) return;
+              const auto callback = this->expand;
+              try { callback(); } catch (...) {}
+          }) {
         notifiedState = State();
     }
 
@@ -259,6 +266,8 @@ struct MusicDesktopSession::Impl {
 
     MusicDesktopSessionOptions options;
     CommandHandler commandHandler;
+    // 本 fork 新增：双击封面打开桌面歌词卡片。
+    std::function<void()> expand;
     std::function<void()> openSettings;
     NativeMaterialSelectionHandler materialSelection;
     platform::windows::LocalSettingsFileStore localFiles;
@@ -272,9 +281,9 @@ struct MusicDesktopSession::Impl {
 };
 
 MusicDesktopSession::MusicDesktopSession(HINSTANCE instance, MusicDesktopSessionOptions options,
-    CommandHandler commandHandler, std::function<void()> openSettings)
+    CommandHandler commandHandler, std::function<void()> openSettings, std::function<void()> expand)
     : impl_(std::make_unique<Impl>(instance, std::move(options),
-        std::move(commandHandler), std::move(openSettings))) {}
+        std::move(commandHandler), std::move(openSettings), std::move(expand))) {}
 MusicDesktopSession::~MusicDesktopSession() = default;
 void MusicDesktopSession::SetMaterialSelectionHandler(NativeMaterialSelectionHandler handler) { impl_->SetMaterialSelectionHandler(std::move(handler)); }
 std::optional<std::wstring> MusicDesktopSession::HandleMaterialSelection(const NativeMaterialRequest& request) {

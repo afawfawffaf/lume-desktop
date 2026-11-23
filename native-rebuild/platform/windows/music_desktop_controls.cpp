@@ -451,9 +451,10 @@ std::optional<ui::MusicPageCommand> MusicDesktopCommand(
 }
 
 struct MusicDesktopControls::Impl {
-    Impl(HINSTANCE instance, CommandHandler handler, WidgetHandler widgetHandler, WakeHandler wake)
+    Impl(HINSTANCE instance, CommandHandler handler, WidgetHandler widgetHandler, WakeHandler wake,
+         ExpandHandler expand)
         : instance(instance), handler(std::move(handler)), widgetHandler(std::move(widgetHandler)),
-          coverWorker(std::move(wake)) {
+          expandHandler(std::move(expand)), coverWorker(std::move(wake)) {
         WidgetWindowPorts ports;
         ports.draw = [this](WidgetCanvas& canvas, float w, float h) { Draw(canvas, w, h); };
         ports.interactiveAt = [this](float x, float y) { return Hit(x, y) >= 0; };
@@ -851,7 +852,19 @@ struct MusicDesktopControls::Impl {
         const float y = static_cast<float>(GET_Y_LPARAM(l))*96/dpi;
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONDBLCLK) {
             const auto hit = Hit(x, y);
-            if (hit < 0) return {};
+            if (hit < 0) {
+                // 本 fork 新增：双击封面打开桌面歌词大卡片。
+                // 这是手势，不是播放命令；只有封面区域内的双击才算。
+                if (msg == WM_LBUTTONDBLCLK && expandHandler &&
+                    Contains(Geometry().artwork, x, y)) {
+                    CancelGesture();
+                    window->Paint();
+                    const auto callback = expandHandler;
+                    try { callback(); } catch (...) {}
+                    return 0;
+                }
+                return {};
+            }
             if (!Enabled(hit)) return 0;
             SetFocus(hwnd); focus = pressed = hit; gestureGeneration = generation;
             SetCapture(hwnd);
@@ -947,6 +960,7 @@ struct MusicDesktopControls::Impl {
     CommandHandler handler;
     WidgetHandler widgetHandler;
     MaterialHandler materialHandler;
+    ExpandHandler expandHandler;
     std::unique_ptr<NativeWidgetWindow> window;
     widget::Preferences prefs = widget::Defaults(MusicDesktopControls::Limits);
     MusicDesktopState state, published;
@@ -1008,8 +1022,10 @@ std::string MusicCoverResolver::Resolve(const music::Track& track) {
 }
 
 MusicDesktopControls::MusicDesktopControls(HINSTANCE instance, CommandHandler callback,
-                                            WidgetHandler widgetCallback, WakeHandler wake)
-    : impl_(std::make_unique<Impl>(instance, std::move(callback), std::move(widgetCallback), std::move(wake))) {}
+                                            WidgetHandler widgetCallback, WakeHandler wake,
+                                            ExpandHandler expand)
+    : impl_(std::make_unique<Impl>(instance, std::move(callback), std::move(widgetCallback),
+                                   std::move(wake), std::move(expand))) {}
 MusicDesktopControls::~MusicDesktopControls() = default;
 void MusicDesktopControls::Update(const music::MusicSnapshot& snapshot) { impl_->Update(snapshot); }
 bool MusicDesktopControls::Configure(const widget::Preferences& prefs) {
