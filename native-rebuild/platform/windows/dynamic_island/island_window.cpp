@@ -64,6 +64,8 @@ constexpr int MaxReminders = 10;
 constexpr float CanvasWidth = 1536, CanvasHeight = 440;
 constexpr std::uint32_t Green = 0x30d158;
 constexpr float TopMargin = 8;
+// 本 fork：只有指针进入屏幕顶部这一段才算悬停触发，避免滑过胶囊下沿就展开。
+constexpr float TopBandDip = 10;
 // Auto-hide: how long without activity before tucking, and what stays visible.
 constexpr ULONGLONG IdleDelay = 3000, LeaveDelay = 1200;
 constexpr float TuckedSliver = 6;
@@ -2299,8 +2301,30 @@ struct IslandWindow::Impl {
         if(display.hoverExpand&&hovered&&!expanded&&!suppressed&&!menuOpen&&(!notice||!notice->transient))
             SetTimer(hwnd,HoverTimer,SnapIslandHoverDelay(display.hoverDelayMs),nullptr);
     }
-    void Hover(bool inside) {
-        if (inside == hovered) return;
+    // 本 fork：指针是否落在悬停触发区。
+    //
+    // 触发区 = 屏幕顶部 TopBandDip 的带，向胶囊内部延伸到胶囊高度的一半。
+    // 单用「屏幕顶部 10 DIP」不行：胶囊从工作区顶 8 DIP 开始、高 34 DIP，
+    // 那样只剩 8~10 DIP 两像素的缝，等于要求用户贴到屏幕最上沿。
+    // 单用「整个胶囊」又会让滑过下沿也展开，正是要避免的误触。
+    // 取两者并集：顶部带算触发，胶囊上半部也算触发。
+    bool PointerInTopBand(LPARAM l) const {
+        if (!hwnd) return false;
+        POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        if (!ClientToScreen(hwnd, &point)) return false;
+        MONITORINFO info{sizeof(info)};
+        HMONITOR monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
+        const float scale = static_cast<float>(CanvasDpi()) / 96.f;
+        // 屏幕顶部带。
+        if (point.y - info.rcMonitor.top <= static_cast<LONG>(std::lround(TopBandDip * scale))) return true;
+        // 胶囊上半部：客户区高度的一半以内。
+        RECT window{};
+        if (!GetWindowRect(hwnd, &window)) return false;
+        const LONG half = std::max<LONG>(1, (window.bottom - window.top) / 2);
+        return point.y - window.top <= half;
+    }
+    void Hover(bool inside) {        if (inside == hovered) return;
         hovered = inside;
         if (inside) {
             KillTimer(hwnd, CollapseTimer);
@@ -2445,7 +2469,12 @@ struct IslandWindow::Impl {
             if (self->pressed >= 0) SetCapture(hwnd);
             return 0;
         case WM_MOUSEMOVE: {
-            self->Hover(true);
+            // 本 fork：悬停展开只在指针真正进入屏幕顶部 10 DIP 带时触发。
+            // 胶囊从工作区顶 8 DIP 开始，只滑过胶囊下半部分不该把它拉出来。
+            // 已展开的岛屿不受这条限制，否则面板上的按钮会点不到。
+            // 指针在窗口内上下移动时不会有 MOUSELEAVE，所以这里两个方向都要判。
+            if (self->expanded) self->Hover(true);
+            else self->Hover(self->PointerInTopBand(l));
             const auto hit = self->Hit(l);
             if (self->hoverHit != hit) {
                 self->hoverHit = hit;
