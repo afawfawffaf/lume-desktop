@@ -312,6 +312,8 @@ struct DesktopApplication::State {
             [this]{Open(ManagerPage::Home);},[this]{Open(ManagerPage::Dock);},[this]{return visible;}),
         systemMedia(),
         dynamicIsland(instance, IslandOptions()),
+        // 本 fork：剪贴板历史落盘位置。构造时 options 已就绪。
+        clipboardPath(ClipboardPath()),
         desktopIcons(instance,this->options.desktopIconsPreferencesPath,
             Notifier(ManagerPage::Icons),
             nullptr,this->options.verification&&this->options.verificationDesktopIcons?
@@ -644,6 +646,12 @@ struct DesktopApplication::State {
             const bool english=applicationSettings.Preferences().language=="en";
             dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);dynamicIsland.Restore();
         },stop(dynamicIsland),[this]{return dynamicIsland.Running();}});
+        // 本 fork：剪贴板历史是每用户状态，在第一帧之前读回，卡片打开时就是上次的内容。
+        // 落盘失败不阻塞退出：只读配置目录时静默放弃。
+        lifecycle.Add({"clipboard-history",55,
+            [this]{if(!clipboardPath.empty())clipboardHistory.Load(clipboardPath);},
+            [this]{if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);return true;},
+            []{return false;}});
         lifecycle.Add({"music-background",170,start(musicBackground),stop(musicBackground),[this]{return musicBackground.HasWork();}});
         lifecycle.Add({"music-library",110,[this]{if(!options.musicLibrary.root.empty())musicLibrary.Restore();},stop(musicLibrary),[this]{return musicLibrary.HasWork();}});
         lifecycle.Add({"music-desktop",70,[this]{if(!options.musicDesktop.path.empty())musicDesktop.Restore();},stop(musicDesktop),[this]{return musicDesktop.Running();}});
@@ -679,6 +687,11 @@ struct DesktopApplication::State {
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
 
     // ---- 剪贴板历史（本 fork 新增）-----------------------------------------
+    // 历史文件与其它音乐偏好同级；没有路径时不持久化，只保留本次会话的历史。
+    std::filesystem::path ClipboardPath() const {
+        if(options.musicPreferencesPath.empty()) return {};
+        return std::filesystem::u8path(options.musicPreferencesPath).parent_path()/L"clipboard-history.txt";
+    }
     // 每次唤醒采样一次。序号只在有程序写入剪贴板时才变，所以没变化时几乎零开销。
     void DrainClipboard(){
         const auto sequence = GetClipboardSequenceNumber();
@@ -1327,6 +1340,8 @@ struct DesktopApplication::State {
     lume::platform::windows::clipboard::History clipboardHistory;
     unsigned long clipboardSequence=0;
     bool clipboardEnabled=true;
+    // 历史落盘位置，与其它音乐偏好同级；空表示不持久化。
+    std::filesystem::path clipboardPath;
     MusicLibraryCoordinator musicLibraryCoordinator{
         !options.musicLibrary.root.empty(),
         {
