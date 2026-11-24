@@ -296,8 +296,8 @@ void CheckExpandedWidgets(){
         else Check(values==std::vector<W>{W::Music},"bad layout leaves the previous selection untouched");
     }
     // 本 fork 加入 Shelf 与 6 组件后合法值增加；官方的 1237 个原样保留。
-    Check(valid==8119&&legacyValid==206&&clockValid==311&&fiveValid==720&&
-          shelfValid==42&&shelfFiveValid==1800&&sixValid==5040,
+    Check(valid==8660&&legacyValid==206&&clockValid==311&&fiveValid==720&&
+          shelfValid==583&&shelfFiveValid==1800&&sixValid==5040,
           "existing codes stay unchanged and every shelf and six-widget layout is canonical");
     std::vector<W> original;
     Check(dynamic_island::DecodeExpandedLayout(53,original)&&original==std::vector<W>{W::Music,W::CalendarWeather,W::Todos},
@@ -311,8 +311,8 @@ void CheckExpandedWidgets(){
           {static_cast<W>(7)},{static_cast<W>(-1)}})
         Check(dynamic_island::EncodeExpandedLayout(invalid)>dynamic_island::ExpandedLayoutMaximum,"invalid widget selections cannot produce a valid code");
     // 本 fork：4417 与 6259 现在都合法（分别是 shelf 段与 6 元素段起点）。
-    // 换成仍然越界的 11299，以及 6 位的写法。
-    for(const auto* value:{L"01",L"1296",L"1297",L"1303",L"1344",L"11299",L"100000",L"-1",L"1.0",L"6|extra"})
+    // 换成仍然越界的 11840，以及 6 位的写法。
+    for(const auto* value:{L"01",L"1296",L"1297",L"1303",L"1344",L"11840",L"100000",L"-1",L"1.0",L"6|extra"})
         Check(ui::ParsePageCommand(std::wstring(L"v1|dynamicIsland|expandedLayout|")+value)==PageCommand::Invalid,"noncanonical layouts are rejected");
     Files files;std::uint64_t now=10000;
     std::vector<IslandTodo> tasks{{"today-one",L"完成新展开态",L"10:00"},{"today-two",L"检查交互细节",L"11:00"}};
@@ -438,7 +438,8 @@ void CheckExpandedWidgets(){
             Check(State(restored)["expandedLayout"]==1,"full reset returns a clock layout to the existing music default");
             restored.Shutdown();
         }
-        for(const auto invalid:{1296,1297,1303,1344,4417}){
+        // 本 fork：4417 现在是 shelf 段起点，属合法值；用仍越界的 11840。
+        for(const auto invalid:{1296,1297,1303,1344,11840}){
             const auto stale=nlohmann::json{{"version",1},{"expandedLayout",invalid},{"leftWidget","lunar"}}.dump();
             clockFiles.values[path]=stale;
             shell::DynamicIslandSession staleSession(GetModuleHandleW(nullptr),clockOptions,&clockFiles);

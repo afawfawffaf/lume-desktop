@@ -626,8 +626,16 @@ struct DynamicIslandSession::Impl {
         const int number=static_cast<int>(command);
         if(number>=static_cast<int>(PageCommand::IslandExpandedLayoutFirst)&&number<=static_cast<int>(PageCommand::IslandExpandedLayoutLast)){
             auto value=display;
-            if(!dynamic_island::DecodeExpandedLayout(static_cast<unsigned>(number-static_cast<int>(PageCommand::IslandExpandedLayoutFirst)),value.expandedWidgets))return {};
-            if(!std::all_of(value.expandedWidgets.begin(),value.expandedWidgets.end(),Released))return State(true,false);
+            const auto requested=static_cast<unsigned>(number-static_cast<int>(PageCommand::IslandExpandedLayoutFirst));
+            const bool decoded=dynamic_island::DecodeExpandedLayout(requested,value.expandedWidgets);
+            if(!decoded){lume::platform::windows::diag::Log("island-layout","decode-failed code="+std::to_string(requested));return {};}
+            const bool released=std::all_of(value.expandedWidgets.begin(),value.expandedWidgets.end(),Released);
+            if(!released){
+                std::string names;
+                for(const auto item:value.expandedWidgets)names+=std::to_string(static_cast<int>(item))+" ";
+                lume::platform::windows::diag::Log("island-layout","released-rejected code="+std::to_string(requested)+" widgets="+names);
+                return State(true,false);
+            }
             const bool saved=CommitDisplay(value);
             if(saved){load=widget::LoadState::Loaded;
                 if(!dynamic_island::HasExpandedWidget(display.expandedWidgets,dynamic_island::ExpandedWidget::Focus))model.CancelFocus();
