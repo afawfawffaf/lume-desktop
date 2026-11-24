@@ -1,4 +1,8 @@
 #include "apps/shell/music_library_coordinator.h"
+#include <windows.h>
+#include <cstdio>
+#include <cstring>
+#include <string>
 #include <utility>
 
 namespace lume::shell {
@@ -66,6 +70,31 @@ void MusicLibraryCoordinator::Publish(const std::wstring& state) {
     }
     state_ = json;
     const auto bytes = json.dump(-1, ' ', true);
+    // 本 fork：诊断 —— 每条消息追加一行摘要，能看清页面一共收到过哪些页。
+    {
+        static const auto dumpPath = [] {
+            wchar_t local[MAX_PATH]{};
+            const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+            if (!length || length >= MAX_PATH) return std::wstring{};
+            std::wstring path(local);
+            path += L"\\Lume\\Diagnostics\\music-library-sent.log";
+            return path;
+        }();
+        if (!dumpPath.empty()) {
+            std::size_t withArt = 0;
+            for (const auto& track : json["tracks"])
+                if (!track.value("artwork", std::string{}).empty()) ++withArt;
+            char line[256]{};
+            std::snprintf(line, sizeof(line), "rev=%llu offset=%zu limit=%zu tracks=%zu art=%zu total=%zu\n",
+                static_cast<unsigned long long>(json.value("revision", 0ULL)),
+                json.value("offset", std::size_t{0}), json.value("limit", std::size_t{0}),
+                json["tracks"].size(), withArt, json.value("total", std::size_t{0}));
+            if (auto file = _wfopen(dumpPath.c_str(), L"ab")) {
+                fwrite(line, 1, std::strlen(line), file);
+                fclose(file);
+            }
+        }
+    }
     post_(std::wstring(bytes.begin(), bytes.end()));
 }
 

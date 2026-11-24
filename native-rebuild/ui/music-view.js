@@ -531,7 +531,12 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   }
 
   function closeListSearch() {
+    // 本 fork：关闭搜索时如果确实有搜索词，必须让本机重新出一个完整页。
+    // 只清空 listQuery 再重绘是不够的 —— 后端还停在过滤后的结果上，
+    // 页面会一直显示搜索到的那几首，退不出搜索状态。
+    const clearing=view.listQuery!=='';
     render({listSearchOpen:false,listQuery:""});
+    if(clearing&&view.nav==='local')localLibrary?.page(0,'');
     focusAction('list-search');
   }
 

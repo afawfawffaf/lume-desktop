@@ -1,5 +1,6 @@
 #include "apps/shell/music_library_worker.h"
 #include "platform/windows/text_util.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 
 #include "core/music/music_model.h"
 #include "platform/windows/music_metadata.h"
@@ -261,29 +262,44 @@ struct MusicLibraryWorker::Impl {
         Json json = Json::parse(Utf8(session.State(pageOffset, pageLimit, pageQuery)));
         if (!error.empty()) json["error"] = error;
         std::set<std::string> keep;
-        if (visible) {
-            for (const auto& item : json["tracks"]) {
-                if (item.value("available", false) &&
-                    item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0)
-                    keep.insert(item.at("id").get<std::string>());
+        // 本 fork： диагностика — 把封面这条链路的每一步记下来。
+        // 只在真的有问题时才写，正常情况不产生噪音。
+        {
+            std::size_t tokens = 0, converted = 0;
+            if (json.contains("tracks") && json["tracks"].is_array()) {
+                for (const auto& item : json["tracks"])
+                    if (item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0) ++tokens;
             }
-            if (!explicitArtwork.empty()) keep.insert(explicitArtwork);
-        }
-        ReleaseArtworkExcept(keep, media);
-        if (visible && json.contains("tracks") && json["tracks"].is_array()) {
-            for (auto& item : json["tracks"]) {
-                const auto id = item.value("id", std::string{});
-                const auto token = item.value("artwork", std::string{});
-                if (item.value("available", false) && token.rfind("music-artwork:", 0) == 0) {
-                    const auto url = EnsureArtwork(session, id, media);
-                    item["artwork"] = url;
-                    hasArtwork = hasArtwork || !url.empty();
-                } else {
-                    item["artwork"] = "";
+            if (visible) {
+                for (const auto& item : json["tracks"]) {
+                    if (item.value("available", false) &&
+                        item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0)
+                        keep.insert(item.at("id").get<std::string>());
                 }
+                if (!explicitArtwork.empty()) keep.insert(explicitArtwork);
             }
-        } else if (json.contains("tracks") && json["tracks"].is_array()) {
-            for (auto& item : json["tracks"]) item["artwork"] = "";
+            ReleaseArtworkExcept(keep, media);
+            if (visible && json.contains("tracks") && json["tracks"].is_array()) {
+                for (auto& item : json["tracks"]) {
+                    const auto id = item.value("id", std::string{});
+                    const auto token = item.value("artwork", std::string{});
+                    if (item.value("available", false) && token.rfind("music-artwork:", 0) == 0) {
+                        const auto url = EnsureArtwork(session, id, media);
+                        item["artwork"] = url;
+                        if (!url.empty()) { ++converted; hasArtwork = true; }
+                    } else {
+                        item["artwork"] = "";
+                    }
+                }
+            } else if (json.contains("tracks") && json["tracks"].is_array()) {
+                for (auto& item : json["tracks"]) item["artwork"] = "";
+            }
+            platform::windows::diag::Log("music-library",
+                "state visible=" + std::to_string(visible ? 1 : 0) +
+                " tokens=" + std::to_string(tokens) +
+                " converted=" + std::to_string(converted) +
+                " kept=" + std::to_string(keep.size()) +
+                " media=" + std::to_string(media ? 1 : 0));
         }
         return Wide(json.dump());
     }

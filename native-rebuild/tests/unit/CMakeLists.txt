@@ -28,7 +28,13 @@ target_link_libraries(lume-icon-art-test PRIVATE lume-widget-ui gdiplus)
 target_compile_definitions(lume-icon-art-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 lume_enable_native_warnings(lume-icon-art-test)
 add_test(NAME lume-icon-art-test COMMAND lume-icon-art-test)
-# 本 fork：剪贴板历史的规则与落盘往返。不碰真实剪贴板。
+# 本 fork：封面诊断工具。手动运行，报告 Artwork() 对每首歌的返回。
+add_executable(lume-artwork-probe EXCLUDE_FROM_ALL artwork_probe.cpp)
+target_link_libraries(lume-artwork-probe PRIVATE lume-music-library)
+target_compile_definitions(lume-artwork-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+set_target_properties(lume-artwork-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-artwork-probe)
+
 add_executable(lume-clipboard-history-test clipboard_history_test.cpp)
 target_compile_definitions(lume-clipboard-history-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-clipboard-history-test PRIVATE lume-platform-windows)

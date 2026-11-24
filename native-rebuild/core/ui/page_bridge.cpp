@@ -60,7 +60,9 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
     for(const auto& command:numericCommands) {
         if(message.substr(0,command.prefix.size())!=command.prefix)continue;
         const auto number=message.substr(command.prefix.size());
-        if(number.empty()||number.size()>4||(number.size()>1&&number.front()==L'0'))return PageCommand::Invalid;
+        // 本 fork：展开布局编码上限升到 11298（5 位），其余命令仍在 4 位内。
+        const std::size_t maxDigits=command.first==PageCommand::IslandExpandedLayoutFirst?5:4;
+        if(number.empty()||number.size()>maxDigits||(number.size()>1&&number.front()==L'0'))return PageCommand::Invalid;
         int value=0;
         for(const auto ch:number) {
             if(ch<L'0'||ch>L'9')return PageCommand::Invalid;

@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -22,7 +24,10 @@ inline constexpr unsigned ExpandedLayoutFiveMaximum=ExpandedLayoutFiveOffset+719
 // digit=7（Shelf），会把值推进高位并在反解时出现非法的 digit=0。
 inline constexpr unsigned ExpandedLayoutShelfOffset=ExpandedLayoutFiveMaximum+1;
 inline constexpr unsigned ExpandedLayoutShelfFiveOffset=ExpandedLayoutShelfOffset+42;
-inline constexpr unsigned ExpandedLayoutMaximum=ExpandedLayoutShelfFiveOffset+1799;
+// 本 fork：shelf 五元素共 1800 种，占满 [4459..6258]。
+inline constexpr unsigned ExpandedLayoutSixOffset=ExpandedLayoutShelfFiveOffset+1800;
+inline constexpr unsigned ExpandedLayoutMaximum=ExpandedLayoutSixOffset+5039;
+inline constexpr std::size_t ExpandedLayoutMaximumWidgets=6;
 
 // 本 fork：含 Shelf 的组合表，按字典序排列。索引即偏移量。
 inline constexpr unsigned char ExpandedShelfCombos[][4] = {
@@ -1875,9 +1880,77 @@ inline constexpr unsigned char ExpandedShelfFivePerms[][5] = {
 };
 inline constexpr unsigned ExpandedShelfFiveCount = 1800;
 
+
+// 本 fork：排列的字典序秩，以及它的逆运算。
+//
+// 6 元素区间用这两个函数编解码，前端用同样顺序的查找表，两端必然一致。
+//
+// 权重不能简单用 (k-1-i)!：那只在「取满整个字母表」时成立。
+// 一般情况第 i 位的权重是 P(n-i-1, k-i-1)，其中 n 是字母表大小、k 是取几个。
+inline constexpr unsigned Factorial(unsigned n) {
+    return n <= 1 ? 1 : n * Factorial(n - 1);
+}
+
+// 从 m 个里取 j 个的排列数：m! / (m-j)!。j > m 时为 0。
+inline unsigned PermutationCount(unsigned m, unsigned j) {
+    if (j > m) return 0;
+    unsigned result = 1;
+    for (unsigned step = 0; step < j; ++step) result *= m - step;
+    return result;
+}
+
+// 第 position 位的权重。
+inline unsigned OrderedWeight(unsigned position, unsigned count, unsigned alphabet) {
+    return PermutationCount(alphabet - 1 - position, count - 1 - position);
+}
+
+// values 必须取自 0..alphabet-1 且互不相同。返回 false 表示输入非法。
+inline bool OrderedRank(const std::vector<unsigned>& values, unsigned alphabet, unsigned& rank) {
+    const unsigned count = static_cast<unsigned>(values.size());
+    if (count > 6 || alphabet > 7 || count > alphabet) return false;
+    rank = 0;
+    bool used[8]{};
+    for (unsigned index = 0; index < count; ++index) {
+        const unsigned value = values[index];
+        if (value >= alphabet || used[value]) return false;
+        unsigned smaller = 0;
+        for (unsigned lower = 0; lower < value; ++lower) if (!used[lower]) ++smaller;
+        used[value] = true;
+        rank += smaller * OrderedWeight(index, count, alphabet);
+    }
+    return true;
+}
+
+// 把 rank 展开成长度为 count 的排列，元素取自 0..alphabet-1。
+inline bool OrderedUnrank(unsigned rank, unsigned count, unsigned alphabet,
+    std::vector<unsigned>& values) {
+    if (count > 6 || alphabet > 7 || count > alphabet) return false;
+    if (rank >= PermutationCount(alphabet, count)) return false;
+    values.clear();
+    std::vector<unsigned> remaining;
+    for (unsigned value = 0; value < alphabet; ++value) remaining.push_back(value);
+    for (unsigned index = 0; index < count; ++index) {
+        const unsigned weight = OrderedWeight(index, count, alphabet);
+        const unsigned digit = rank / weight;
+        rank %= weight;
+        if (static_cast<std::size_t>(digit) >= remaining.size()) return false;
+        values.push_back(remaining[digit]);
+        remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(digit));
+    }
+    return true;
+}
+
 inline bool DecodeExpandedLayout(unsigned code, std::vector<ExpandedWidget>& output) {
     if(code>ExpandedLayoutMaximum)return false;
 
+    // 本 fork：6 个组件，全部 7P6 排列。
+    if(code>=ExpandedLayoutSixOffset){
+        std::vector<unsigned> digits;
+        if(!OrderedUnrank(code-ExpandedLayoutSixOffset,6,7,digits))return false;
+        output.clear();
+        for(const auto digit:digits)output.push_back(static_cast<ExpandedWidget>(digit));
+        return true;
+    }
     // 含 Shelf 的五元素排列：直接查表。
     if(code>=ExpandedLayoutShelfFiveOffset){
         const unsigned index=code-ExpandedLayoutShelfFiveOffset;
@@ -1922,7 +1995,7 @@ inline bool DecodeExpandedLayout(unsigned code, std::vector<ExpandedWidget>& out
 }
 
 inline unsigned EncodeExpandedLayout(const std::vector<ExpandedWidget>& values) {
-    if(values.size()>5)return ExpandedLayoutMaximum+1;
+    if(values.size()>ExpandedLayoutMaximumWidgets)return ExpandedLayoutMaximum+1;
     unsigned seen=0;
     for(const auto value:values){
         const auto id=static_cast<unsigned>(value);
@@ -1930,6 +2003,15 @@ inline unsigned EncodeExpandedLayout(const std::vector<ExpandedWidget>& values) 
         seen|=1u<<id;
     }
     const bool shelf=(seen&(1u<<static_cast<unsigned>(ExpandedWidget::Shelf)))!=0;
+
+    // 本 fork：6 个组件，单一段。
+    if(values.size()==6){
+        std::vector<unsigned> ids;
+        for(const auto value:values)ids.push_back(static_cast<unsigned>(value));
+        unsigned rank=0;
+        if(!OrderedRank(ids,7,rank))return ExpandedLayoutMaximum+1;
+        return ExpandedLayoutSixOffset+rank;
+    }
 
     if(shelf){
         // 含 Shelf：在生成的表里查序号。

@@ -9,7 +9,9 @@ import {islandStyles,syncIslandStyles} from './island-styles.js';
 // Focus remains hidden; music, the calendar, to-dos, clock and performance
 // are offered. The host keeps any saved layout and projects
 // it the same way, so a hidden-only layout falls back to music.
-const availableExpandedWidgets=[0,1,4,5,3];
+// 本 fork：在官方提供的四个之后加入「剪贴板」(id 6)。
+// releasedLayout 会用这个列表过滤已保存的布局，不在这里的组件会被剔除。
+const availableExpandedWidgets=[0,1,4,5,3,6];
 const releasedLayout=code=>{
   const ids=decodeExpandedLayout(code??1);if(!ids)return 1;
   const shown=ids.filter(id=>availableExpandedWidgets.includes(id));

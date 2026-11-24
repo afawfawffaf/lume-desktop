@@ -30,6 +30,10 @@ bool Text(const Json& value, std::size_t max, bool empty = false) {
         std::none_of(text.begin(), text.end(), [](unsigned char c) { return c < 32 || c == 127; });
 }
 std::wstring Wide(const std::string& value) {
+    // 空串是合法的（例如没有封面、没有副标题），但 MultiByteToWideChar
+    // 对空输入返回 0，下面的按返回值判断就会把它当成调用失败，
+    // 于是整个响应被丢掉并报 invalid-response。先挡掉这种情况。
+    if (value.empty()) return {};
     const auto size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
         static_cast<int>(value.size()), nullptr, 0);
     if (size <= 0) throw std::runtime_error("invalid-response");

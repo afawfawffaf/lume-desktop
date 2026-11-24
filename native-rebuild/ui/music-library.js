@@ -23,9 +23,12 @@ export function validMusicLibraryCommand(action,fields) {
   return ['play','enqueue','insertNext','remove'].includes(action)&&exact(fields,['id'])&&id(fields.id);
 }
 export function validMusicLibraryMessage(message) {
-  // 本 fork 新增可选的 sync 字段（同步进度）；带它时必须结构合法，不带时行为不变。
-  const optionalSync = message.sync === undefined || validLibrarySync(message.sync);
-  return exact(message,['version','type','revision','loaded','error','total','offset','limit','tracks','sync']) &&
+  // 本 fork 新增可选 sync 字段。注意 exact() 要求字段数完全相等，
+  // 所以不能把它混在固定列表里：后端只在同步时附带它。
+  const base = ['version','type','revision','loaded','error','total','offset','limit','tracks'];
+  const keys = message && Object.hasOwn(message, 'sync') ? [...base, 'sync'] : base;
+  const optionalSync = message?.sync === undefined || validLibrarySync(message.sync);
+  return exact(message, keys) &&
     optionalSync &&
     message.version===1&&message.type==='music-library-state'&&integer(message.revision,0,Number.MAX_SAFE_INTEGER)&&
     typeof message.loaded==='boolean'&&text(message.error,128)&&integer(message.total,0,4096)&&
