@@ -147,9 +147,12 @@ struct DynamicIslandSession::Impl {
         return value;
     }
     static bool Released(dynamic_island::ExpandedWidget value) {
+        // 本 fork：Shelf（剪贴板）也在这里放行。这个白名单是回推给页面的
+        // 布局过滤器 —— 不在列表里的组件会被剔除，页面就永远显示为未启用，
+        // 表现为「点了没反应」。
         return value==dynamic_island::ExpandedWidget::Music||value==dynamic_island::ExpandedWidget::CalendarWeather||
             value==dynamic_island::ExpandedWidget::Todos||value==dynamic_island::ExpandedWidget::Clock||
-            value==dynamic_island::ExpandedWidget::System;
+            value==dynamic_island::ExpandedWidget::System||value==dynamic_island::ExpandedWidget::Shelf;
     }
     void StopWindows() {analysisVisible=false;mirrors.clear();window.Stop();}
     bool ProjectDisplay(const widget::Preferences& next,const IslandDisplay& value) {

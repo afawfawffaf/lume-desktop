@@ -85,7 +85,9 @@ export function encodeExpandedLayout(ids){
     if(index<0)return null;
     return (ids.length===5?shelfFiveOffset:shelfLayoutOffset)+index;
   }
-  if(ids.length===maximumExpandedWidgets){
+  // 五元素（不含 shelf 的那条路径）：这里是固定的 5，不能写成上限 ——
+  // 上限提到 6 之后那样会让五个组件掉进下面的 base-6 编码，解出来只剩四个。
+  if(ids.length===5){
     const available=[0,1,2,3,4,5];let rank=0;
     ids.forEach((id,index)=>{const digit=available.indexOf(id);rank=rank*(6-index)+digit;available.splice(digit,1);});
     return fiveLayoutOffset+rank;
@@ -136,7 +138,7 @@ export function expandedWidgetPicker(state,available=expandedWidgets.map((_,id)=
   return `<section class="island-expanded-picker" data-island-expanded-picker aria-label="${t('展开态组件','Expanded widgets')}">
     <div class="island-expanded-picker__widgets" data-expanded-widgets>${available.map(chip).join('')}</div>
     <p class="island-expanded-picker__hint" data-expanded-empty ${ids.length?'hidden':''}>${t('点击右上角的小开关启用组件','Use the small switch at the top right to enable a widget.')}</p>
-    <p class="island-expanded-picker__hint" data-expanded-limit role="status" ${available.length>1?'':'hidden'}>${available.length>=maximumExpandedWidgets?t('最多同时启用 5 个组件，横向排列；按住已启用的胶囊拖动排序。','Enable up to 5 widgets in one row. Hold and drag an enabled capsule to reorder.'):
+    <p class="island-expanded-picker__hint" data-expanded-limit role="status" ${available.length>1?'':'hidden'}>${available.length>maximumExpandedWidgets?t(`最多同时启用 ${maximumExpandedWidgets} 个组件，横向排列；按住已启用的胶囊拖动排序。`,`Enable up to ${maximumExpandedWidgets} widgets in one row. Hold and drag an enabled capsule to reorder.`):
       available.length>1?t('按住已启用的胶囊拖动排序，周围组件会自动让位。','Hold and drag an enabled capsule to reorder; nearby widgets make room.'):''}</p>
   </section>`;
 }
