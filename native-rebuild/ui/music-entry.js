@@ -56,7 +56,10 @@ export function createMusicRuntime({
     send:(action,fields)=>bridge.musicOnline(action,fields),
     cache:true,
     onChange:()=>refreshMusicLibrary(),
-    onError:error=>showNotice?.(musicOnlineError(error)),
+    // 本 fork：在线模块的错误不再弹提示。用户只用 LX 同步下来的本地曲库，
+    // 未登录时任何在线请求都会失败，弹出“音乐平台返回的数据无法读取”
+    // 只会干扰本地操作 —— 本地页的搜索早就改走本地了。
+    onError:()=>{},
   });
   const musicLibrary=createMusicLibrary({
     send:(action,fields)=>bridge.musicLibrary(action,fields),
@@ -93,7 +96,9 @@ export function createMusicRuntime({
     const local=musicLibrary.state;
     return {...musicOnline.snapshot(),localTracks:local.tracks,localTotal:local.total,
       localOffset:local.offset,localMore:local.offset+local.tracks.length<local.total,
-      localError:local.error,localLoading:local.pending};
+      localError:local.error,localLoading:local.pending,
+      // 本 fork：歌单列表随状态一起送，页面据此弹选择框。
+      lxLists:local.lists??null};
   }
   function refreshMusicLibrary(){musicView?.updateLibrary(musicLibraryView());}
   function sendMusic(action,fields={},musicState) {

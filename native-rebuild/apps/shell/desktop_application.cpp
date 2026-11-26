@@ -890,6 +890,7 @@ struct DesktopApplication::State {
         ResolveLxSyncPaths();
         if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
         listPending=true;
+        lume::platform::windows::diag::Log("lx-lists","start");
         if(!lxSync.Start(lxSyncScript,L"D:\\Music\\LX music",L"--list-playlists")) {
             listPending=false;
             musicLibraryCoordinator.Failure("unavailable");
@@ -906,12 +907,18 @@ struct DesktopApplication::State {
         }
     }
     void ApplyLxSyncEvents() {
-        for(const auto& event:lxSync.Drain()) {
+        const auto events=lxSync.Drain();
+        if(!events.empty()) lume::platform::windows::diag::Log("lx-lists","drained "+std::to_string(events.size()));
+        for(const auto& event:events) {
             // 本 fork：歌单列表。交给页面弹选择框，不进入同步计数。
             if(!event.lists.empty()) {
+                lume::platform::windows::diag::Log("lx-lists","event received");
                 listPending=false;
                 try {
-                    const auto parsed=nlohmann::json::parse(event.lists);
+                    auto parsed=nlohmann::json::parse(event.lists);
+                    // 脚本给的是 {"lists":[...]}；SetLists 会把它放进
+                    // state["lists"]，所以这里只取内层，避免多套一层。
+                    if(parsed.contains("lists")) parsed=parsed["lists"];
                     musicLibraryCoordinator.SetLists(parsed);
                 } catch(...) {
                     musicLibraryCoordinator.Failure("invalid-response");

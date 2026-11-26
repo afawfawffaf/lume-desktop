@@ -65,7 +65,10 @@ void MusicLibraryCoordinator::SetSyncState(const nlohmann::json& sync) {
 
 void MusicLibraryCoordinator::SetLists(const nlohmann::json& lists) {
     auto json = state_;
-    json["lists"] = lists;
+    // 页面期望 state.lists 是 {lists:[...]} 这个对象形态（可选 error）。
+    // 之前直接把数组塞进 state.lists，页面的结构校验按对象判断，
+    // 收到数组就整条消息判非法，选择框永远不弹。
+    json["lists"] = nlohmann::json{{"lists", lists}};
     const auto bytes = json.dump(-1, ' ', true);
     Publish(std::wstring(bytes.begin(), bytes.end()));
 }

@@ -621,7 +621,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   // 自动选曲目最多的那个，多歌单的人就会同步错。这里不依赖在线登录，
   // 所以单独开一个轻量 dialog，不复用 openPlaylistDialog 的账号校验。
   function openLxListPicker(lists) {
-    if (!disposed || !surface) return;
+    // 注意是 disposed（已经销毁就退出），不是 !disposed ——
+    // 写反了会让这个函数永远在第一步返回，选择框一次都不弹。
+    if (disposed || !surface) return;
     closePlaylistDialog();
     const dialog = document.createElement('dialog');
     playlistDialog = dialog;
@@ -1025,6 +1027,14 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     if(composing)return;
     const query = target.querySelector("[data-music-search]")?.value || "";
     if(!query.trim())return;
+    // 本 fork：本地音乐页只用本地搜索，不向在线平台发请求 ——
+    // 用户只用 LX 同步下来的本地曲库，未登录时那条在线请求必然失败，
+    // 还会顺带弹出“音乐平台返回的数据无法读取”，完全是干扰。
+    if(view.nav==='local') {
+      view={...view,listQuery:query.trim()};
+      if(localLibrary)scheduleLocalSearch();
+      return;
+    }
     if(library.signedIn&&online&&!online.request('search',{query:query.trim()},null,false,true))return;
     render({query, search:query.trim(), screen:"home", panel:""});
   }

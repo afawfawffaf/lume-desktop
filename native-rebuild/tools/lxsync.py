@@ -64,6 +64,8 @@ def load_config(path=None):
         return {}
 done = 0
 total = 0
+# 本 fork：失败的曲目名，随 LVEND 一起报回，便于定位哪几首取不到地址。
+failed_titles = []
 
 
 def emit(prefix, payload):
@@ -513,6 +515,9 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
     with lock:
         done += 1
         counters[result] = counters.get(result, 0) + 1
+        # 失败的行记下名字，便于知道是哪几首歌取不到地址。
+        if result == 'fail':
+            failed_titles.append('%s - %s' % (title or '', singer or ''))
         progress('download')
     return result
 
@@ -645,7 +650,7 @@ def main():
                 converted += 1
             emit('LVP', {'stage': 'convert', 'done': index + 1, 'total': len(pending)})
 
-    emit('LVEND', {'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
+    emit('LVEND', {'failed': failed_titles[:20], 'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
                    'skip': counters.get('skip', 0), 'noid': counters.get('noid', 0),
                    'converted': converted, 'total': total})
     return 0
