@@ -32,6 +32,10 @@ struct IslandPresentation {
     std::vector<IslandShelfRow> shelfRows;
     // 点击某行时回调宿主复制，窗口自己不动剪贴板。
     std::function<void(std::uint64_t)> shelfCopy;
+    // 点「清空」时回调宿主清空剪贴板历史。
+    std::function<void()> shelfClear;
+    // 点图钉时回调宿主切换该条的置顶状态。
+    std::function<void(std::uint64_t)> shelfPin;
 };
 // Ephemeral notifications never enter the todo store or reminder history.
 // Without an activation callback the capsule opens its full message inside

@@ -539,7 +539,9 @@ struct DynamicIslandSession::Impl {
         GetDateFormatEx(english?L"en-US":L"zh-CN",DATE_LONGDATE,&time,nullptr,date,96,nullptr);
         const IslandPresentation view{model.Playback(),clock,date,model.RemainingSeconds(),model.Focusing(),model.Finished(),english,
             options.shelfRows?options.shelfRows():std::vector<platform::windows::IslandShelfRow>{},
-            options.shelfCopy};
+            options.shelfCopy,
+            options.shelfClear,
+            options.shelfPin};
         EachWindow([&](auto& target){target.Update(view);});
     }
     bool Runtime(const widget::Preferences& next) {

@@ -47,6 +47,10 @@ struct DynamicIslandSessionOptions {
     // 不碰剪贴板本身；点击某行时把 id 交回宿主去复制。
     std::function<std::vector<platform::windows::IslandShelfRow>()> shelfRows;
     std::function<void(std::uint64_t)> shelfCopy;
+    // 清空剪贴板历史。
+    std::function<void()> shelfClear;
+    // 切换某条剪贴板记录的置顶状态。
+    std::function<void(std::uint64_t)> shelfPin;
     // Optional isolated voice ports. Production uses a dedicated WAV device;
     // verification can observe synchronized presentation without audible output.
     std::function<void(bool)> reminderVoice;

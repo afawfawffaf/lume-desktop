@@ -15,6 +15,7 @@ add_library(lume-platform-windows STATIC
   platform/windows/local_settings_file_store.cpp
   platform/windows/todo/windows_local_time.cpp
   platform/windows/lx_sync_runner.cpp
+  platform/windows/dynamic_island/island_drop_target.cpp
   # 本 fork：剪贴板与文件架子的数据层。
   platform/windows/clipboard/clipboard_history.cpp
 )

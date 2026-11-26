@@ -242,6 +242,18 @@ struct DesktopApplication::State {
                 return;
             }
         };
+        // 本 fork：清空剪贴板历史（卡片上的「清空」）。
+        value.shelfClear=[this]{
+            clipboardHistory.Clear();
+            if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
+            PostCurrentState();
+        };
+        // 本 fork：切换置顶。钉住的行不会被滚动上限挤掉，重启后也还在。
+        value.shelfPin=[this](std::uint64_t id){
+            if(!clipboardHistory.TogglePin(id))return;
+            if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
+            PostCurrentState();
+        };
         value.previewWallpaper=[] {
             wchar_t executable[32768]{};
             const auto length=GetModuleFileNameW(nullptr,executable,32768);
@@ -685,6 +697,19 @@ struct DesktopApplication::State {
             :L"{\"version\":1,\"type\":\"reminder-status\",\"available\":false}");
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
+    // 本 fork：剪贴板轮询定时器。回调不能捕获 this，所以走一个静态入口
+    // 再转发到当前实例（同一时刻只有一个壳层线程）。
+    UINT_PTR clipboardPollTimer = 0;
+    static void CALLBACK ClipboardPollCallback(HWND, UINT, UINT_PTR timer, DWORD) {
+        if (timer != 0x4C43) return;
+        static int ticks = 0;
+        ++ticks;
+        if (ticks == 1 || ticks % 20 == 0)
+            lume::platform::windows::diag::Log("clipboard-poll", "tick=" + std::to_string(ticks) +
+                " owner=" + (clipboardPollOwner ? "yes" : "null"));
+        if (auto* self = clipboardPollOwner) self->Wake();
+    }
+    static State* clipboardPollOwner;
 
     // ---- 剪贴板历史（本 fork 新增）-----------------------------------------
     // 历史文件与其它音乐偏好同级；没有路径时不持久化，只保留本次会话的历史。
@@ -1271,7 +1296,21 @@ struct DesktopApplication::State {
             // Opening and drag summaries share the bounded diagnostic frame log.
             if(const auto directory=lume::platform::windows::diag::Directory();!directory.empty())
                 lume::platform::windows::ui_stall::SetLogPath((directory/L"launchpad-frames.log").wstring());
+            // 本 fork：剪贴板轮询。
+            //
+            // GetMessageW 在没有消息时会一直阻塞，而复制内容不会给壳层发
+            // 任何消息 —— 所以 DrainPendingWork（进而 DrainClipboard）永远
+            // 不会被调用，剪贴板历史就停在启动那一刻。
+            //
+            // 用 MsgWaitForMultipleObjects 带超时等待：超时到了就先跑一次
+            // DrainPendingWork（里面会采样剪贴板），再继续处理消息。
+            // 序号没变时 DrainClipboard 立刻返回，代价可以忽略。
             while((!exiting||awaitingQuit)&&!opening&&(options.startHidden||lifecycle.HasWork())&&trayAvailable){
+                // 有消息就立刻取，没有就等 500ms 再去采一次剪贴板。
+                if (MsgWaitForMultipleObjects(0, nullptr, FALSE, 500, QS_ALLINPUT) == WAIT_TIMEOUT) {
+                    DrainPendingWork();
+                    continue;
+                }
                 MSG message{};const int got=GetMessageW(&message,nullptr,0,0);
                 if(got<=0){exiting=true;awaitingQuit=false;break;}
                 if(message.message==lume::window_ids::ShellWakeMessage){DrainPendingWork();continue;}
@@ -1283,8 +1322,7 @@ struct DesktopApplication::State {
         if(!lifecycle.Shutdown())result=1;
         diagnosticTray=nullptr;thread=0;CoUninitialize();return result;
     }
-    HINSTANCE instance;
-    DesktopApplicationOptions options;
+    HINSTANCE instance;    DesktopApplicationOptions options;
     LocalSettingsFileStore files;
     diagnostics::Collector diagnostics;
     DiagnosticOperations diagnosticOperations{diagnostics};
@@ -1390,6 +1428,8 @@ struct DesktopApplication::State {
     DiagnosticJobSession diagnosticJobs;
     DesktopServiceLifecycle lifecycle;
 };
+// 本 fork：剪贴板轮询的静态转发目标。同一时刻只有一个壳层实例。
+DesktopApplication::State* DesktopApplication::State::clipboardPollOwner = nullptr;
 DesktopApplication::DesktopApplication(HINSTANCE instance,DesktopApplicationOptions options):state_(std::make_unique<State>(instance,std::move(options))){}
 DesktopApplication::~DesktopApplication()=default;
 int DesktopApplication::Run(){return state_->Run();}
