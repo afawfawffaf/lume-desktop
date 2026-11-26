@@ -541,7 +541,8 @@ struct DynamicIslandSession::Impl {
             options.shelfRows?options.shelfRows():std::vector<platform::windows::IslandShelfRow>{},
             options.shelfCopy,
             options.shelfClear,
-            options.shelfPin};
+            options.shelfPin,
+            options.shelfRemove};
         EachWindow([&](auto& target){target.Update(view);});
     }
     bool Runtime(const widget::Preferences& next) {

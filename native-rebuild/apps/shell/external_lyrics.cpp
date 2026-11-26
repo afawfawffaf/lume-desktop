@@ -114,9 +114,21 @@ struct ExternalLyrics::Impl {
     std::map<std::string, Entry> cache;
     std::deque<std::string> order;
 
-    // UI-thread state: the current track. Position always belongs to the player.
+    // UI-thread state: the current track. Position always belongs to the player,
+    // except when it publishes none — see the clock below.
     std::string key;
     bool requested = false;
+    // 本 fork：外部播放器的兜底时钟。
+    //
+    // 网易云、QQ 音乐这类播放器经常不通过系统接口给出进度，页面读窗口也
+    // 可能失败（播放器改版、结构变化）。旧版在这种情况下用自己累加的时钟
+    // 驱动歌词；新版把这条路去掉了，于是 positionKnown 一直是 false，
+    // Apply 开头直接 Clear()，歌词根本不出来。
+    // 这里把旧版的做法恢复：曲目变化时把时钟归零，之后按真实播放状态累加。
+    bool timed = false;          // 时钟是否跟着这首曲目走
+    double clock = 0;            // 秒
+    ULONGLONG clockAt = 0;
+    bool playing = false;
 
     std::vector<music::LyricLine> Find(const Request& request) {
         const auto cancelled = [this, g = request.generation] { return stop || generation.load() != g; };
@@ -202,6 +214,8 @@ void ExternalLyrics::Clear() {
     if (!s.key.empty()) ++s.generation;
     s.key.clear();
     s.requested = false;
+    s.timed = false;
+    s.clock = 0;
     std::lock_guard lock(s.mutex);
     s.pending.reset();
 }
@@ -210,12 +224,21 @@ void ExternalLyrics::Apply(dynamic_island::Media& media) {
     auto& s = *impl_;
     const auto now = GetTickCount64();
     media.lyrics.reset();
-    if (!media.available || media.title.empty() || !media.positionKnown) { Clear(); return; }
+    if (!media.available || media.title.empty()) { Clear(); return; }
     const auto key = media.app + "\n" + text::Utf8(media.title) + "\n" + text::Utf8(media.artist);
     if (key != s.key) {
+        // 曲目变了：时钟从零开始。启动时已经在播的那首位置未知，不装作知道。
+        s.timed = !s.key.empty();
         s.key = key;
         s.requested = false;
+        s.clock = 0;
+        s.clockAt = now;
+        s.playing = media.playing;
     }
+    // 按真实播放状态累加时钟；暂停时不动。
+    if (s.playing) s.clock += static_cast<double>(now - s.clockAt) / 1000;
+    s.clockAt = now;
+    s.playing = media.playing;
 
     dynamic_island::LyricCues cues;
     {
@@ -231,6 +254,11 @@ void ExternalLyrics::Apply(dynamic_island::Media& media) {
         }
     }
     if (!cues) return;
+    // 播放器不提供时长时，用自己累加的时钟，否则歌词停在第一行。
+    if (media.duration <= 0) {
+        if (!s.timed) return;
+        media.position = s.clock;
+    }
     media.lyrics = std::move(cues);
 }
 

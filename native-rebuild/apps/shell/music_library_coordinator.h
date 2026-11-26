@@ -31,6 +31,9 @@ public:
     // 同步由独立进程完成，这里只负责发起并把进度写回页面状态。
     struct ImportPort {
         std::function<void()> syncLx;
+        // 本 fork：列出 LX 歌单；按选定歌单同步。
+        std::function<void()> listLists;
+        std::function<void(const std::string&)> syncLxList;
         std::function<void()> importFolder;
         // True while the helper process still runs; a second request is refused.
         std::function<bool()> syncRunning;
@@ -48,6 +51,8 @@ public:
     void SaveQueue(const music::MusicSnapshot&);
     // 本 fork 新增：把同步进度并入下一次发布的状态，由协调器统一递增 revision。
     void SetSyncState(const nlohmann::json&);
+    // 本 fork：把 LX 歌单列表随状态发布给页面，页面据此弹选择框。
+    void SetLists(const nlohmann::json&);
     bool Restored() const noexcept { return restored_; }
     const nlohmann::json& Snapshot() const noexcept { return state_; }
 private:

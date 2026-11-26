@@ -36,6 +36,8 @@ struct IslandPresentation {
     std::function<void()> shelfClear;
     // 点图钉时回调宿主切换该条的置顶状态。
     std::function<void(std::uint64_t)> shelfPin;
+    // 点 × 时回调宿主删除该条。
+    std::function<void(std::uint64_t)> shelfRemove;
 };
 // Ephemeral notifications never enter the todo store or reminder history.
 // Without an activation callback the capsule opens its full message inside

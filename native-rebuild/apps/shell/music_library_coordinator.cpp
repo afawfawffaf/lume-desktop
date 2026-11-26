@@ -26,6 +26,19 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
         import_.syncLx();
         return;
     }
+    // 本 fork：列出 LX 歌单，供界面选。同样不依赖库是否就绪。
+    if (command.action == "list-lists") {
+        if (import_.listLists) import_.listLists();
+        else Failure("unavailable");
+        return;
+    }
+    // 本 fork：按选定歌单同步。
+    if (command.action == "sync-lx-list") {
+        if (!import_.syncLxList) { Failure("unavailable"); return; }
+        if (import_.syncRunning && import_.syncRunning()) { Failure("busy"); return; }
+        import_.syncLxList(command.id);
+        return;
+    }
     if (!available_) { Failure("unavailable"); return; }
     bool accepted = false;
     if (command.action == "snapshot") accepted = library_.page(0, 100);
@@ -46,6 +59,13 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
 void MusicLibraryCoordinator::SetSyncState(const nlohmann::json& sync) {
     auto json = state_;
     json["sync"] = sync;
+    const auto bytes = json.dump(-1, ' ', true);
+    Publish(std::wstring(bytes.begin(), bytes.end()));
+}
+
+void MusicLibraryCoordinator::SetLists(const nlohmann::json& lists) {
+    auto json = state_;
+    json["lists"] = lists;
     const auto bytes = json.dump(-1, ' ', true);
     Publish(std::wstring(bytes.begin(), bytes.end()));
 }

@@ -51,6 +51,8 @@ struct DynamicIslandSessionOptions {
     std::function<void()> shelfClear;
     // 切换某条剪贴板记录的置顶状态。
     std::function<void(std::uint64_t)> shelfPin;
+    // 删除某条剪贴板记录。
+    std::function<void(std::uint64_t)> shelfRemove;
     // Optional isolated voice ports. Production uses a dedicated WAV device;
     // verification can observe synchronized presentation without audible output.
     std::function<void(bool)> reminderVoice;

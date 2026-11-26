@@ -254,6 +254,12 @@ struct DesktopApplication::State {
             if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
             PostCurrentState();
         };
+        // 本 fork：删除单条。
+        value.shelfRemove=[this](std::uint64_t id){
+            if(!clipboardHistory.Remove(id))return;
+            if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
+            PostCurrentState();
+        };
         value.previewWallpaper=[] {
             wchar_t executable[32768]{};
             const auto length=GetModuleFileNameW(nullptr,executable,32768);
@@ -851,15 +857,41 @@ struct DesktopApplication::State {
         if(!musicLibrary.Import(std::vector<std::wstring>{chosen}))musicLibraryCoordinator.Failure("busy");
     }
     void StartLxSync() {
+        StartLxSync(std::string{});
+    }
+    // 本 fork：按指定歌单同步；id 为空时用脚本自己的默认选择。
+    void StartLxSync(const std::string& listId) {
         ResolveLxSyncPaths();
         if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
         lxSyncActive=true;
         lxSyncState=nlohmann::json{{"active",true},{"stage","download"},{"done",0},{"total",0}};
         PublishSyncProgress();
-        if(!lxSync.Start(lxSyncScript,lxSyncOutput)) {
+        // 歌单 id 来自 LX 数据库，只含字母数字和下划线，拼进命令行是安全的；
+        // 仍然做一次白名单校验，避免任何意外字符破坏参数分隔。
+        std::wstring extra;
+        if(!listId.empty()) {
+            if(listId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) {
+                lxSyncActive=false;
+                PublishSyncProgress();
+                musicLibraryCoordinator.Failure("invalid-list");
+                return;
+            }
+            extra=L" --list "+std::wstring(listId.begin(),listId.end());
+        }
+        if(!lxSync.Start(lxSyncScript,lxSyncOutput,extra)) {
             lxSyncActive=false;
             lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
             PublishSyncProgress();
+            musicLibraryCoordinator.Failure("unavailable");
+        }
+    }
+    // 本 fork：列出 LX 里的歌单，结果以一条状态消息交给页面。
+    void ListLxPlaylists() {
+        ResolveLxSyncPaths();
+        if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
+        listPending=true;
+        if(!lxSync.Start(lxSyncScript,L"D:\\Music\\LX music",L"--list-playlists")) {
+            listPending=false;
             musicLibraryCoordinator.Failure("unavailable");
         }
     }
@@ -875,6 +907,17 @@ struct DesktopApplication::State {
     }
     void ApplyLxSyncEvents() {
         for(const auto& event:lxSync.Drain()) {
+            // 本 fork：歌单列表。交给页面弹选择框，不进入同步计数。
+            if(!event.lists.empty()) {
+                listPending=false;
+                try {
+                    const auto parsed=nlohmann::json::parse(event.lists);
+                    musicLibraryCoordinator.SetLists(parsed);
+                } catch(...) {
+                    musicLibraryCoordinator.Failure("invalid-response");
+                }
+                continue;
+            }
             if(event.finished) {
                 lxSyncActive=false;
                 lxSyncState=nlohmann::json{{"active",false},
@@ -1373,6 +1416,8 @@ struct DesktopApplication::State {
     lume::platform::windows::LxSyncRunner lxSync{[this]{Wake();}};
     std::wstring lxSyncScript, lxSyncOutput;
     bool lxSyncActive=false;
+    // 本 fork：当前这轮 helper 是不是「列出歌单」。
+    bool listPending=false;
     nlohmann::json lxSyncState={{"active",false},{"stage","download"},{"done",0},{"total",0}};
     // 本 fork 新增：剪贴板历史。架子卡片读它，复制回填也走它。
     lume::platform::windows::clipboard::History clipboardHistory;
@@ -1398,8 +1443,11 @@ struct DesktopApplication::State {
             [this](std::vector<music::Track> tracks,bool insertNext){music.EnqueueTracks(std::move(tracks),insertNext,true);}
         },[this](const std::wstring& state){Post(state);},
         {
-            // 本 fork 新增的导入端口。
+            // 本 fork 新增的导入端口。顺序必须与 ImportPort 的字段一致：
+            // syncLx、listLists、syncLxList、importFolder、syncRunning。
             [this]{StartLxSync();},
+            [this]{ListLxPlaylists();},
+            [this](const std::string& id){StartLxSync(id);},
             [this]{ImportFolder();},
             [this]{return lxSync.Running();}
         }};

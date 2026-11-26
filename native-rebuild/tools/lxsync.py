@@ -536,7 +536,33 @@ def main():
     ap.add_argument('--no-convert', action='store_true')
     ap.add_argument('--resolver', default='',
                     help='解析站模板，含 {src} {id} {level}；留空则用配置文件里的')
+    # 列出 LX 里的歌单，供界面选择。此时不做任何下载，也不要求配好解析站。
+    ap.add_argument('--list-playlists', action='store_true',
+                    help='只列出 LX 里的歌单（JSON），不下载')
     args = ap.parse_args()
+
+    if args.list_playlists:
+        try:
+            conn = open_db()
+        except Exception as error:
+            emit('LVLISTS', {'error': str(error), 'lists': []})
+            return 1
+        try:
+            rows = conn.execute(
+                """select l.id, l.name, count(m.id) as songs
+                   from my_list l
+                   left join my_list_music_info m on m.listId = l.id
+                   group by l.id
+                   having songs > 0
+                   order by songs desc""").fetchall()
+        except Exception as error:
+            emit('LVLISTS', {'error': str(error), 'lists': []})
+            return 1
+        finally:
+            conn.close()
+        emit('LVLISTS', {'lists': [
+            {'id': r['id'], 'name': r['name'], 'songs': r['songs']} for r in rows]})
+        return 0
 
     global total, RESOLVER
     # The resolution service is not an official channel: it can change or vanish,

@@ -35,6 +35,14 @@ target_compile_definitions(lume-artwork-probe PRIVATE UNICODE _UNICODE WIN32_LEA
 set_target_properties(lume-artwork-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 lume_enable_native_warnings(lume-artwork-probe)
 
+
+# 本 fork：本地歌词读取诊断。手动运行，报告每首歌的 lrc 读取结果。
+add_executable(lume-lyric-probe EXCLUDE_FROM_ALL lyric_probe.cpp)
+target_link_libraries(lume-lyric-probe PRIVATE lume-platform-windows lume-core)
+target_compile_definitions(lume-lyric-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+set_target_properties(lume-lyric-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-lyric-probe)
+
 add_executable(lume-clipboard-history-test clipboard_history_test.cpp)
 target_compile_definitions(lume-clipboard-history-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-clipboard-history-test PRIVATE lume-platform-windows)

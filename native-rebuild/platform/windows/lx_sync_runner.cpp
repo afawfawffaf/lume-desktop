@@ -13,6 +13,8 @@ namespace lume::platform::windows {
 namespace {
 constexpr const char* kProgressPrefix = "LVP ";
 constexpr const char* kFinishedPrefix = "LVEND ";
+// 本 fork：歌单列表。一次性输出后进程即退出。
+constexpr const char* kListsPrefix = "LVLISTS ";
 constexpr std::size_t kMaxLineBytes = 8192;
 
 HANDLE AsHandle(void* value) { return static_cast<HANDLE>(value); }
@@ -72,6 +74,11 @@ bool LxSyncRunner::Running() const {
 }
 
 bool LxSyncRunner::Start(const std::wstring& script, const std::wstring& outputDirectory) {
+    return Start(script, outputDirectory, L"");
+}
+
+bool LxSyncRunner::Start(const std::wstring& script, const std::wstring& outputDirectory,
+                         const std::wstring& arguments) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (running_) return false;
@@ -111,6 +118,8 @@ bool LxSyncRunner::Start(const std::wstring& script, const std::wstring& outputD
 
     std::wstring command = Quote(FindPython()) + L" " + Quote(script) +
                            L" --out " + Quote(outputDirectory);
+    // 本 fork：附加参数（--list-playlists 或 --list <id>）。
+    if (!arguments.empty()) command += L" " + arguments;
 
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -205,6 +214,17 @@ void LxSyncRunner::ReadLines(bool& finished) {
                     event.done = json.value("done", std::int64_t{0});
                     event.total = json.value("total", std::int64_t{0});
                     Push(std::move(event));
+                } else if (trim(line, kListsPrefix)) {
+                    // 本 fork：歌单列表。原样带回给宿主解析。
+                    const auto json = nlohmann::json::parse(line);
+                    LxSyncEvent event;
+                    event.finished = true;
+                    event.stage = "lists";
+                    event.lists = json.dump();
+                    event.error = json.value("error", std::string());
+                    event.failed = !event.error.empty();
+                    Push(std::move(event));
+                    finished = true;
                 } else if (trim(line, kFinishedPrefix)) {
                     const auto json = nlohmann::json::parse(line);
                     LxSyncEvent event;

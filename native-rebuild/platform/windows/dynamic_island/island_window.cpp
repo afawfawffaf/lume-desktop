@@ -336,6 +336,9 @@ struct IslandWindow::Impl {
     static constexpr int ShelfFileHit=980;
     // 本 fork：剪贴板行右端的置顶按钮。与行体 960 分开，命中时排在行之前。
     static constexpr int ShelfPinHit=990;
+    // 删除按钮与滚动条。
+    static constexpr int ShelfRemoveHit=1000;
+    static constexpr int ShelfScrollHit=1010;
     struct CalendarMotion { double start=-1; int direction=1; calendar::Date from{}; };
     calendar::Date calendarSelected{};
     std::optional<IslandAlmanacReading> almanacReading;
@@ -1346,26 +1349,56 @@ struct IslandWindow::Impl {
             }
             return;
         }
-        // ---- 剪贴板行：点正文重新复制，点右侧图钉切换置顶。
+        // ---- 剪贴板行：左圆点 · 正文 · 固定 · 复制 · 删除。
+        // 与旧版 island_shelf_page 的行结构一致，只是不放时间标签。
         const std::size_t shown = std::min<std::size_t>(ShelfRows, rows.size());
+        // 行内控件的固定尺寸，取自旧版。
+        const float pinWidth = 18, copyWidth = 34, removeWidth = 18, controlGap = 6;
+        const bool scrolled = rows.size() > shown;
+        const float scrollGutter = scrolled ? 7.f : 0.f;
         for (std::size_t row = 0; row < shown; ++row) {
             const auto& entry = rows[row];
             const float top = y + ShelfContentTop + static_cast<float>(row) * ShelfRowHeight;
             c.Rounded({x - 4, top, w + 8, ShelfRowHeight - 3}, 6, 0xffffff, .06f * alpha);
-            // 右侧留出图钉的位置，正文相应变窄。
-            const float pinWidth = 22;
-            const float textWidth = w - 30 - pinWidth;
-            c.Text(FitWeightedText(c, entry.line, textWidth, 11.f, WidgetTextWeight::Normal),
-                   {x, top + 5, textWidth, 15}, 11.f, 0xffffff, .92f * alpha);
-            // 图钉：置顶的实心、未置顶的空心。位置固定在行右端。
-            const float pinCx = x + w - pinWidth / 2 - 2;
-            const float pinCy = top + ShelfRowHeight / 2 - 1;
-            Pin(c, pinCx, pinCy, entry.pinned, alpha);
-            // 图钉的命中要排在整行之前，否则会被行体吞掉。
-            workspaceHits.push_back({{pinCx - 10, top + 2, 20, ShelfRowHeight - 7},
-                                     ShelfPinHit + static_cast<int>(row), {}});
-            workspaceHits.push_back({{x - 4, top, w + 8 - pinWidth, ShelfRowHeight - 3},
+            // 左侧圆点，旧版也有，作为「这是一条记录」的视觉锚点。
+            c.AnnularSector(x + 1, top + ShelfRowHeight / 2 - 1, 0, 2, 0, 360, 0xffffff,
+                            .35f * alpha);
+            // 从右往左排：× 、复制、图钉，剩下的给正文。
+            const float removeLeft = x + w - scrollGutter - removeWidth;
+            const float copyLeft = removeLeft - controlGap - copyWidth;
+            const float pinLeft = copyLeft - controlGap - pinWidth;
+            const float textLeft = x + 9;
+            const float lineWidth = pinLeft - 4 - textLeft;
+            if (lineWidth > 20)
+                c.Text(FitWeightedText(c, entry.line, lineWidth, 10.5f, WidgetTextWeight::Normal),
+                       {textLeft, top + 5, lineWidth, 15}, 10.5f, 0xffffff, .9f * alpha);
+            Pin(c, pinLeft + pinWidth / 2, top + ShelfRowHeight / 2 - 1, entry.pinned, alpha);
+            c.Text(view.english ? L"Copy" : L"复制", {copyLeft, top + 6, copyWidth, 13}, 8.5f,
+                   0xffffff, .66f * alpha, WidgetTextWeight::Medium, WidgetTextAlign::Center);
+            Cross(c, removeLeft + removeWidth / 2, top + ShelfRowHeight / 2 - 1, 4.2f, 0xffffff,
+                  .5f * alpha);
+            // 命中按从右到左的顺序压入，保证优先于整行（命中取第一个匹配）。
+            workspaceHits.push_back({{removeLeft, top + 2, removeWidth, ShelfRowHeight - 7},
+                                     ShelfRemoveHit + static_cast<int>(row), {}});
+            workspaceHits.push_back({{copyLeft - 3, top + 2, copyWidth + 6, ShelfRowHeight - 7},
                                      ShelfRowHit + static_cast<int>(row), {}});
+            workspaceHits.push_back({{pinLeft, top + 2, pinWidth, ShelfRowHeight - 7},
+                                     ShelfPinHit + static_cast<int>(row), {}});
+        }
+        // 滚动条：旧版是真实控件，这里按「一屏 3 行」的比例画轨道与滑块。
+        if (scrolled) {
+            const float trackX = x + w + 1, trackTop = y + ShelfContentTop;
+            const float trackHeight = static_cast<float>(ShelfRows) * ShelfRowHeight - 6;
+            const float thumbHeight = std::max(12.f, trackHeight *
+                static_cast<float>(ShelfRows) / static_cast<float>(rows.size()));
+            const float offset = std::clamp(static_cast<float>(shelfClipOffset), 0.f,
+                static_cast<float>(std::max<std::size_t>(1, rows.size() - ShelfRows)));
+            const float progress = offset / static_cast<float>(std::max<std::size_t>(1, rows.size() - ShelfRows));
+            c.Rounded({trackX, trackTop, 3, trackHeight}, 1.5f, 0xffffff, .1f * alpha);
+            c.Rounded({trackX, trackTop + (trackHeight - thumbHeight) * progress, 3, thumbHeight},
+                      1.5f, 0xffffff, .45f * alpha);
+            // 点轨道上翻一行，按住可拖动——这里只做点击翻页，够用且不占 UI。
+            workspaceHits.push_back({{trackX - 3, trackTop, 9, trackHeight}, ShelfScrollHit, {}});
         }
         if (rows.size() > shown) {
             c.Text(view.english ? L"More in clipboard history" : L"更多记录在剪贴板历史",
@@ -2373,6 +2406,12 @@ struct IslandWindow::Impl {
             c.Line(cx, cy + 1.5f, cx, cy + 4.5f, 0xffffff, .38f * alpha, 1.4f);
         }
     }
+    // 本 fork：小叉号。删除按钮用它，与旧版的画法一致。
+    static void Cross(WidgetCanvas& c, float cx, float cy, float size, std::uint32_t color,
+        float alpha) {
+        c.Line(cx - size, cy - size, cx + size, cy + size, color, alpha, 1.3f);
+        c.Line(cx + size, cy - size, cx - size, cy + size, color, alpha, 1.3f);
+    }
     // 本 fork：双击。目前只有文件芯片有意义 —— 用默认程序打开。
     // 其它目标保持原来单击的行为，所以这里直接转回去，不做特殊处理。
     void DoubleClick(int hit) {
@@ -2394,6 +2433,25 @@ struct IslandWindow::Impl {
             if(index<view.shelfRows.size()&&view.shelfPin){
                 const auto id=view.shelfRows[index].id;
                 const auto callback=view.shelfPin;try{callback(id);}catch(...){}
+            }
+            return;
+        }
+        // 本 fork：删除按钮。
+        if(hit>=ShelfRemoveHit&&hit<ShelfRemoveHit+ShelfRows){
+            const std::size_t index=static_cast<std::size_t>(hit-ShelfRemoveHit);
+            if(index<view.shelfRows.size()&&view.shelfRemove){
+                const auto id=view.shelfRows[index].id;
+                const auto callback=view.shelfRemove;try{callback(id);}catch(...){}
+            }
+            return;
+        }
+        // 本 fork：滚动条 —— 点一下往后翻一行，到底回开头。
+        if(hit==ShelfScrollHit){
+            const std::size_t total=view.shelfRows.size();
+            if(total>ShelfRows){
+                ++shelfClipOffset;
+                if(shelfClipOffset+ShelfRows>total)shelfClipOffset=0;
+                Activity();Animate();
             }
             return;
         }
