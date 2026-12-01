@@ -60,6 +60,7 @@ HWND ApplicationCeiling(HWND host) {
 // Ordinary applications cover a resident Dock through z-order, never SW_HIDE.
 // Only the shared foreground fullscreen/exclusive policy suppresses its monitor.
 bool FullscreenProtected(HWND bar) {
+    if(GetPropW(bar,lume::window_ids::MusicHiddenProp))return true;
     RECT area{};GetWindowRect(bar,&area);
     return window_layer::enabled && window_layer::Protected(area,window_layer::ReadContext());
 }

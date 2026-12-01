@@ -309,7 +309,6 @@ struct IslandWindow::Impl {
     // 这样用户拖到附近就能看见落点，而不是松手才发现没接住。
     IslandDropTarget dropTarget;
     IslandTooltip tooltip;
-    bool restorePinnedExpansion=false;
     bool inputDiagnostics=GetEnvironmentVariableW(L"LUME_ISLAND_INPUT_LOG",nullptr,0)>0;
     std::wstring shelfFeedback;
     ULONGLONG shelfFeedbackUntil=0;
@@ -500,7 +499,7 @@ struct IslandWindow::Impl {
             width.target=260.f;height.target=36.f;
         }
         presence.target = Wanted() ? 1.f : 0.f;
-        // 本 fork：钉住时既不收进屏幕顶，也不自动折叠，这样歌词一直看得见。
+        // Pin keeps the compact lyric capsule visible; expansion remains temporary.
         const bool idle = display.autoHide && !view.pinned && GetTickCount64() >= activeUntil;
         tuck.target = idle && !hovered && !expanded && !notice ? 1.f : 0.f;
     }
@@ -1661,7 +1660,7 @@ struct IslandWindow::Impl {
                         0xffffff,alpha,WidgetTextWeight::Semibold);
                     if(ShowLyric())Lyric({x+64,y+33,cardWidth-64,18},11,0xe5e5ea,alpha);
                     else text(view.media.artist,{x+64,y+33,cardWidth-64,18},11,0xffffff,.58f);
-                    // 本 fork：钉住键。点亮表示「这张卡连同整个岛不再自动收起」。
+                    // Pin keeps the compact lyric capsule on screen.
                     DrawMusicPin(x+cardWidth-16,y+12,alpha);
                     // 命中矩形：图标本身只有 18px，留宽到 22 才好点。
                     workspaceHits.push_back({{x+cardWidth-27,y+1,22,22},MusicPinHit,{}});
@@ -1751,7 +1750,7 @@ struct IslandWindow::Impl {
                 const auto hit=std::find_if(workspaceHits.begin(),workspaceHits.end(),[id](const auto& value){return value.action==id;});
                 std::wstring label;
                 if(hit!=workspaceHits.end()){
-                    if(slot==6)label=view.pinned?(view.english?L"Unpin island":L"取消常驻展开"):(view.english?L"Keep island expanded":L"钉住后保持展开");
+                    if(slot==6)label=view.pinned?(view.english?L"Unpin lyric capsule":L"取消小灵动岛常驻"):(view.english?L"Keep lyric capsule visible":L"钉住小灵动岛，常驻显示歌词");
                     else{
                         const auto file=ShelfFileIndex(id);
                         if(file<heldFiles.size())label=heldFiles[file]+L"\n"+
@@ -2269,12 +2268,11 @@ struct IslandWindow::Impl {
         if (next == suppressed) return;
         suppressed = next;
         if (suppressed) {
-            restorePinnedExpansion=restorePinnedExpansion||(view.pinned&&expanded);tooltip.Hide();
+            tooltip.Hide();
             PresentNotice(false); expanded = hoverExpanded = notificationDetail = false;
             notice.reset();queued.clear();SyncNoticeLayer();WatchOutside(false);SyncPerformance();Settle();
         } else {
-            if(restorePinnedExpansion&&view.pinned){restorePinnedExpansion=false;Expand(true);}
-            else {restorePinnedExpansion=false;Animate();}
+            Animate();
         }
         Pulse();
     }
@@ -2450,8 +2448,6 @@ struct IslandWindow::Impl {
         if (next && notice && notice->transient && !notice->activate && !notificationDetail) { OpenNotificationDetail(); return; }
         if (!hwnd || expanded == next) return;
         tooltip.Hide();
-        // 主动折叠同时取消钉住，避免留下“已钉住却收着”的矛盾状态。
-        if(!next&&view.pinned){view.pinned=false;if(view.setPinned)view.setPinned(false);}
         if(!next){musicSeekDragging=musicVolumeDragging=false;fileDragIndex=-1;pressed=-1;
             if(GetCapture()==hwnd)ReleaseCapture();}
         StopClockFlip();GetLocalTime(&compactData.time);clockFlip.Observe(compactData.time,GetTickCount64(),false);
@@ -2466,7 +2462,7 @@ struct IslandWindow::Impl {
         } else if (HasMedia()) page = IslandPage::Music;
         hoverExpanded = next && byHover;
         SyncPerformance();
-        WatchOutside(next&&!view.pinned);
+        WatchOutside(next);
         if (!next) Activity(LeaveDelay, false);
         KillTimer(hwnd, CollapseTimer);
         Animate();
@@ -2703,7 +2699,7 @@ struct IslandWindow::Impl {
             " shelfRows=" + std::to_string(view.shelfRows.size()) +
             " hits=" + std::to_string(workspaceHits.size()) +
             " tab=" + std::to_string(shelfTab));
-        // 本 fork：钉住键。钉住后整个岛不再自动收起，方便一直看歌词。
+        // The pin belongs to the compact lyric capsule, not this expanded panel.
         if(hit==MusicPinHit){
             // 先就地翻转本窗口的状态，效果立刻生效；再通知宿主记住这个选择。
             // 只等宿主回推的话，下一次音乐快照之前岛还是会按旧值收起。
@@ -2712,7 +2708,9 @@ struct IslandWindow::Impl {
                 const auto callback=view.setPinned;
                 try{callback(view.pinned);}catch(...){}
             }
-            KillTimer(hwnd,CollapseTimer);WatchOutside(!view.pinned&&expanded);
+            if(view.pinned)Expand(false);
+            else if(expanded&&!hovered)SetTimer(hwnd,CollapseTimer,3500,nullptr);
+            WatchOutside(expanded);
             Activity();Animate();
             return;
         }
@@ -2879,8 +2877,7 @@ struct IslandWindow::Impl {
         case 11: if (act) act(Action::Settings); break;
         case 1: if (act) act(Action::Close); break;  // May stop this window.
         default:
-            // 本 fork：钉住时不安排自动折叠；用户主动点外部仍然会收起。
-            if (hwnd && expanded && !hovered && !view.pinned)
+            if (hwnd && expanded && !hovered)
                 SetTimer(hwnd, CollapseTimer, 3500, nullptr);
             break;
         }
@@ -2923,9 +2920,8 @@ struct IslandWindow::Impl {
             KillTimer(hwnd, HoverTimer);
             hoverHit = -1;
             // Collapse after leaving: quickly when opened by hover, otherwise after a pause.
-            // 本 fork：钉住时离开指针不收，用户还在这儿看歌词。
             tooltip.Hide();
-            if (expanded && !view.pinned && !dropHover && !musicSeekDragging && !musicVolumeDragging && !fileDragStarted)
+            if (expanded && !dropHover && !musicSeekDragging && !musicVolumeDragging && !fileDragStarted)
                 SetTimer(hwnd, CollapseTimer, hoverExpanded ? 450 : 3500, nullptr);
             Activity(LeaveDelay, false);
         }
@@ -2982,7 +2978,6 @@ struct IslandWindow::Impl {
         }
         case WM_CANCELMODE:
             if(window_layer::Suppressed(hwnd)) {
-                self->restorePinnedExpansion=self->restorePinnedExpansion||(self->view.pinned&&self->expanded);
                 self->suppressed=true;self->tooltip.Hide();
                 self->PresentNotice(false);
                 self->notice.reset();self->queued.clear();self->SyncNoticeLayer();
@@ -3008,7 +3003,7 @@ struct IslandWindow::Impl {
         // Tilting the wheel or swiping sideways on a touchpad: right moves to the next page.
         case WM_MOUSEHWHEEL: self->Wheel(-GET_WHEEL_DELTA_WPARAM(w)); return 0;
         case OutsideMessage:
-            if(!self->menuOpen&&!self->view.pinned&&!self->dropHover&&
+            if(!self->menuOpen&&!self->dropHover&&
                !self->musicSeekDragging&&!self->musicVolumeDragging&&!self->fileDragStarted)self->Expand(false);
             return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -3061,8 +3056,7 @@ struct IslandWindow::Impl {
                 return 0;
             case CollapseTimer:
                 KillTimer(hwnd, CollapseTimer);
-                // 本 fork：钉住期间不自动收起（计时器可能是钉住之前排的）。
-                if (!self->hovered && !self->view.pinned && !self->dropHover &&
+                if (!self->hovered && !self->dropHover &&
                     !self->musicSeekDragging && !self->musicVolumeDragging && !self->fileDragStarted) self->Expand(false);
                 return 0;
             case NoticeTimer:
@@ -3261,7 +3255,7 @@ bool IslandWindow::SetDisplay(const IslandDisplay& d) {
         impl_->SyncHoverExpansion();
         if(!d.hoverExpand&&impl_->hoverExpanded){
             impl_->hoverExpanded=false;
-            if(impl_->expanded&&!impl_->hovered&&!impl_->view.pinned)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
+            if(impl_->expanded&&!impl_->hovered)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
         }
     }
     return true;
@@ -3283,12 +3277,8 @@ void IslandWindow::Update(IslandPresentation view) {
     if (!impl_->hwnd) return;
     if(oldPinned!=impl_->view.pinned){
         KillTimer(impl_->hwnd,CollapseTimer);
-        if(impl_->view.pinned&&!impl_->suppressed)impl_->Expand(true);
-        impl_->WatchOutside(impl_->expanded&&!impl_->view.pinned);
-        if(!impl_->view.pinned){
-            impl_->restorePinnedExpansion=false;
-            if(impl_->expanded&&!impl_->hovered)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
-        }
+        impl_->WatchOutside(impl_->expanded);
+        if(impl_->expanded&&!impl_->hovered)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
     }
     impl_->Pulse();
     // A new track or a play/pause change briefly brings a tucked island out.

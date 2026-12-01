@@ -5,6 +5,7 @@ import {createMusicProviderAccount} from './music-provider-account.js';
 import {createMusicOnline,musicOnlineError} from './music-online.js';
 import {createMusicLibrary} from './music-library.js';
 import {createMusicDesktop} from './music-desktop.js';
+import {createMusicComponentControls,musicComponentControls} from './music-component-controls.js';
 import {createMusicFontQuery} from './music-font-query.js';
 import {createMusicFontAssetQuery} from './music-font-asset-query.js';
 import {createMusicFontAssets} from './music-font-assets.js';
@@ -73,6 +74,8 @@ export function createMusicRuntime({
       ? '系统媒体控制暂不可用，应用内播放不受影响' : '桌面音乐组件操作失败，请重试'),
   });
   if(initialDesktopState?.type==='music-desktop-state')musicDesktop.receive(initialDesktopState);
+  const componentControls=createMusicComponentControls({send:(action,fields)=>bridge.musicComponents?.(action,fields),
+    onChange:()=>musicView?.updateDesktopControls?.()});
   const musicPreferences=createMusicPreferences({
     send:(action,fields)=>bridge.musicPreferences(action,fields),
     onChange:value=>musicView?.updatePreferences(value),
@@ -122,6 +125,7 @@ export function createMusicRuntime({
     musicLibrary.setVisible(true);
     musicLibrary.load();
     if(!musicDesktop.state.pending)musicDesktop.load();
+    componentControls.load();
   }
   function close(musicState) {
     const captured=musicView?.captureView();
@@ -145,6 +149,7 @@ export function createMusicRuntime({
     else musicView=mountMusicView(content,{
       snapshot:musicState,providerAccount:musicProviderAccount,library:musicLibraryView(),
       online:musicOnline,localLibrary:musicLibrary,desktopControls:musicDesktop,
+      getComponentControls:()=>musicComponentControls(componentControls.state),onComponentToggle:id=>componentControls.toggle(id),
       onDesktopBack:()=>closeAndNavigate?.(),onExitFullscreen,onImmersiveChange,
       queryFonts:queryAvailableMusicFonts,getFontLabel:family=>musicFontAssets.labelFor(family),
       ensureFont:ensureMusicFont,onFontUpload:uploadMusicFont,queryBackgrounds:queryMusicBackgrounds,
@@ -181,12 +186,14 @@ export function createMusicRuntime({
       if(message.type==='music-online-state')return musicOnline.receive(message);
       if(message.type==='music-library-state')return musicLibrary.receive(message);
       if(message.type==='music-desktop-state')return musicDesktop.receive(message);
+      if(message.type==='music-components-state')return componentControls.receive(message);
       if(['music-fonts-state','music-font-assets-state','music-background-catalog'].includes(message.type))return true;
       return false;
     },
     updateMusicState(next){latestMusicState=next;musicView?.update(next);},
     updateDefaultBackground(media){musicView?.updateDefaultBackground?.(media);},
     desktopState(){return musicDesktop.state;},
+    updateComponentControls(){musicView?.updateDesktopControls?.();},
     setDesktopEnabled(value){return musicDesktop.setEnabled(value);},
     dispose() {
       close();

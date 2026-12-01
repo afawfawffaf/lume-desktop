@@ -76,7 +76,9 @@ if (-not $visualStudio) { throw 'Visual C++ Build Tools not found' }
 $vcvars = Join-Path $visualStudio 'VC\Auxiliary\Build\vcvars64.bat'
 $targets = @('LumeShell', 'LumeSetupShutdown', 'lume-dynamic-island-test', 'lume-island-animation-updates-test',
     'lume-island-content-motion-test', 'lume-island-shape-mask-test', 'lume-desktop-dynamic-island-test',
-    'lume-shelf-scroll-test', 'lume-clipboard-history-test', 'lume-island-drag-source-test', 'lume-island-drop-target-test')
+    'lume-shelf-scroll-test', 'lume-clipboard-history-test', 'lume-island-drag-source-test', 'lume-island-drop-target-test',
+    'lume-native-widget-window-test', 'lume-music-page-window-test',
+    'lume-dock-application-layer-test', 'lume-dock-interaction-test')
 Push-Location $source
 try {
     Write-Host '[1/5] Build release'
@@ -86,9 +88,13 @@ try {
     Write-Host '[2/5] Native and frontend regression tests'
     $tests = '^(lume-dynamic-island-test|lume-island-shelf-controls-test|lume-island-animation-updates-test|' +
         'lume-island-content-motion-test|lume-island-shape-mask-test|lume-desktop-dynamic-island-test|' +
-        'lume-shelf-scroll-test|lume-clipboard-history-test|lume-island-drag-source-test|lume-island-drop-target-test)$'
+        'lume-shelf-scroll-test|lume-clipboard-history-test|lume-island-drag-source-test|lume-island-drop-target-test|' +
+        'lume-native-widget-window-test|lume-music-page-window-test|lume-dock-application-layer-test|lume-dock-interaction-test)$'
     Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '-R', $tests)
-    Invoke-Checked $node @('--test', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js')
+    Invoke-Checked $node @('--test', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js',
+        'ui/tests/music-reference-contract.test.js', 'ui/tests/music-reference-next-contract.test.js',
+        'ui/tests/music-background.test.js', 'ui/tests/music-background-state.test.js', 'ui/tests/music-visualizer.test.js',
+        'ui/tests/music-component-controls-browser.test.js')
 } finally { Pop-Location }
 
 Write-Host '[3/5] Stage complete installation and verify payload'

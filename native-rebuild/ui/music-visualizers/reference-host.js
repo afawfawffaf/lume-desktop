@@ -63,6 +63,8 @@ export function mountReference(host,initial,mode,{ensureFont,onError}={}) {
     frame.contentWindow.postMessage({type:'lume-lyric-stage',mode,
       state:{currentTime:state.currentTime,duration:state.duration,activeLineIndex:state.activeLineIndex,
         playing:state.playing,visible,
+        externalBackground:state.externalBackground ?? Boolean(state.backgroundScene?.media),
+        desktopSurface:state.desktopSurface===true,
         analysis:lastAnalysis===analysis?undefined:analysis,
         lines:lastLines===lines?undefined:lines,current:sameTrack?undefined:current,
         preferences:lastPreferences===resolved?undefined:resolved}},source.origin);

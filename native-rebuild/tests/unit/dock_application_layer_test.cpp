@@ -505,6 +505,25 @@ int Scenario() {
     {
         using namespace window_layer;
         Context policy;contextReader=[&]{return policy;};Start();
+        const HWND lyrics=Window(L"LumeLyricsDockPolicyTest",info.rcMonitor);
+        SetPropW(lyrics,lume::window_ids::DesktopWidgetProp,reinterpret_cast<HANDLE>(1));
+        SetPropW(lyrics,lume::window_ids::DesktopBottomProp,reinterpret_cast<HANDLE>(1));
+        SetPropW(lyrics,lume::window_ids::DesktopLyricsProp,reinterpret_cast<HANDLE>(1));
+        ShowWindow(lyrics,SW_SHOWNOACTIVATE);desktop_level::Place(lyrics,false);
+        SendMessageW(dock.Handle(),DockDesktopLayer::Message,0,0);Pump(30);
+        Check(IsWindowVisible(dock.Handle())&&desktop_level::Above(dock.Handle(),lyrics),
+              "fullscreen desktop lyrics leave Dock visible and above the lyric hit surface");
+        SetMusicVisible(dock.Handle(),false);SetMusicVisible(dock.BarHandle(),false);
+        SendMessageW(dock.Handle(),DockDesktopLayer::Message,0,0);
+        Check(!IsWindowVisible(dock.Handle())&&!IsWindowVisible(dock.BarHandle()),"independent lyrics visibility hides the Dock pair");
+        SetMusicVisible(dock.Handle(),true);SetMusicVisible(dock.BarHandle(),true);
+        SendMessageW(dock.Handle(),DockDesktopLayer::Message,0,0);
+        Check(IsWindowVisible(dock.Handle())&&IsWindowVisible(dock.BarHandle()),"leaving lyrics mode restores enabled Dock");
+        SetForegroundWindow(lyrics);
+        if(GetForegroundWindow()==lyrics)
+            Check(SendMessageW(dock.Handle(),WM_MOUSEACTIVATE,0,MAKELPARAM(HTCLIENT,WM_LBUTTONDOWN))==MA_ACTIVATE,
+                  "Dock takes input from foreground lyrics on the first click");
+        DestroyWindow(lyrics);
         Check(WaitFor([&]{return Surface(dock.BarHandle())!=nullptr;},3000),
               "shell transition fixture waits for its asynchronous material worker");
         const HWND retainedGlass=Surface(dock.BarHandle());

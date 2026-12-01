@@ -65,6 +65,10 @@ public:
     // nullopt so the shell's other parsers can see them.
     std::wstring State() const;
     std::optional<std::wstring> HandleMessage(const std::wstring& message);
+    std::optional<std::wstring> HandleComponentMessage(const std::wstring& message);
+    std::wstring ComponentState() const;
+    bool ComponentVisible(const std::string& id) const;
+    bool DesktopFullscreen() const;
 
     // Relays the imported lyric font manifest to the card's own WebView.
     void ConfigureMusicFonts(std::wstring directory,

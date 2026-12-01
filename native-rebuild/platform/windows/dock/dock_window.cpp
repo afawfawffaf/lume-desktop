@@ -1229,6 +1229,15 @@ struct DockWindow::Impl {
         if (message == WM_MOUSEACTIVATE) {
             // A click on the Dock moves on from a widget lifted over an application.
             if (hwnd == self->icons) desktop_level::Deselect();
+            const HWND foreground=GetAncestor(GetForegroundWindow(),GA_ROOT);
+            DWORD pid=0;GetWindowThreadProcessId(foreground,&pid);
+            if(hwnd==self->icons&&pid==GetCurrentProcessId()&&
+               GetPropW(foreground,lume::window_ids::DesktopLyricsProp)) {
+                // Chromium in the fullscreen lyric surface owns the active
+                // input queue. Give this click to the Dock before it captures.
+                SetForegroundWindow(hwnd);
+                return MA_ACTIVATE;
+            }
             return MA_NOACTIVATE;
         }
         if (message == WM_WINDOWPOSCHANGING && (hwnd == self->icons || hwnd == self->bar))

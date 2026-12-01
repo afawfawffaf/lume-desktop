@@ -101,7 +101,10 @@ inline Context Capture() {
             }, reinterpret_cast<LPARAM>(&scan));
         }
     }
-    bool shellForeground = ShellDesktop(foreground) || ShellDesktop(GetAncestor(foreground, GA_ROOT));
+    const HWND root=GetAncestor(foreground,GA_ROOT);
+    DWORD rootPid=0;GetWindowThreadProcessId(root,&rootPid);
+    const bool desktopLyrics=rootPid==GetCurrentProcessId()&&GetPropW(root,lume::window_ids::DesktopLyricsProp);
+    bool shellForeground = desktopLyrics || ShellDesktop(foreground) || ShellDesktop(root);
     // Avoid opening the foreground process on ordinary windowed-app refreshes.
     if (!shellForeground && (!result.fullscreen.empty() || ExclusiveNotificationState(state)))
         shellForeground = ShellSurface(foreground);
@@ -175,6 +178,8 @@ inline bool DesktopFamily(HWND window) {
         role==static_cast<ULONG_PTR>(Kind::Island)+1;
 }
 inline bool Blocked(HWND window, const Entry& entry, const Context& state, const RECT* proposed = nullptr) {
+    if(GetPropW(window,lume::window_ids::MusicHiddenProp)||
+       (entry.owner&&GetPropW(entry.owner,lume::window_ids::MusicHiddenProp)))return true;
     if (!enabled || entry.kind == Kind::ExplicitTool) return false;
     if (entry.owner && (!IsWindow(entry.owner) || Suppressed(entry.owner))) return true;
     if (entry.owner && entry.kind == Kind::Popup && !IsWindowVisible(entry.owner)) return true;
@@ -261,6 +266,14 @@ inline void Apply(HWND window) {
     }
     applying = wasApplying;
     if (observer) observer(window, previous.kind, blocked);
+}
+inline void SetMusicVisible(HWND window,bool visible) {
+    if(!window||!IsWindow(window))return;
+    const bool hidden=GetPropW(window,lume::window_ids::MusicHiddenProp)!=nullptr;
+    if(hidden==!visible)return;
+    if(visible)RemovePropW(window,lume::window_ids::MusicHiddenProp);
+    else SetPropW(window,lume::window_ids::MusicHiddenProp,reinterpret_cast<HANDLE>(1));
+    Apply(window);
 }
 inline void Update(const Context& next) {
     context = next;

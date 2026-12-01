@@ -18,7 +18,8 @@ struct WidgetWindowPorts {
     std::function<bool(float,float)> interactiveAt={};
     bool canRefresh=false;
     bool canDropFiles=false;
-    bool showCloseButton=true;
+    // Desktop cards close through their context menu; keep the surface free of chrome.
+    bool showCloseButton=false;
     // Reserve a transparent strip below the glass body (DIP); foreground still
     // uses the full client area. The feature owns when this geometry changes.
     std::function<unsigned(float,float)> materialBottomInset={};

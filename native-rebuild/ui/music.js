@@ -411,12 +411,16 @@ function panel(state, view, preferences, background, library) {
     <header><h2>播放队列</h2>${control('clear-queue','清空播放列表','remove',{disabled:!state.queue.length})}${control('close-panel','关闭面板','close')}</header><div class="MusicPanelBody">${trackTable(state,state.queue,'',{queue:true})}</div></aside>`;
 }
 
-export function musicDesktopPage(controls={pending:true},tab='settings') {
+export function musicDesktopPage(controls={pending:true},tab='settings',components=[]) {
   const status=controls.error?'桌面音乐组件操作失败，请重试':
     controls.pending?'':controls.enabled&&!controls.running?'桌面音乐组件未运行':'';
   const body=`<div class="setting-row"><label for="music-desktop-enabled">启用组件</label>
     <button id="music-desktop-enabled" type="button" role="switch" aria-label="音乐" aria-checked="${!!controls.enabled}"
-      class="switch${controls.enabled?' checked':''}" data-music-action="desktop-enabled" ${controls.pending?'disabled':''}><span></span></button></div>`;
+      class="switch${controls.enabled?' checked':''}" data-music-action="desktop-enabled" ${controls.pending?'disabled':''}><span></span></button></div>
+      <div class="settings-details"><h3>全屏歌词中的桌面组件</h3><p>独立控制已启用组件在全屏歌词中的显示，不修改原组件设置。退出全屏后恢复。</p></div>
+      <div class="MusicComponentControls">${components.map(item=>`<div class="setting-row"><label for="music-component-${escapeHtml(item.id)}">${escapeHtml(item.label)}</label>
+        <button id="music-component-${escapeHtml(item.id)}" type="button" role="switch" aria-label="${escapeHtml(item.label)}"
+          aria-checked="${!!item.enabled}" class="switch${item.enabled?' checked':''}" data-music-component-toggle="${escapeHtml(item.id)}" ${item.pending?'disabled':''}><span></span></button></div>`).join('')}</div>`;
   return `<section class="MusicDesktopSettings" data-music-root data-screen="desktop">${settingsFrame({
     title:'音乐',description:'在桌面显示 Lume 音乐的歌曲和进度，并控制播放、暂停与切歌。',
     tab,body:tab==='settings'?body:'<div class="settings-details"><h3>音乐</h3><p>桌面音乐组件</p></div>',
@@ -429,7 +433,7 @@ export function musicPage(input = initialMusicState(), options = {}) {
   const view = {nav:'recommendations',screen:'home',panel:'',query:'',...options.view};
   const library = options.library || {};
   if(options.fragment==='home-content')return homeContent(state,view,library);
-  if(view.screen==='desktop')return musicDesktopPage(options.desktopControls,view.desktopTab);
+  if(view.screen==='desktop')return musicDesktopPage(options.desktopControls,view.desktopTab,options.componentControls);
   const player = view.screen === 'player';
   return `<div class="MusicRoot" data-music-root data-music-home-content data-screen="${player ? 'player' : 'home'}" data-music-session="${state.session}">
     <canvas class="MusicBackground" data-music-background aria-hidden="true"></canvas>

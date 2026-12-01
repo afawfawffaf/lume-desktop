@@ -1,6 +1,7 @@
 
+export {DEFAULT_TEMPERA_TUNING} from 'D:/_Lume/work/build-artifacts/folia-build-source/src/types.ts';
 import {buildTimedWords} from 'next:parser';
-import {annotateLyricLines} from 'H:/refactor/workspace/lume1.0.7/build-artifacts/folia-upstream/src/utils/lyrics/renderHints.ts';
+import {annotateLyricLines} from 'D:/_Lume/work/build-artifacts/folia-build-source/src/utils/lyrics/renderHints.ts';
 export function prepareLines(lines) {
   return annotateLyricLines(lines.map(line=>{
     if(!line||typeof line.fullText!=='string'||!Number.isFinite(line.startTime)||!Number.isFinite(line.endTime)||line.startTime<0||line.endTime<line.startTime)

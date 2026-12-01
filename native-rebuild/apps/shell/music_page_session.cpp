@@ -5,6 +5,7 @@
 #include "vendor/nlohmann/json.hpp"
 
 #include <set>
+#include <map>
 #include <utility>
 
 namespace lume::shell {
@@ -13,6 +14,7 @@ using platform::windows::MusicPageWindowOptions;
 namespace {
 
 using Json = nlohmann::json;
+const std::set<std::string> componentIds{"dock","clock","calendar","weather","todayTodo","almanac","performance","spectrum","organizer","dynamicIsland"};
 
 // The settings page speaks its own strict family, the same shape the desktop
 // widget uses, so one malformed message cannot reach the card.
@@ -60,7 +62,49 @@ struct MusicPageSession::Impl {
         : instance(instance), options(std::move(options)), commandHandler(std::move(commandHandler)),
           preferencesHandler(std::move(preferencesHandler)), backgroundHandler(std::move(backgroundHandler)),
           settingsHandler(std::move(settingsHandler)), readyHandler(std::move(readyHandler)),
-          store(this->options.files ? *this->options.files : localFiles, MusicPageWindow::Limits) {}
+          store(this->options.files ? *this->options.files : localFiles, MusicPageWindow::Limits) {
+        for(const auto& id:componentIds)components[id]=true;
+        try {
+            auto& files=this->options.files?*this->options.files:localFiles;std::string bytes;
+            if(!this->options.path.empty()&&files.ReadBounded(this->options.path+".components.json",4096,bytes)) {
+                const auto parsed=Json::parse(bytes);
+                if(parsed.is_object()&&parsed.size()==2&&parsed.value("version",0)==1&&parsed.contains("components")) {
+                    const auto& values=parsed["components"];
+                    if(values.is_object()&&values.size()==componentIds.size()){
+                        bool valid=true;for(const auto& id:componentIds)valid=valid&&values.contains(id)&&values[id].is_boolean();
+                        if(valid)for(const auto& id:componentIds)components[id]=values[id].get<bool>();
+                    }
+                }
+            }
+        }catch(...){}
+    }
+
+    std::wstring ComponentState() const {
+        const auto text=Json{{"version",1},{"type","music-components-state"},{"components",components},{"error",componentError}}.dump();
+        return {text.begin(),text.end()};
+    }
+    std::optional<std::wstring> HandleComponents(const std::wstring& message) {
+        if(message.size()>1024)return {};
+        try {
+            std::set<std::string> keys;
+            const auto value=Json::parse(message.begin(),message.end(),[&](int depth,Json::parse_event_t event,Json& item){
+                if(depth>1||event==Json::parse_event_t::array_start)throw std::runtime_error("invalid depth");
+                if(event==Json::parse_event_t::key&&!keys.insert(item.get<std::string>()).second)throw std::runtime_error("duplicate key");return true;});
+            if(!value.is_object()||value.value("version",0)!=1||value.value("scope","")!="music-components")return {};
+            const auto action=value.value("action","");
+            if(action=="snapshot"&&value.size()==3)return ComponentState();
+            if(stopped||action!="setVisible"||value.size()!=5||!value.contains("id")||!value["id"].is_string()||
+               !componentIds.count(value["id"].get<std::string>())||!value.contains("value")||!value["value"].is_boolean())return {};
+            auto next=components;next[value["id"].get<std::string>()]=value["value"].get<bool>();
+            auto& files=options.files?*options.files:localFiles;
+            const auto path=options.path+".components.json",temporary=path+".tmp";
+            componentError.clear();
+            if(options.path.empty()||!files.Write(temporary,Json{{"version",1},{"components",next}}.dump())||!files.Rename(temporary,path)){
+                componentError="save";return ComponentState();
+            }
+            components=std::move(next);return ComponentState();
+        }catch(...){return {};}
+    }
 
     ~Impl() { Shutdown(); }
 
@@ -183,6 +227,8 @@ struct MusicPageSession::Impl {
     MusicPageWindow window;
     widget::Preferences saved = widget::Defaults(MusicPageWindow::Limits);
     bool stopped = false;
+    std::map<std::string,bool> components;
+    std::string componentError;
 };
 
 MusicPageSession::MusicPageSession(HINSTANCE instance, MusicPageSessionOptions options,
@@ -205,6 +251,12 @@ void MusicPageSession::ConfigureMusicFonts(std::wstring directory, MusicPageWind
 }
 
 std::wstring MusicPageSession::State() const { return impl_->State(); }
+std::wstring MusicPageSession::ComponentState() const { return impl_->ComponentState(); }
+std::optional<std::wstring> MusicPageSession::HandleComponentMessage(const std::wstring& message) { return impl_->HandleComponents(message); }
+bool MusicPageSession::ComponentVisible(const std::string& id) const {
+    const auto item=impl_->components.find(id);return item==impl_->components.end()||item->second;
+}
+bool MusicPageSession::DesktopFullscreen() const { return impl_->window.DesktopFullscreen(); }
 
 std::optional<std::wstring> MusicPageSession::HandleMessage(const std::wstring& message) {
     const auto parsed = ParseCard(message);

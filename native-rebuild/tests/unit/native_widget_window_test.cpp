@@ -793,7 +793,8 @@ int main(int argc,char** argv){
             ++panelRequests;return std::vector<LumeMaterialPanel>{{20,40,100,40,8},{20,90,100,40,8}};
         };
         NativeWidgetWindow first(GetModuleHandleW(nullptr),L"Performance verification",limits,ports);
-        ports.showCloseButton=false;
+        ports.event={};
+        ports.menu=[](HWND,POINT,const auto&){return 1u;};
         ports.materialBottomInset=[](float,float){return 36u;};
         NativeWidgetWindow second(GetModuleHandleW(nullptr),L"Shared material verification",limits,ports);
         Expect(!first.Handle()&&stats().users==0,"no resources before enable");
@@ -817,12 +818,14 @@ int main(int argc,char** argv){
                "feature context menu and editor commands are routed");
         Expect(geometryEvents>0,"feature observes actual geometry changes");
         auto withoutClose=second.Bounds();withoutClose.locked=true;
-        Expect(second.Configure(withoutClose),"configure feature with its own close interaction");
+        Expect(second.Configure(withoutClose),"configure default card without close chrome");
         const int closeX=MulDiv(withoutClose.width-16,static_cast<int>(GetDpiForWindow(second.Handle())),96);
         const int closeY=MulDiv(12,static_cast<int>(GetDpiForWindow(second.Handle())),96);
         SendMessageW(second.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(closeX,closeY));
         SendMessageW(second.Handle(),WM_LBUTTONUP,0,MAKELPARAM(closeX,closeY));
         Expect(actions==0,"hidden shared close button has no leftover active hitbox");
+        SendMessageW(second.Handle(),WM_CONTEXTMENU,0,MAKELPARAM(500,100));
+        Expect(actions==1,"default card still closes through its context menu");
         Expect(first.Bounds().width==340&&first.Bounds().height==216,"original DIP dimensions");
         Expect(widget_snap::Compatible(first.Handle())&&widget_snap::Compatible(second.Handle()),
                "all shared widgets participate in the shared snap protocol");
@@ -846,7 +849,7 @@ int main(int argc,char** argv){
         SendMessageW(first.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(40,50));
         Expect(dragCount==1,"locked window cannot start dragging");
         SetWindowLongPtrW(first.Handle(),GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(originalProcedure));
-        SendMessageW(first.Handle(),WM_CLOSE,0,0);Expect(actions==1,"close dispatches persistence action");
+        SendMessageW(first.Handle(),WM_CLOSE,0,0);Expect(actions==2,"close dispatches persistence action");
         first.Stop();Expect(!first.Handle()&&stats().users==1,"closing one does not close the other");
         Expect(second.Paint(),"remaining widget still draws");
         second.Stop();

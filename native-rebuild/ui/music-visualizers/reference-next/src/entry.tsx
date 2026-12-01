@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {motionValue} from 'framer-motion';
 import {MODES,acceptsMessage,createStateReducer,localArtwork,EMPTY_ANALYSIS,applyAnalysis} from './protocol.js';
-import {prepareLines} from 'reference:defaults';
+import {prepareLines,DEFAULT_TEMPERA_TUNING} from 'reference:defaults';
 import {resolvePreferenceTheme} from 'reference:preference-theme';
 import {loaders} from 'reference:modes';
 
@@ -15,6 +15,9 @@ const audioBands=Object.fromEntries(['bass','lowMid','mid','vocal','treble'].map
 audioBands.spectrum=motionValue(new Uint8Array(128));
 const reducer=createStateReducer(prepareLines);
 const background={shellOwnsWallpaper:true};
+// Preserve the whole composition and postprocessing. Only the background ink
+// is translucent so the desktop or selected media remains visible underneath.
+const desktopTemperaTuning={...DEFAULT_TEMPERA_TUNING,backgroundOpacity:0.32};
 let root:any=null,Renderer:any=null,loading:Promise<void>|null=null,disposed=false,failed=false;
 let renders=0;
 let lastAnalysis=EMPTY_ANALYSIS;
@@ -54,6 +57,7 @@ function Stage({state}:any) {
     songTitle={current?.title} songArtist={current?.artist} songAlbum={current?.album}
     coverUrl={localArtwork(current?.artwork,new URL('../../music.html',location.href).href)}
     duration={state.duration}
+    temperaTuning={state.desktopSurface?desktopTemperaTuning:DEFAULT_TEMPERA_TUNING}
     seed={current?.id||current?.source||current?.title||`geometry-${mode}`}
     paused={!state.playing} staticMode={false} isPreviewMode={false} background={background}
     showText={true} lyricsFontScale={1} subtitleFontScale={1} subtitleContentMode="translation" />;

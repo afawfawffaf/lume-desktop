@@ -74,7 +74,7 @@ add_library(lume-music-page-session STATIC apps/shell/music_page_session.cpp
 target_include_directories(lume-music-page-session SYSTEM PRIVATE "${LUME_WEBVIEW2_PACKAGE}/build/native/include")
 target_include_directories(lume-music-page-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-music-page-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-music-page-session PUBLIC lume-widget-window lume-platform-windows PRIVATE lume-widget-material lume-window-surface dwmapi shell32 ole32)
+target_link_libraries(lume-music-page-session PUBLIC lume-widget-window lume-platform-windows PRIVATE lume-music-preferences lume-widget-material lume-window-surface dwmapi shell32 ole32)
 lume_enable_native_warnings(lume-music-page-session)
 
 add_library(lume-performance-session STATIC apps/shell/performance_session.cpp)

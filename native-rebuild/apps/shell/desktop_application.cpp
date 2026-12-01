@@ -429,7 +429,7 @@ struct DesktopApplication::State {
             [this](const ui::MusicBackgroundCommand& command){
                 if(exiting)return;
                 if(musicPage.IsOpen())musicBackground.SetVisible(true);
-                const auto reply=musicBackground.HandlePage(command,window.Handle());
+                const auto reply=musicBackground.HandlePage(command,musicPage.IsOpen()?musicPage.Handle():window.Handle());
                 Post(reply);
                 if(musicPage.IsOpen()){
                     musicPageBackgroundSent=reply;
@@ -524,6 +524,9 @@ struct DesktopApplication::State {
             }
             else if(const auto reply=musicDesktop.HandleMessage(std::wstring(message))) {
                 Post(*reply);
+            }
+            else if(const auto componentReply=musicPage.HandleComponentMessage(std::wstring(message))) {
+                Post(*componentReply);ApplyMusicComponentVisibility();
             }
             else if(const auto pageReply=musicPage.HandleMessage(std::wstring(message))) {
                 Post(*pageReply);
@@ -1206,7 +1209,27 @@ struct DesktopApplication::State {
         const wchar_t* name=page==ManagerPage::TodayTodo?L"todayTodo":page==ManagerPage::Calendar?L"calendar":page==ManagerPage::Performance?L"performance":page==ManagerPage::Spectrum?L"spectrum":page==ManagerPage::Almanac?L"almanac":page==ManagerPage::Weather?L"weather":page==ManagerPage::Organizer?L"organizer":page==ManagerPage::Icons?L"icons":page==ManagerPage::Taskbar?L"taskbar":page==ManagerPage::MinimizeAnimation?L"minimize":page==ManagerPage::Music?L"music":page==ManagerPage::Dock?L"dock":L"clock";
         Post(std::wstring(L"{\"version\":1,\"type\":\"navigate\",\"page\":\"")+name+L"\"}");
     }
+    void ApplyMusicComponentVisibility(){
+        const bool fullscreen=musicPage.DesktopFullscreen();
+        const auto apply=[&](const char* id,HWND target){
+            window_layer::SetMusicVisible(target,!fullscreen||musicPage.ComponentVisible(id));
+        };
+        apply("clock",clockRuntime.Handle());apply("calendar",calendar.Handle());
+        apply("weather",weather.Handle());apply("todayTodo",todayTodo.Handle());
+        apply("almanac",almanac.Handle());apply("performance",performance.Handle());
+        apply("spectrum",spectrum.Handle());apply("dynamicIsland",dynamicIsland.Handle());
+        apply("dock",dock.Handle());
+        for(const auto& collection:organizer.Snapshot().collections)apply("organizer",organizer.Handle(collection.id));
+        struct DockPolicy { bool visible; } dockPolicy{!fullscreen||musicPage.ComponentVisible("dock")};
+        EnumWindows([](HWND target,LPARAM data)->BOOL{
+            DWORD pid=0;GetWindowThreadProcessId(target,&pid);
+            if(pid==GetCurrentProcessId()&&lume::window_ids::IsClass(target,lume::window_ids::DockBarClass))
+                window_layer::SetMusicVisible(target,reinterpret_cast<DockPolicy*>(data)->visible);
+            return TRUE;
+        },reinterpret_cast<LPARAM>(&dockPolicy));
+    }
     void DrainPendingWork(){
+        ApplyMusicComponentVisibility();
         DrainMaterialCapturePermission();
         DrainReport();
         // 本 fork 新增：剪贴板采样。序号没变时直接返回，开销可忽略。
@@ -1229,11 +1252,17 @@ struct DesktopApplication::State {
         PushMusicPage(snapshot);
         dynamicIsland.Update(islandMediaAdapter.Project(snapshot,dynamicIsland.Snapshot().enabled));
         musicLibraryCoordinator.SaveQueue(snapshot);
-        for(const auto& state:musicBackground.Drain())Post(state);
+        for(const auto& state:musicBackground.Drain()){
+            Post(state);
+            // Catalog requests are asynchronous; the desktop picker needs the
+            // completed reply as well as the initial busy acknowledgement.
+            if(musicPage.IsOpen())musicPage.Post(state);
+        }
     }
     void PostCurrentState(){
         if(!ready||exiting)return;
         dynamicIsland.RefreshControls();
+        Post(musicPage.ComponentState());
         Post(ui::ClockPageState(clock));
         Post(calendar.State());
         Post(performance.State());

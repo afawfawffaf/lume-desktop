@@ -8,6 +8,8 @@ import {registerMusicMaterialSceneSource} from '../music-material/registry.js';
 // Only .get/.set are consumed by the original runtime; the native playback
 // projection remains the clock owner, with no second audio player or timer.
 const value=initial=>({current:initial,get(){return this.current;},set(next){this.current=next;}});
+const EXTERNAL_BACKGROUND_TUNING=Object.freeze({...DEFAULT_LUMIERE_TUNING,darkField:0.25});
+const DESKTOP_BACKGROUND_TUNING=Object.freeze({...DEFAULT_LUMIERE_TUNING,darkField:0});
 export const lumiereTheme=preferences=>({...DEFAULT_THEME,
   ...(preferences?.fontFamily?{fontFamily:preferences.fontFamily}:{}),
   animationIntensity:preferences?.animationIntensity||DEFAULT_THEME.animationIntensity});
@@ -22,7 +24,7 @@ export function mountLumiere(host,initial,{onError}={}){
   bands.spectrum=value(new Uint8Array(128));
   let latest=initial,disposed=false,runtime=null,pending=null,controller=null,releaseScene=null;
   let lines=null,prepared=[],seed=null,duration=null,program=null,preferences,theme,song,appliedSong=null,paused=true,failed=false;
-  let subtitleSource=null,subtitleLines=[];
+  let subtitleSource=null,subtitleLines=[],tuning=DEFAULT_LUMIERE_TUNING;
   const gate=createLumiereSongGate(document.defaultView,()=>{if(!disposed)update(latest);});
   const visible=()=>latest.visible!==false&&!document.hidden;
   function release(){
@@ -65,7 +67,11 @@ export function mountLumiere(host,initial,{onError}={}){
     if(failed)return;
     try{
       project();
+      tuning=latest.desktopSurface
+        ? (latest.externalBackground?EXTERNAL_BACKGROUND_TUNING:DESKTOP_BACKGROUND_TUNING)
+        : DEFAULT_LUMIERE_TUNING;
       if(runtime){
+        runtime.setTuning(tuning);
         const nextPaused=!latest.playing;
         if(paused!==nextPaused){paused=nextPaused;runtime.setPaused(paused);}
         runtime.setSongMetadata({title:latest.current?.title,artist:latest.current?.artist,album:latest.current?.album});
@@ -76,7 +82,7 @@ export function mountLumiere(host,initial,{onError}={}){
       if(pending)return;
       const token=new AbortController();controller=token;
       paused=!latest.playing;const startingSong=song;
-      pending=LumierePixiRuntime.create({host:container,song:startingSong,tuning:DEFAULT_LUMIERE_TUNING,
+      pending=LumierePixiRuntime.create({host:container,song:startingSong,tuning,
         currentTime:clock,audioPower:power,audioBands:bands,staticMode:false,showText:true,paused,
         metadata:{title:latest.current?.title,artist:latest.current?.artist,album:latest.current?.album},signal:token.signal})
         .then(owner=>{

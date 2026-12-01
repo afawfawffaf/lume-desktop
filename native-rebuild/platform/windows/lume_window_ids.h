@@ -16,6 +16,9 @@ inline constexpr wchar_t DesktopWidgetProp[] = L"LumeDesktopWidget";
 // A desktop widget that always stays at the bottom of that layer, under the
 // Dock and every other widget, and is never raised by a click.
 inline constexpr wchar_t DesktopBottomProp[] = L"LumeDesktopBottom";
+// Fullscreen desktop lyric surface; it is not an exclusive fullscreen app.
+inline constexpr wchar_t DesktopLyricsProp[] = L"LumeDesktopLyrics";
+inline constexpr wchar_t MusicHiddenProp[] = L"LumeMusicHidden";
 // A desktop widget that holds desktop icons (the icon organizer): it stays
 // above every ordinary widget and below the Dock, whatever was clicked last.
 inline constexpr wchar_t DesktopShelfProp[] = L"LumeDesktopShelf";

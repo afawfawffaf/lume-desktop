@@ -104,6 +104,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   background=DEFAULT_MUSIC_BACKGROUND,onBackgroundAction,createBackground=mountMusicBackground,
   createEffects=mountMusicEffects,providerAccount,queryFonts,createMaterial=loadMaterial,
   ensureFont,onFontUpload,getFontLabel,queryBackgrounds,onBackgroundSelect,online,localLibrary,desktopControls,onDesktopBack,
+  getComponentControls,onComponentToggle,
   onExitFullscreen,onImmersiveChange,defaultBackground} = {}) {
   let state = normalizeMusicState(snapshot), view;
   let disposed = false, surface = null;
@@ -139,7 +140,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   const pageLibrary=()=>localLibrary?{...library,localLimit:localLibrary.state.limit,
     // 本 fork 新增：同步进行中由页面禁用「同步 LX 歌单」按钮。
     localSyncing:localLibrary.state.sync?.active===true,
-    lxLists:localLibrary.state.lists??null}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state});
+    lxLists:localLibrary.state.lists??null}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state,componentControls:getComponentControls?.()||[]});
   // Optional native adapter: queryFonts({signal}) resolves [{family:string}], like queryLocalFonts().
   const fontPicker=createMusicFontPicker(root,{queryFonts,onUpload:onFontUpload,getFontLabel});
   const wallpaperGallery=createMusicWallpaperGallery({document,query:queryBackgrounds,onSelect:onBackgroundSelect});
@@ -731,12 +732,13 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const target = targetOf(event);
     if (!owned(target)) return;
     if(view.screen==='desktop') {
-      const button=target.closest('[data-action="back"], [data-tab], [data-music-action="desktop-enabled"]');
+      const button=target.closest('[data-action="back"], [data-tab], [data-music-action="desktop-enabled"], [data-music-component-toggle]');
       if(!button)return;
       event.stopPropagation();
       if(button.disabled)return;
       if(button.dataset.action==='back')onDesktopBack?.();
       else if(button.hasAttribute('data-tab'))render({desktopTab:button.dataset.tab});
+      else if(button.dataset.musicComponentToggle)onComponentToggle?.(button.dataset.musicComponentToggle);
       else if(desktopControls&&!desktopControls.state.pending)
         desktopControls.setEnabled(!desktopControls.state.enabled);
       return;
@@ -1335,6 +1337,12 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     updateDesktopControls() {
       if(disposed||view.screen!=='desktop')return;
       const next=document.createElement('div');next.innerHTML=musicPage(state,pageOptions());
+      for(const button of surface.querySelectorAll('[data-music-component-toggle]')){
+        const replacement=next.querySelector(`[data-music-component-toggle="${button.dataset.musicComponentToggle}"]`);
+        if(!replacement)continue;
+        button.className=replacement.className;button.disabled=replacement.disabled;
+        button.setAttribute('aria-checked',replacement.getAttribute('aria-checked'));
+      }
       const button=surface.querySelector('[data-music-action="desktop-enabled"]');
       const replacement=next.querySelector('[data-music-action="desktop-enabled"]');
       if(button&&replacement) {

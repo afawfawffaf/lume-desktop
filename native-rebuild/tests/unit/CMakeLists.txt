@@ -1552,3 +1552,12 @@ add_executable(lume-control-center-probe EXCLUDE_FROM_ALL control_center_probe.c
 target_compile_definitions(lume-control-center-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-control-center-probe PRIVATE lume-control-center lume-dock-runtime ole32 gdi32 user32)
 target_compile_options(lume-control-center-probe PRIVATE /utf-8)
+
+add_executable(lume-music-page-window-test music_page_window_test.cpp)
+target_compile_definitions(lume-music-page-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-music-page-window-test PRIVATE lume-music-page-session ole32)
+set_target_properties(lume-music-page-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+add_dependencies(lume-music-page-window-test lume-ui-assets)
+lume_enable_native_warnings(lume-music-page-window-test)
+add_test(NAME lume-music-page-window-test COMMAND lume-music-page-window-test)
+set_tests_properties(lume-music-page-window-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)

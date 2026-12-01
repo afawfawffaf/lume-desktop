@@ -1,5 +1,5 @@
 
-import {DEFAULT_THEME} from 'H:/refactor/workspace/lume1.0.7/build-artifacts/folia-upstream/src/services/baseThemes.ts';
+import {DEFAULT_THEME} from 'D:/_Lume/work/build-artifacts/folia-build-source/src/services/baseThemes.ts';
 export {resolveThemeFontStack} from 'reference:fonts';
 function build(mode,preferences) {
   const color=preferences?.lyricsFontColor||'#ffffff';
