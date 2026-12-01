@@ -415,7 +415,8 @@ struct MusicLibrarySession::Impl {
     std::wstring State(std::size_t offset, std::size_t limit, std::string_view query = {}) const {
         Json tracks = Json::array();
         const auto& entries = library.Entries();
-        limit = std::min<std::size_t>(limit, 256);
+        // 本 fork：一次可以取更多，页面要显示全部歌曲。
+        limit = std::min<std::size_t>(limit, 4096);
         // 本 fork：一页只是窗口，匹配在整库上做，所以查询能找到当前页之外的曲目。
         std::vector<const music::LibraryEntry*> matched;
         const auto needle = Folded(query);

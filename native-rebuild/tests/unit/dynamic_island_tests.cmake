@@ -89,6 +89,8 @@ set_target_properties(lume-dynamic-island-test PROPERTIES RUNTIME_OUTPUT_DIRECTO
 lume_enable_native_warnings(lume-dynamic-island-test)
 add_test(NAME lume-dynamic-island-test COMMAND lume-dynamic-island-test)
 set_tests_properties(lume-dynamic-island-test PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
+add_test(NAME lume-island-shelf-controls-test COMMAND lume-dynamic-island-test --shelf-controls-only)
+set_tests_properties(lume-island-shelf-controls-test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
 add_test(NAME lume-island-browser-overlay-test COMMAND lume-dynamic-island-test --browser-overlay-only)
 set_tests_properties(lume-island-browser-overlay-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
 add_executable(lume-dynamic-island-glass-test dynamic_island_glass_test.cpp)
@@ -147,3 +149,37 @@ target_link_libraries(lume-island-interaction-probe PRIVATE lume-dynamic-island 
 set_target_properties(lume-island-interaction-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 add_dependencies(lume-island-interaction-probe lume-ui-assets)
 lume_enable_native_warnings(lume-island-interaction-probe)
+
+# 剪贴板列表的滚动规则（滚轮与点击滚动条共用）。
+add_executable(lume-shelf-scroll-test shelf_scroll_test.cpp)
+target_include_directories(lume-shelf-scroll-test PRIVATE ../..)
+target_compile_features(lume-shelf-scroll-test PRIVATE cxx_std_17)
+target_compile_definitions(lume-shelf-scroll-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+set_target_properties(lume-shelf-scroll-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-shelf-scroll-test)
+add_test(NAME lume-shelf-scroll-test COMMAND lume-shelf-scroll-test)
+set_tests_properties(lume-shelf-scroll-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
+
+# 拖出：指针拖动阈值与 CF_HDROP 打包。
+add_executable(lume-island-drag-source-test island_drag_source_test.cpp
+  ../../platform/windows/dynamic_island/island_drag_source.cpp
+  ../../platform/windows/dynamic_island/island_drop_target.cpp)
+target_include_directories(lume-island-drag-source-test PRIVATE ../..)
+target_compile_features(lume-island-drag-source-test PRIVATE cxx_std_17)
+target_compile_definitions(lume-island-drag-source-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-island-drag-source-test PRIVATE user32 shell32 ole32)
+set_target_properties(lume-island-drag-source-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-island-drag-source-test)
+add_test(NAME lume-island-drag-source-test COMMAND lume-island-drag-source-test)
+set_tests_properties(lume-island-drag-source-test PROPERTIES TIMEOUT 20 LABELS "isolated;dynamic-island")
+
+add_executable(lume-island-drop-target-test island_drop_target_test.cpp
+  ../../platform/windows/dynamic_island/island_drag_source.cpp)
+target_include_directories(lume-island-drop-target-test PRIVATE ../..)
+target_compile_features(lume-island-drop-target-test PRIVATE cxx_std_17)
+target_compile_definitions(lume-island-drop-target-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-island-drop-target-test PRIVATE user32 shell32 ole32)
+set_target_properties(lume-island-drop-target-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-island-drop-target-test)
+add_test(NAME lume-island-drop-target-test COMMAND lume-island-drop-target-test)
+set_tests_properties(lume-island-drop-target-test PROPERTIES TIMEOUT 20 LABELS "isolated;dynamic-island")

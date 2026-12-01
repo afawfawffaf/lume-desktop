@@ -38,6 +38,20 @@ struct IslandPresentation {
     std::function<void(std::uint64_t)> shelfPin;
     // 点 × 时回调宿主删除该条。
     std::function<void(std::uint64_t)> shelfRemove;
+    // 本 fork：音乐卡的音量与拖动进度。0..1。
+    // 窗口只负责画出位置并把新的需求回报宿主，真正动播放器的是宿主。
+    double volume = 1.0;
+    bool muted = false;
+    // 拖动进度条时需要立刻看到结果，所以画的是这个值而不是快照里的位置。
+    bool seeking = false;
+    double seekPreview = 0.0;
+    // 拖动进度条：参数是秒。
+    std::function<void(double)> seekTo;
+    // 音量条：参数是 0..1。
+    std::function<void(double)> setVolume;
+    // 钉住按钮：true 交给宿主去常驻，窗口自身也据此不再自动收起。
+    bool pinned = false;
+    std::function<void(bool)> setPinned;
 };
 // Ephemeral notifications never enter the todo store or reminder history.
 // Without an activation callback the capsule opens its full message inside

@@ -94,6 +94,7 @@ struct DynamicIslandSession::Impl {
     bool weatherRequested = false, previewActive = false;
     // True while the island shows another player's Windows media session.
     bool external = false;
+    std::optional<IslandPresentation> paintedPresentation;
     std::atomic<bool> analysisVisible{false};
     void RefreshAnalysisVisibility(){
         bool visible=false;
@@ -542,8 +543,34 @@ struct DynamicIslandSession::Impl {
             options.shelfCopy,
             options.shelfClear,
             options.shelfPin,
-            options.shelfRemove};
+            options.shelfRemove,
+            // 本 fork：音乐卡新增的音量、拖动进度与钉住。
+            // 音量与静音由宿主的播放器提供；seek 预览在拖动时由窗口自己画。
+            !external&&options.musicVolume?options.musicVolume():1.0,
+            !external&&options.musicMuted?options.musicMuted():false,
+            false, 0.0,
+            external?std::function<void(double)>{}:options.musicSeekTo,
+            external?std::function<void(double)>{}:options.musicSetVolume,
+            options.musicPinned?options.musicPinned():false,
+            options.musicSetPinned};
+        paintedPresentation=view;
         EachWindow([&](auto& target){target.Update(view);});
+    }
+    void RefreshControls() {
+        if(stopped)return;
+        if(!paintedPresentation){Paint();return;}
+        const auto rows=options.shelfRows?options.shelfRows():std::vector<IslandShelfRow>{};
+        const auto& previous=*paintedPresentation;
+        const bool sameRows=rows.size()==previous.shelfRows.size()&&
+            std::equal(rows.begin(),rows.end(),previous.shelfRows.begin(),[](const auto& a,const auto& b){
+                return a.id==b.id&&a.line==b.line&&a.pinned==b.pinned;
+            });
+        const double volume=!external&&options.musicVolume?options.musicVolume():1.0;
+        const bool muted=!external&&options.musicMuted?options.musicMuted():false;
+        const bool pinned=options.musicPinned?options.musicPinned():false;
+        if(!sameRows||previous.volume!=volume||previous.muted!=muted||previous.pinned!=pinned||
+           static_cast<bool>(previous.seekTo)!=(!external&&static_cast<bool>(options.musicSeekTo))||
+           static_cast<bool>(previous.setVolume)!=(!external&&static_cast<bool>(options.musicSetVolume)))Paint();
     }
     bool Runtime(const widget::Preferences& next) {
         if(!ProjectDisplay(next,display))return false;
@@ -785,7 +812,7 @@ std::wstring DynamicIslandSession::State()const{return impl_->State();}
 void DynamicIslandSession::Update(dynamic_island::Media media){
     if(impl_->stopped)return;
     // Keep a Windows media session on screen while Lume has nothing to play.
-    if(!media.available&&impl_->external)return;
+    if(!media.available&&impl_->external){impl_->RefreshControls();return;}
     if(media.available)impl_->external=false;
     impl_->Expect(media);
     const auto old=impl_->model.Playback();impl_->model.Update(std::move(media));
@@ -794,7 +821,9 @@ void DynamicIslandSession::Update(dynamic_island::Media media){
        old.playing!=next.playing||old.available!=next.available||old.duration!=next.duration||old.lyrics!=next.lyrics||
        static_cast<std::uint64_t>(old.position)!=static_cast<std::uint64_t>(next.position)||
        old.energy!=next.energy||old.spectrum!=next.spectrum)impl_->Paint();
+    else impl_->RefreshControls();
 }
+void DynamicIslandSession::RefreshControls(){impl_->RefreshControls();}
 void DynamicIslandSession::SetEnglish(bool english){impl_->english=english;if(!impl_->stopped)impl_->Paint();}
 void DynamicIslandSession::Shutdown(){impl_->Shutdown();}
 bool DynamicIslandSession::ShowNotice(const std::string& id,const std::wstring& title,const std::wstring& time){

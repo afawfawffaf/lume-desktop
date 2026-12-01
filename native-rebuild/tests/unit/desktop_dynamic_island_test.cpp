@@ -111,6 +111,7 @@ Probe* current=nullptr;
 void CALLBACK Tick(HWND,UINT,UINT_PTR,DWORD){if(current)current->Tick();}
 }
 int main(){
+    std::cout<<std::unitbuf;std::cerr<<std::unitbuf;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     wchar_t exe[32768]{};GetModuleFileNameW(nullptr,exe,32768);
     const auto root=std::filesystem::path(exe).parent_path()/L"verification"/L"desktop-dynamic-island"/std::to_wstring(GetCurrentProcessId());
@@ -190,7 +191,7 @@ int main(){
         const picker=section.querySelector('[data-island-expanded-picker]');
         if(picker){
           if(!section.querySelector('[data-tab="music"],[data-tab="todo"],[data-tab="quick-launch"],[data-tab="clock"],[data-tab="notifications"]')||
-             picker.querySelectorAll('[data-island-expanded-chip]').length!==5)return;
+             picker.querySelectorAll('[data-island-expanded-chip]').length!==6)return;
           for(const id of [0,1,4,5,3]){
             const choice=picker.querySelector(`[data-island-expanded-toggle="${id}"]`);
             if(!choice||choice.disabled||choice.getAttribute('aria-disabled')==='true')return;
@@ -236,8 +237,9 @@ int main(){
           if(hideOn&&fullscreen.getAttribute('aria-checked')==='true'){section.querySelector('[data-tab="home"]').click();return;}
         }
       };
-      const observer=new MutationObserver(act);observer.observe(document.querySelector('#content'),{subtree:true,attributes:true,childList:true});act();
-      window.addEventListener('beforeunload',()=>observer.disconnect(),{once:true});
+      // 样式同步会写入属性；定时推进避免观察器自身的属性写入造成微任务饥饿。
+      const timer=setInterval(act,40);act();
+      window.addEventListener('beforeunload',()=>clearInterval(timer),{once:true});
     })();)JS";
     shell::DesktopApplication app(GetModuleHandleW(nullptr),std::move(options));
     probe.app=&app;probe.deadline=GetTickCount64()+35000;current=&probe;

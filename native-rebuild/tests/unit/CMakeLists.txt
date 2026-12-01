@@ -43,6 +43,14 @@ target_compile_definitions(lume-lyric-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_
 set_target_properties(lume-lyric-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 lume_enable_native_warnings(lume-lyric-probe)
 
+
+# 本 fork：剪贴板读取诊断。手动运行，报告 Read() 对当前剪贴板返回什么。
+add_executable(lume-clipboard-probe EXCLUDE_FROM_ALL clipboard_probe.cpp)
+target_compile_definitions(lume-clipboard-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-clipboard-probe PRIVATE lume-platform-windows)
+set_target_properties(lume-clipboard-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-clipboard-probe)
+
 add_executable(lume-clipboard-history-test clipboard_history_test.cpp)
 target_compile_definitions(lume-clipboard-history-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-clipboard-history-test PRIVATE lume-platform-windows)

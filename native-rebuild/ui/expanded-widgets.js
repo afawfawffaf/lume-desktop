@@ -51,6 +51,18 @@ export function decodeExpandedLayout(code){
     const perm=shelfSmallPerms[code-shelfLayoutOffset];
     return perm?[...perm]:null;
   }
+  // 加入 shelf 的区间后仍须保留原来的五组件排列编码。
+  if(code>=fiveLayoutOffset){
+    if(code>fiveLayoutMaximum)return null;
+    let rank=code-fiveLayoutOffset;
+    const available=[0,1,2,3,4,5],ids=[];
+    for(const weight of [120,24,6,2,1]){
+      const digit=Math.floor(rank/weight);
+      rank%=weight;
+      ids.push(available.splice(digit,1)[0]);
+    }
+    return ids;
+  }
   const clockLayout=code>=clockLayoutOffset,base=clockLayout?7:6;
   if(clockLayout)code-=clockLayoutOffset;
   const ids=[];

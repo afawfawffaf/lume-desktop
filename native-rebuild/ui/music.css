@@ -123,7 +123,7 @@
 .MusicTextButton { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; color: var(--music-muted); background: transparent; }
 .MusicTextButton:hover { color: #fff; }
 .MusicTrackList { overflow: hidden; margin-bottom: 32px; border: 1px solid var(--music-border); border-radius: 16px; color: #fff; background: rgba(0,0,0,.2); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
-.MusicTableHead, .MusicTrackRow { display: grid; grid-template-columns: minmax(0,1fr) 72px minmax(160px,.55fr) 80px; align-items: center; gap: 16px; padding: 8px 16px; }
+.MusicTableHead, .MusicTrackRow { display: grid; grid-template-columns: minmax(0,1fr) 72px minmax(160px,.55fr) 80px 22px; align-items: center; gap: 16px; padding: 8px 16px; }
 .MusicTableHead { font-size: 12px; line-height: 16px; color: var(--music-faint); }
 .MusicTrackRow { position: relative; min-height: 61px; border-top: 1px solid rgba(255,255,255,.06); }
 .MusicTrackRow:hover { background: rgba(255,255,255,.1); }
@@ -153,6 +153,58 @@
 .MusicTrackActions .MusicIconButton.is-active .MusicIcon, .MusicPlayerControls .MusicIconButton.is-active .MusicIcon { fill: #ff4054; color: #ff4054; stroke-width: 2.4; }
 .MusicTrackAlbum { color: var(--music-muted); font-size: 14px; }
 .MusicTrackTime { color: rgba(255,255,255,.5); font-size: 12px; }
+/* 本 fork：拖动排序手柄。放在时长右侧，平时很淡，悬停才明显。 */
+.MusicTrackDrag {
+  position: relative;
+  /* 整行被 .MusicTrackPlay::after 的透明层盖住（点哪里都能播放），
+     手柄必须抬到它上面，否则 pointerdown 全被那一层吃掉，拖不动。 */
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  color: rgba(255,255,255,.32);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.MusicTrackDrag:hover { color: rgba(255,255,255,.8); }
+.MusicTrackRow.is-dragging { opacity: .55; }
+.MusicTrackRow.is-dragging .MusicTrackDrag { cursor: grabbing; }
+/* 本 fork：排序选择器，放在分页条左侧。 */
+.MusicSortGroup { display: flex; align-items: center; gap: 6px; margin-right: auto; }
+.MusicSortPicker { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: .85; }
+/* 正序／倒序切换按钮，紧跟在选择器右边。 */
+.MusicSortDirection {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1;
+  color: rgba(255, 255, 255, .78);
+  background: rgba(255, 255, 255, .1);
+  cursor: pointer;
+}
+.MusicSortDirection:hover { background: rgba(255, 255, 255, .18); color: #fff; }
+.MusicSortDirection[aria-pressed="true"] { background: rgba(47, 107, 255, .55); color: #fff; }
+.MusicSortPicker select {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 22px 4px 8px;
+  font-size: 12px;
+  color: inherit;
+  background: rgba(255,255,255,.1)
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' fill='none' stroke='white' stroke-opacity='.6' stroke-width='1.4'/></svg>")
+    no-repeat right 7px center;
+  cursor: pointer;
+}
+.MusicSortPicker select option { color: #111; }
 .MusicTrackActions { display: flex; align-items: center; justify-content: center; gap: 4px; }
 .MusicTrackActions .MusicIconButton { width: 28px; height: 28px; }
 .MusicTrackActions .MusicIcon { width: 16px; height: 16px; }
@@ -303,7 +355,7 @@
   .MusicPlayerPanel { right: 16px; bottom: 96px; max-height: min(calc(100dvh - 96px),calc(100% - 130px)); }
   .MusicRoot { --music-inset: 20px; }
   .MusicMain { padding-top: calc(var(--music-titlebar) + 16px); }
-  .MusicTableHead, .MusicTrackRow { grid-template-columns: minmax(0,1fr) 40px; gap: 8px; padding-inline: 10px; }
+  .MusicTableHead, .MusicTrackRow { grid-template-columns: minmax(0,1fr) 40px 22px; gap: 8px; padding-inline: 10px; }
   .MusicTableHead > :nth-child(2), .MusicTableHead > :nth-child(3), .MusicTrackActions, .MusicTrackAlbum { display: none; }
   .MusicTrackPlay { gap: 8px; }
 }
@@ -318,7 +370,22 @@
 @media (prefers-reduced-motion:reduce) {
   .MusicRoot *, .MusicRoot *::before, .MusicRoot *::after { transition: none !important; animation: none !important; }
 }
-.MusicPagination {display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:16px 0;font-size:13px}
+.MusicPagination {display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:12px 0;font-size:13px}
+/* 本 fork：翻页条固定在列表底部，滚到任何位置都能直接点。
+   之前它是列表最后一行，必须滚到底才看得见。 */
+.MusicPagination {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(18, 20, 18, .72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 -2px 14px rgba(0, 0, 0, .28);
+}
+.MusicPagination .MusicPaginationCount { opacity: .78; }
 .MusicLoadMore {display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;font-size:12px;color:#ffffff80}
 .MusicSongMembership--qq-green,.MusicSongMembership--qq-super {width:36px;height:16px;padding:0;background:none}
 .MusicSongMembership--qq-green img,.MusicSongMembership--qq-super img {display:block;width:100%;height:100%;object-fit:contain}

@@ -25,8 +25,12 @@ const loadMaterial=async(surface,options)=>{
   return mountMusicMaterial(surface,options);
 };
 
-const initialView = () => ({nav:"recommendations", screen:"home", panel:"", query:"", search:"",
-  listQuery:"", listSearchOpen:false, playlistGroup:"owned",visualizer:DEFAULT_MUSIC_VISUALIZER,panelTab:'globalSettings'});
+// 本 fork：打开音乐页直接进本地音乐。用户只用 LX 同步下来的本地曲库，
+// 首页推荐那套在线内容对他没有意义。
+const initialView = () => ({nav:"local", screen:"home", panel:"", query:"", search:"",
+  listQuery:"", listSearchOpen:false, playlistGroup:"owned",visualizer:DEFAULT_MUSIC_VISUALIZER,panelTab:'globalSettings',
+  // 本 fork：本地列表的排序方式与手动顺序。默认按歌名，拖过之后转自定义。
+  localSort:"title", localDesc:false, localOrder:null});
 function restoreViewState(saved, scrollPositions) {
   const view=initialView();
   if(!saved || typeof saved!=="object")return view;
@@ -110,6 +114,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   let playlistSelection=null;
   // 本 fork：已经处理过的 LX 歌单批次，避免重复弹框。
   let handledLxListKey='';
+  // 本 fork：上一次是否在同步，用于检测「刚刚结束」。
+  let wasSyncing=false;
+  // 本 fork：排序字段（方向由单独的按钮控制）。
+  const LOCAL_SORTS = ['title', 'artist', 'album', 'duration', 'added', 'custom'];
   let effects = null;
   let material=null,materialSurface=null,materialTicket=0,materialPending=false,materialFailed=false;
   let copyOperation = null;
@@ -734,7 +742,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       return;
     }
     closeVisualizerPickerOutside(event);
-    const button = target.closest("[data-music-action], [data-music-quality-trigger], [data-music-quality-option], [data-music-rail-tab], [data-music-rail-playlist], [data-music-nav], [data-music-playlist], [data-music-playlist-group], [data-music-panel-tab], [data-music-setting], [data-music-color-reset], [data-music-sonnet-reset], [data-music-background-action], [data-music-background-trigger], [data-music-visualizer-trigger], [data-music-visualizer], [data-music-cover-copy], [data-music-effect-trigger], [data-music-effect], [data-music-font-trigger], [data-music-font-close], [data-music-font-family]");
+    const button = target.closest("[data-music-action], [data-music-local-desc], [data-music-quality-trigger], [data-music-quality-option], [data-music-rail-tab], [data-music-rail-playlist], [data-music-nav], [data-music-playlist], [data-music-playlist-group], [data-music-panel-tab], [data-music-setting], [data-music-color-reset], [data-music-sonnet-reset], [data-music-background-action], [data-music-background-trigger], [data-music-visualizer-trigger], [data-music-visualizer], [data-music-cover-copy], [data-music-effect-trigger], [data-music-effect], [data-music-font-trigger], [data-music-font-close], [data-music-font-family]");
     if (!owned(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
     const started = pressed || identity(button);
     pressed = null;
@@ -919,6 +927,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     }
     else if (action === "close-panel") closePanel();
     else if (action === "import-local") surface.querySelector("[data-music-file-input]")?.click();
+    // 本 fork：正序／倒序切换按钮（不是 select，所以走 click 不是 change）。
+    else if (button.matches?.('[data-music-local-desc]') || action === 'local-desc') {
+      render({ localDesc: !(view.localDesc === true) });
+    }
     // 本 fork 新增：同步 LX 歌单。先读歌单列表，让用户挑一个再同步。
     else if (action === "sync-lx") {
       if (localLibrary?.state.sync?.active === true) { notice("正在同步，请等待完成"); return; }
@@ -974,9 +986,69 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     }
   }
 
+  // 本 fork：本地列表的拖动排序。
+  //
+  // 按住行尾的 ≡ 手柄上下拖动，松手后把当前可见顺序记为自定义顺序。
+  // 拖动一旦发生，排序自动切到「自定义」——用户刚摆好的位置必须留着，
+  // 不能再被字母顺序盖掉。
+  function beginLocalDrag(event) {
+    const handle = targetOf(event)?.closest?.('.MusicTrackDrag');
+    if (!handle || view.nav !== 'local') return;
+    const row = handle.closest('[data-music-track-id]');
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    event.preventDefault();
+    const rows = [...list.querySelectorAll('[data-music-track-id]')];
+    const from = rows.indexOf(row);
+    if (from < 0) return;
+    row.classList.add('is-dragging');
+    let to = from;
+    const move = moveEvent => {
+      const point = moveEvent.touches ? moveEvent.touches[0] : moveEvent;
+      const under = document.elementFromPoint(point.clientX, point.clientY)
+        ?.closest?.('[data-music-track-id]');
+      if (!under || under === row || !list.contains(under)) return;
+      const index = rows.indexOf(under);
+      if (index < 0 || index === to) return;
+      // 直接挪 DOM：比每帧重排整张表便宜，也不会让滚动位置跳动。
+      if (index > to) list.insertBefore(row, under.nextSibling);
+      else list.insertBefore(row, under);
+      to = index;
+    };
+    const finish = () => {
+      row.classList.remove('is-dragging');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      if (to === from) return;
+      const order = [...list.querySelectorAll('[data-music-track-id]')]
+        .map(node => node.dataset.musicTrackId);
+      render({ localSort: 'custom', localDesc: false, localOrder: order });
+      notice('已切换为自定义排序');
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  }
+  // 手柄按下时就要阻止冒泡，否则会先触发整行的播放。
+  root.addEventListener('pointerdown', event => {
+    if (!targetOf(event)?.closest?.('.MusicTrackDrag')) return;
+    event.stopPropagation();
+    beginLocalDrag(event);
+  }, true);
+
   function change(event) {
     const target = targetOf(event);
     if (!owned(target)) return;
+    // 本 fork：本地列表排序。选「自定义」以外的方式时清掉手动顺序，
+    // 避免两套顺序互相打架。
+    if (target.matches('[data-music-local-sort]')) {
+      const value = target.value;
+      if (!LOCAL_SORTS.includes(value)) return;
+      render({ localSort: value, localOrder: value === 'custom' ? view.localOrder : null, localPage: 0 });
+      if (localLibrary && value !== 'custom') localLibrary.page(0, view.listQuery.trim());
+      return;
+    }
     if(target.matches('[data-music-volume]')) {
       const value=Number(target.value);
       if(Number.isFinite(value)) {
@@ -1286,6 +1358,15 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         if(view.nav!=='local')view={...view,nav:'recommendations',playlistId:'',query:'',search:'',listQuery:'',listSearchOpen:false};
       }
       library=next;
+      // 本 fork：同步结束时给个明确结论。
+      // 之前只在卡片上显示进度条，跑完就悄悄消失，用户不知道成了没有。
+      const syncingNow = next.localSyncing === true;
+      if (wasSyncing && !syncingNow) {
+        const error = next.localError || '';
+        if (error) notice(`同步未完成：${error}`);
+        else notice(`同步完成，当前共 ${next.localTotal || 0} 首`);
+      }
+      wasSyncing = syncingNow;
       // 本 fork：收到歌单列表就弹选择框。用一个 key 记住处理过的批次，
       // 避免后续状态刷新把同一个框反复弹出来。
       const lists=next.lxLists;

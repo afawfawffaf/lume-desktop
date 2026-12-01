@@ -8,6 +8,8 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <condition_variable>
+#include <thread>
 
 namespace lume::platform::windows::clipboard {
 namespace {
@@ -64,6 +66,7 @@ bool AllowedInHistory() {
 
 std::optional<ClipEntry> Read() {
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return std::nullopt;
+    // UI 线程只试一次；占用中的剪贴板交给宿主下一轮采样重试，不能在这里睡眠。
     if (!OpenClipboard(nullptr)) return std::nullopt;
     struct Close {
         ~Close() { CloseClipboard(); }
@@ -209,6 +212,51 @@ bool History::Save(const std::filesystem::path& path) const {
     return true;
 }
 
+struct HistoryWriter::Impl {
+    History& history;
+    std::filesystem::path path;
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool pending=false, saving=false, stopping=false, result=true;
+    std::chrono::steady_clock::time_point due{}, first{};
+    std::thread worker;
+    Impl(History& value, std::filesystem::path target):history(value),path(std::move(target)),worker([this]{Run();}){}
+    void Run() {
+        std::unique_lock lock(mutex);
+        for(;;){
+            changed.wait(lock,[this]{return pending||stopping;});
+            if(stopping&&!pending)return;
+            if(std::chrono::steady_clock::now()<due){changed.wait_until(lock,due);continue;}
+            pending=false;saving=true;
+            lock.unlock();
+            bool saved=false;
+            try{saved=path.empty()||history.Save(path);}catch(...){saved=false;}
+            lock.lock();result=saved;saving=false;changed.notify_all();
+        }
+    }
+};
+HistoryWriter::HistoryWriter(History& history,std::filesystem::path path):impl_(std::make_unique<Impl>(history,std::move(path))){}
+HistoryWriter::~HistoryWriter(){
+    Flush();
+    {std::lock_guard lock(impl_->mutex);impl_->stopping=true;impl_->changed.notify_all();}
+    impl_->worker.join();
+}
+void HistoryWriter::Schedule(){
+    std::lock_guard lock(impl_->mutex);
+    const auto now=std::chrono::steady_clock::now();
+    if(!impl_->pending)impl_->first=now;
+    impl_->pending=true;
+    // 连续复制最多延迟 1.5 秒，普通操作静默 350 毫秒后落盘。
+    impl_->due=std::min(now+std::chrono::milliseconds(350),impl_->first+std::chrono::milliseconds(1500));
+    impl_->changed.notify_all();
+}
+bool HistoryWriter::Flush(){
+    std::unique_lock lock(impl_->mutex);
+    if(impl_->pending){impl_->due=std::chrono::steady_clock::now();impl_->changed.notify_all();}
+    impl_->changed.wait(lock,[this]{return !impl_->pending&&!impl_->saving;});
+    return impl_->result;
+}
+
 bool History::Load(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
@@ -246,6 +294,9 @@ bool History::Load(const std::filesystem::path& path) {
         std::lock_guard lock(mutex_);
         rows_ = std::move(loaded);
         next_ = next;
+        // 文件里可能有超过滚动上限的历史（上限改小过），读进来就裁一次，
+        // 否则卡片会显示一个被静默截断的列表。
+        Trim();
     }
     return true;
 }

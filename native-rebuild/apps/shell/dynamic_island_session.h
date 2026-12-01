@@ -53,6 +53,16 @@ struct DynamicIslandSessionOptions {
     std::function<void(std::uint64_t)> shelfPin;
     // 删除某条剪贴板记录。
     std::function<void(std::uint64_t)> shelfRemove;
+    // 本 fork：音乐卡上的音量与拖动进度。窗口只报需求，播放器由宿主驱动。
+    std::function<void(double)> musicSeekTo;    // 秒
+    std::function<void(double)> musicSetVolume; // 0..1
+    // 音量与静音状态由宿主的播放器提供，岛的模型本身不持有这两项。
+    std::function<double()> musicVolume;
+    std::function<bool()> musicMuted;
+    // 钉住：true 时整个岛不再自动收起。
+    std::function<void(bool)> musicSetPinned;
+    // 当前是否已钉住，供每帧重画时还原按钮状态。
+    std::function<bool()> musicPinned;
     // Optional isolated voice ports. Production uses a dedicated WAV device;
     // verification can observe synchronized presentation without audible output.
     std::function<void(bool)> reminderVoice;
@@ -73,6 +83,8 @@ public:
     void PollNotifications();
     std::wstring State() const;
     void Update(dynamic_island::Media);
+    // 剪贴板和播放控件独立于媒体时间线刷新。
+    void RefreshControls();
     void SetEnglish(bool);
     void RefreshTodos();
     // Re-reads the weather component for compact widgets.

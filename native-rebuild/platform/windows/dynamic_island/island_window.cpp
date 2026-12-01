@@ -13,6 +13,8 @@
 // 本 fork：OLE 拖放目标。WM_DROPFILES 只在松手落在窗口上时才触发，
 // 拖到附近岛不会展开也没有反馈；IDropTarget 在拖拽途中就能收到通知。
 #include "platform/windows/dynamic_island/island_drop_target.h"
+#include "platform/windows/dynamic_island/island_drag_source.h"
+#include "platform/windows/dynamic_island/island_tooltip.h"
 #include "core/calendar/lunar_calendar.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/text_util.h"
@@ -48,10 +50,7 @@ namespace lume::platform::windows {
 namespace {
 constexpr wchar_t ClassName[] = L"LumeWindowsDynamicIsland";
 constexpr UINT_PTR TickTimer = 1, AnimationTimer = 2, HoverTimer = 3, CollapseTimer = 4, BarsTimer = 5, IdleTimer = 6, NoticeTimer = 7,
-    CalendarTimer = 8, ClockFlipTimer = 9,
-    // 本 fork：拖拽检测。比 TickTimer 快得多 —— 用户把文件拖到顶部时，
-    // 岛要在几十毫秒内让出来，否则拖拽早就划过去了。
-    DropProbeTimer = 10;
+    CalendarTimer = 8, ClockFlipTimer = 9;
 constexpr UINT ForegroundMessage = WM_APP + 0x6e2, OutsideMessage = WM_APP + 0x6e3, FrameMessage = WM_APP + 0x6e4,
                PerformanceMessage = WM_APP + 0x6e5;
 // Base sizes in DIP before the size option scales them.
@@ -263,6 +262,25 @@ struct IslandWindow::Impl {
     std::uint32_t accent = 0x30d158;
     bool expanded = false, hoverExpanded = false, hovered = false, suppressed = false, visible = false;
     int pressed = -1, hoverHit = -1;
+    // 本 fork：音乐卡的拖动状态。按下进度条/音量条之后指针一动就按新位置算，
+    // 松手（或这次手势结束）才回报宿主，避免每一帧都发一条 seek。
+    bool musicSeekDragging = false;
+    bool musicVolumeDragging = false;
+    double musicSeekPreview = 0;    // 秒
+    double musicVolumePreview = 0;  // 0..1
+    // 松手之后播放器不会立刻跳到新位置，快照要过一会儿才回来。
+    // 这段时间继续画松手时的值，否则进度条会「弹回去」再跳过来。
+    bool musicSeekPending = false;
+    double musicSeekPendingValue = 0;
+    ULONGLONG musicSeekPendingAt = 0;
+    // 绘制时记下两条轨道的实际矩形，鼠标换算位置要用同一份几何。
+    WidgetRect musicSeekRect{}, musicVolumeRect{};
+    bool musicRectsValid = false;
+    // 本 fork：文件芯片的拖出。按下先记下起点和对应的文件，等指针真的
+    // 移过系统拖拽阈值才发起 DoDragDrop —— 否则每次单击都会闪一下拖拽光标。
+    int fileDragIndex = -1;      // 按住的是第几个文件；-1 表示没有
+    POINT fileDragFrom{};
+    bool fileDragStarted = false;
     // 本 fork：双击判定。窗口没有 CS_DBLCLKS，收不到 WM_LBUTTONDBLCLK，
     // 所以在抬起时自己比：同一个命中项 + 落在系统双击间隔内就算双击。
     int lastClickHit = -1;
@@ -290,6 +308,19 @@ struct IslandWindow::Impl {
     // 本 fork：OLE 拖放目标。拖拽悬停时展开岛并切到「文件」标签，
     // 这样用户拖到附近就能看见落点，而不是松手才发现没接住。
     IslandDropTarget dropTarget;
+    IslandTooltip tooltip;
+    bool restorePinnedExpansion=false;
+    bool inputDiagnostics=GetEnvironmentVariableW(L"LUME_ISLAND_INPUT_LOG",nullptr,0)>0;
+    std::wstring shelfFeedback;
+    ULONGLONG shelfFeedbackUntil=0;
+    std::vector<bool> heldMissing;
+    ULONGLONG filesCheckedAt=0;
+    void Feedback(std::wstring message){shelfFeedback=std::move(message);shelfFeedbackUntil=GetTickCount64()+2200;Activity();Animate();}
+    void RefreshHeldFiles(){
+        heldMissing.clear();
+        for(const auto& path:heldFiles)heldMissing.push_back(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES);
+        filesCheckedAt=GetTickCount64();
+    }
     bool dropHover = false;
     // Keep samples warm for the window's lifetime: the worker posts
     // here, and the UI thread reads the latest snapshot.
@@ -339,6 +370,14 @@ struct IslandWindow::Impl {
     // 删除按钮与滚动条。
     static constexpr int ShelfRemoveHit=1000;
     static constexpr int ShelfScrollHit=1010;
+    // 本 fork：整行区域，只为悬停与滚轮判定存在。
+    // 行体原先没有命中矩形（只有「复制」按钮有），光标停在文字上时
+    // hoverHit 是 miss，滚轮就会被判成「不在列表里」而没有反应。
+    static constexpr int ShelfRowBodyHit=1020;
+    // 本 fork：音乐卡的三处可拖/可点控件。
+    static constexpr int MusicSeekHit=730;      // 进度条（可拖动）
+    static constexpr int MusicVolumeHit=731;    // 音量条（可拖动）
+    static constexpr int MusicPinHit=732;       // 钉住/取消钉住
     struct CalendarMotion { double start=-1; int direction=1; calendar::Date from{}; };
     calendar::Date calendarSelected{};
     std::optional<IslandAlmanacReading> almanacReading;
@@ -398,6 +437,9 @@ struct IslandWindow::Impl {
     // One row: retain each module's proportions, fitting the complete row on
     // narrow displays rather than wrapping or squeezing individual contents.
     static constexpr float WorkspacePad=18,WorkspaceTop=16,WorkspaceGap=18,ModuleHeight=144;
+    // 音乐卡的三行：进度、音量、传输键。三行都压在 ModuleHeight(144) 以内，
+    // 否则卡片会比窗口高，底部那一行画得出来却看不见。
+    static constexpr float MusicProgressY=82, MusicVolumeY=104, MusicTransportY=126;
     float WidgetWidth(dynamic_island::ExpandedWidget value) const {
         using W=dynamic_island::ExpandedWidget;
         switch(value){case W::Music:return 232;case W::CalendarWeather:return display.calendarStyle==IslandCalendarStyle::ChineseAlmanac?IslandAlmanacWidth:300;
@@ -458,7 +500,8 @@ struct IslandWindow::Impl {
             width.target=260.f;height.target=36.f;
         }
         presence.target = Wanted() ? 1.f : 0.f;
-        const bool idle = display.autoHide && GetTickCount64() >= activeUntil;
+        // 本 fork：钉住时既不收进屏幕顶，也不自动折叠，这样歌词一直看得见。
+        const bool idle = display.autoHide && !view.pinned && GetTickCount64() >= activeUntil;
         tuck.target = idle && !hovered && !expanded && !notice ? 1.f : 0.f;
     }
     // Keeps the island out for a while after something happens, then tucks it.
@@ -926,6 +969,19 @@ struct IslandWindow::Impl {
         else canvas->Text(FitWeightedText(*canvas, view.media.title, right - left, 12, WidgetTextWeight::Medium), {left, (h - 18) / 2, right - left, 18},
                      12, 0xffffff, .86f * alpha, WidgetTextWeight::Medium);
     }
+    // 本 fork：音乐卡右上角的钉住键。钉住 = 岛不再自动收起，方便一直看歌词。
+    void DrawMusicPin(float cx, float cy, float alpha) {
+        const bool on = view.pinned;
+        if (hoverHit == MusicPinHit)
+            canvas->Rounded({cx - 9, cy - 9, 18, 18}, 9, 0xffffff, .16f * alpha);
+        // 钉子的画法：一根斜杆 + 一个圆头。点亮时用强调色，未钉住是灰的。
+        const std::uint32_t color = on ? 0x2f6bff : 0xffffff;
+        const float opacity = on ? alpha : .42f * alpha;
+        // 圆头朝右上，杆子斜向左下，看起来就像一枚图钉。
+        canvas->AnnularSector(cx + 2.5f, cy - 3.5f, 0, 3.2f, 0, 360, color, opacity);
+        canvas->Line(cx + 1.f, cy - 2.f, cx - 4.5f, cy + 4.5f, color, opacity, 1.8f);
+        canvas->Line(cx - 4.5f, cy + 4.5f, cx - 6.5f, cy + 7.f, color, opacity, 1.4f);
+    }
     void Control(int id, float cx, float cy, float alpha) {
         // On glass a dark grey disc read as a black hole: lighten it like the
         // other hover highlights; on the black capsule it stays a soft grey.
@@ -1271,15 +1327,28 @@ struct IslandWindow::Impl {
     static constexpr float ShelfTabWidth = 52;
     static constexpr float ShelfContentTop = 52;
     static constexpr int ShelfFileColumns = 3;
-    static constexpr float ShelfFileHeight = 46;
+    static constexpr float ShelfFileHeight = 38;
     static constexpr int ShelfFileRows = 2;
     // 卡片里的标签切换状态。按窗口实例保存，切走再回来依旧停在原标签。
     int shelfTab = 0;              // 0 = 剪贴板，1 = 文件
-    int shelfClipOffset = 0;       // 剪贴板列表的滚动位置
+    dynamic_island::ShelfScroll shelfScroll;   // 剪贴板列表的滚动位置
     int shelfFilePage = 0;         // 文件的翻页
+    std::size_t ShelfFileIndex(int hit) const {
+        return static_cast<std::size_t>(shelfFilePage * ShelfFileColumns * ShelfFileRows + hit - ShelfFileHit);
+    }
+    bool TakesFiles() const {
+        return display.leftWidget==dynamic_island::CompactWidget::Files||
+            display.rightWidget==dynamic_island::CompactWidget::Files||
+            dynamic_island::HasExpandedWidget(display.expandedWidgets,dynamic_island::ExpandedWidget::Shelf);
+    }
+    // 本 fork：三个可见行槽当前装着哪条记录。滚动之后行槽和 rows 的下标不再
+    // 相等，命中与按钮都按槽取 id，才不会滚动后点错行。
+    std::uint64_t shelfSlotIds[ShelfRows] = {};
+    bool shelfSlotHas[ShelfRows] = {};
     static constexpr int ShelfTabHit = 970;      // 970..971 两个标签
     static constexpr int ShelfClearHit = 972;    // 「清空」
     static constexpr int ShelfFilePrev = 973, ShelfFileNext = 974;
+    static constexpr int ShelfFileRemoveHit = 1040;
     void ShelfCard(WidgetRect card, float alpha) {
         if (alpha <= .01f) return;
         auto& c = *canvas;
@@ -1292,7 +1361,10 @@ struct IslandWindow::Impl {
         const std::wstring title = clipboard ? (view.english ? L"Clipboard" : L"剪贴板")
                                              : (view.english ? L"Files" : L"文件");
         c.Text(title, {x, y, 90, 18}, 12.5f, 0xffffff, .95f * alpha, WidgetTextWeight::Semibold);
-        if (hasRows) {
+        if(GetTickCount64()<shelfFeedbackUntil)
+            c.Text(FitWeightedText(c,shelfFeedback,w-48,10,WidgetTextWeight::Medium),
+                {x+48,y+1,w-48,16},10,0x81c995,.95f*alpha,WidgetTextWeight::Medium,WidgetTextAlign::Right);
+        else if (hasRows) {
             c.Text(view.english ? L"Clear" : L"清空", {x + w - 40, y + 1, 40, 16}, 10,
                    0xffffff, .6f * alpha, WidgetTextWeight::Medium, WidgetTextAlign::Right);
             workspaceHits.push_back({{x + w - 44, y - 2, 44, 20}, ShelfClearHit, {}});
@@ -1318,46 +1390,75 @@ struct IslandWindow::Impl {
             return;
         }
         if (!clipboard) {
-            // ---- 文件：三列网格，两行，超出用 +N 表示
+            // 六个槽位共享页码，绘制、复制、打开和拖出都用同一份索引。
+            const int pageSize = ShelfFileColumns * ShelfFileRows;
+            const int pages = (static_cast<int>(fileCount) + pageSize - 1) / pageSize;
+            shelfFilePage = std::clamp(shelfFilePage, 0, pages - 1);
+            if(heldMissing.size()!=heldFiles.size())RefreshHeldFiles();
+            const int first = shelfFilePage * pageSize;
             const float gap = 4;
             const float cellWidth = (w + gap) / static_cast<float>(ShelfFileColumns) - gap;
             const int total = static_cast<int>(std::min<std::size_t>(
-                fileCount, static_cast<std::size_t>(ShelfFileColumns * ShelfFileRows)));
+                fileCount - static_cast<std::size_t>(first), static_cast<std::size_t>(pageSize)));
             for (int index = 0; index < total; ++index) {
                 const int column = index % ShelfFileColumns, line = index / ShelfFileColumns;
                 const float left = x + static_cast<float>(column) * (cellWidth + gap);
                 const float top = y + ShelfContentTop + static_cast<float>(line) * (ShelfFileHeight + gap);
                 c.Rounded({left, top, cellWidth, ShelfFileHeight - 8}, 6, 0xffffff, .07f * alpha);
-                const std::filesystem::path path(heldFiles[static_cast<std::size_t>(index)]);
+                const std::filesystem::path path(heldFiles[static_cast<std::size_t>(first + index)]);
                 const auto name = path.filename().wstring();
                 auto extension = path.extension().wstring();
                 if (!extension.empty() && extension.front() == L'.') extension.erase(0, 1);
                 if (extension.size() > 4) extension.resize(4);
                 if (extension.empty()) extension = view.english ? L"file" : L"文件";
-                c.Text(FitWeightedText(c, name, cellWidth - 8, 9.f, WidgetTextWeight::Medium),
-                       {left + 4, top + 4, cellWidth - 8, 13}, 9.f, 0xffffff, .9f * alpha,
+                const bool missing=heldMissing[static_cast<std::size_t>(first+index)];
+                c.Text(FitWeightedText(c, name, cellWidth - 22, 9.f, WidgetTextWeight::Medium),
+                       {left + 4, top + 4, cellWidth - 22, 13}, 9.f, missing?0xff9c91:0xffffff, .9f * alpha,
                        WidgetTextWeight::Medium);
-                c.Text(extension, {left + 4, top + 18, cellWidth - 8, 12}, 8.5f, 0xffffff,
-                       .42f * alpha);
+                c.Text(missing?(view.english?L"Missing":L"已失效"):extension,
+                       {left + 4, top + 18, cellWidth - 8, 12}, 8.5f, missing?0xff9c91:0xffffff,.6f*alpha);
+                Cross(c,left+cellWidth-8,top+8,2.5f,0xffffff,.6f*alpha);
+                // 移除按钮先命中，不把删除当成文件复制或拖动。
+                workspaceHits.push_back({{left+cellWidth-17,top,17,17},ShelfFileRemoveHit+index,{}});
                 workspaceHits.push_back({{left, top, cellWidth, ShelfFileHeight - 8},
                                          ShelfFileHit + index, {}});
             }
-            if (static_cast<int>(fileCount) > total) {
-                c.Text(L"+" + std::to_wstring(fileCount - static_cast<std::size_t>(total)),
-                       {x, y + ShelfContentTop + ShelfFileHeight * 2 - 6, w, 14}, 9.5f,
-                       0xffffff, .4f * alpha, WidgetTextWeight::Normal, WidgetTextAlign::Center);
+            if (pages > 1) {
+                const float footer = y + 126;
+                c.Text(std::to_wstring(shelfFilePage + 1) + L" / " + std::to_wstring(pages),
+                       {x + 28, footer, w - 56, 16}, 9.5f, 0xffffff, .55f * alpha,
+                       WidgetTextWeight::Normal, WidgetTextAlign::Center);
+                c.Text(L"‹", {x, footer - 2, 24, 20}, 15, 0xffffff,
+                       (shelfFilePage > 0 ? .85f : .25f) * alpha, WidgetTextWeight::Normal, WidgetTextAlign::Center);
+                c.Text(L"›", {x + w - 24, footer - 2, 24, 20}, 15, 0xffffff,
+                       (shelfFilePage + 1 < pages ? .85f : .25f) * alpha, WidgetTextWeight::Normal, WidgetTextAlign::Center);
+                if (shelfFilePage > 0) workspaceHits.push_back({{x, footer - 2, 24, 20}, ShelfFilePrev, {}});
+                if (shelfFilePage + 1 < pages) workspaceHits.push_back({{x + w - 24, footer - 2, 24, 20}, ShelfFileNext, {}});
             }
             return;
         }
         // ---- 剪贴板行：左圆点 · 正文 · 固定 · 复制 · 删除。
         // 与旧版 island_shelf_page 的行结构一致，只是不放时间标签。
-        const std::size_t shown = std::min<std::size_t>(ShelfRows, rows.size());
+        // 本 fork：滚动位置在这里真正生效 —— 之前 shelfClipOffset 只被点击
+        // 滚动条改过，绘制从不读它，所以滚轮/点滚动条都没有任何变化。
+        // 滚动位置在这里真正生效 —— 之前它只被点击滚动条改过，绘制从不读它，
+        // 所以滚轮和点滚动条都没有任何视觉变化。
+        shelfScroll.Clamp(static_cast<int>(rows.size()), ShelfRows);
+        const std::size_t first = static_cast<std::size_t>(shelfScroll.offset);
+        const std::size_t shown = std::min<std::size_t>(ShelfRows, rows.size() - first);
+        for (std::size_t slot = 0; slot < static_cast<std::size_t>(ShelfRows); ++slot) {
+            const bool live = slot < shown;
+            shelfSlotHas[slot] = live;
+            shelfSlotIds[slot] = live ? rows[first + slot].id : 0;
+        }
         // 行内控件的固定尺寸，取自旧版。
         const float pinWidth = 18, copyWidth = 34, removeWidth = 18, controlGap = 6;
-        const bool scrolled = rows.size() > shown;
+        // 判断「要不要滚动条」看总数，不能看当前这一屏还剩几行 —— 滚到底部时
+        // shown 又变回 3，滚动条会莫名消失。
+        const bool scrolled = rows.size() > static_cast<std::size_t>(ShelfRows);
         const float scrollGutter = scrolled ? 7.f : 0.f;
         for (std::size_t row = 0; row < shown; ++row) {
-            const auto& entry = rows[row];
+            const auto& entry = rows[first + row];
             const float top = y + ShelfContentTop + static_cast<float>(row) * ShelfRowHeight;
             c.Rounded({x - 4, top, w + 8, ShelfRowHeight - 3}, 6, 0xffffff, .06f * alpha);
             // 左侧圆点，旧版也有，作为「这是一条记录」的视觉锚点。
@@ -1384,6 +1485,10 @@ struct IslandWindow::Impl {
                                      ShelfRowHit + static_cast<int>(row), {}});
             workspaceHits.push_back({{pinLeft, top + 2, pinWidth, ShelfRowHeight - 7},
                                      ShelfPinHit + static_cast<int>(row), {}});
+            // 整行最后压入，优先级最低：它只在没有别的控件命中时生效，
+            // 作用仅仅是让光标停在文字上也算「在列表里」。
+            workspaceHits.push_back({{x - 4, top, w + 4 - (scrolled ? 2.f : 0.f), ShelfRowHeight - 3},
+                                     ShelfRowBodyHit + static_cast<int>(row), {}});
         }
         // 滚动条：旧版是真实控件，这里按「一屏 3 行」的比例画轨道与滑块。
         if (scrolled) {
@@ -1391,17 +1496,24 @@ struct IslandWindow::Impl {
             const float trackHeight = static_cast<float>(ShelfRows) * ShelfRowHeight - 6;
             const float thumbHeight = std::max(12.f, trackHeight *
                 static_cast<float>(ShelfRows) / static_cast<float>(rows.size()));
-            const float offset = std::clamp(static_cast<float>(shelfClipOffset), 0.f,
-                static_cast<float>(std::max<std::size_t>(1, rows.size() - ShelfRows)));
-            const float progress = offset / static_cast<float>(std::max<std::size_t>(1, rows.size() - ShelfRows));
+            const float progress = shelfScroll.offset > 0
+                ? static_cast<float>(shelfScroll.offset) /
+                  static_cast<float>(std::max(1, static_cast<int>(rows.size()) - ShelfRows))
+                : 0.f;
             c.Rounded({trackX, trackTop, 3, trackHeight}, 1.5f, 0xffffff, .1f * alpha);
             c.Rounded({trackX, trackTop + (trackHeight - thumbHeight) * progress, 3, thumbHeight},
                       1.5f, 0xffffff, .45f * alpha);
             // 点轨道上翻一行，按住可拖动——这里只做点击翻页，够用且不占 UI。
             workspaceHits.push_back({{trackX - 3, trackTop, 9, trackHeight}, ShelfScrollHit, {}});
         }
-        if (rows.size() > shown) {
-            c.Text(view.english ? L"More in clipboard history" : L"更多记录在剪贴板历史",
+        if (rows.size() > static_cast<std::size_t>(ShelfRows) || first > 0) {
+            // 本 fork：往下还有记录、或者已经往下滚过了，两种都要给提示。
+            // 滚到底时只提示「向上滚动」，不再谎称下面还有更多。
+            const bool atEnd = first + shown >= rows.size();
+            const std::wstring more = atEnd && first > 0
+                ? (view.english ? L"Scroll up for newer" : L"向上滚动回到最新")
+                : (view.english ? L"More in clipboard history" : L"更多记录在剪贴板历史");
+            c.Text(more,
                    {x, y + ShelfContentTop + static_cast<float>(shown) * ShelfRowHeight, w, 14},
                    9.5f, 0xffffff, .38f * alpha, WidgetTextWeight::Normal,
                    WidgetTextAlign::Center);
@@ -1503,6 +1615,7 @@ struct IslandWindow::Impl {
     }
     void WorkspaceView(float w,float,float alpha) {
         workspaceHits.clear();
+        musicRectsValid=false;
         if(alpha<=.01f)return;
         using W=dynamic_island::ExpandedWidget;
         auto& c=*canvas;
@@ -1548,17 +1661,47 @@ struct IslandWindow::Impl {
                         0xffffff,alpha,WidgetTextWeight::Semibold);
                     if(ShowLyric())Lyric({x+64,y+33,cardWidth-64,18},11,0xe5e5ea,alpha);
                     else text(view.media.artist,{x+64,y+33,cardWidth-64,18},11,0xffffff,.58f);
-                    const float progress=view.media.duration>0?static_cast<float>(std::clamp(Position()/view.media.duration,0.,1.)):0;
+                    // 本 fork：钉住键。点亮表示「这张卡连同整个岛不再自动收起」。
+                    DrawMusicPin(x+cardWidth-16,y+12,alpha);
+                    // 命中矩形：图标本身只有 18px，留宽到 22 才好点。
+                    workspaceHits.push_back({{x+cardWidth-27,y+1,22,22},MusicPinHit,{}});
+                    // 本 fork：进度条。拖动时画预览值，松手才真正 seek。
+                    const double shownPosition=ShownPosition();
+                    const float progress=view.media.duration>0
+                        ?static_cast<float>(std::clamp(shownPosition/view.media.duration,0.,1.)):0;
                     const float barX=x+38,barWidth=cardWidth-76;
-                    c.Rounded({barX,y+85,barWidth,3},1.5f,0xffffff,.16f*alpha);
-                    if(progress>0)c.Rounded({barX,y+85,barWidth*progress,3},1.5f,0xffffff,.92f*alpha);
-                    c.Text(Duration(static_cast<unsigned>(std::max(0.,Position()))),{x,y+79,34,14},9.5f,0xffffff,.34f*alpha);
-                    c.Text(L"-"+Duration(static_cast<unsigned>(std::max(0.,view.media.duration-Position()))),{x+cardWidth-34,y+79,34,14},9.5f,
+                    const float barY=y+MusicProgressY;
+                    c.Rounded({barX,barY,barWidth,4},2.f,0xffffff,.16f*alpha);
+                    if(progress>0)c.Rounded({barX,barY,barWidth*progress,4},2.f,0xffffff,.92f*alpha);
+                    // 拖动时在滑块位置画一个小圆点，让人知道抓到了。
+                    const bool seekHot=view.seekTo&&(hoverHit==MusicSeekHit||musicSeekDragging);
+                    if(seekHot)c.AnnularSector(barX+barWidth*progress,barY+2,0,4.5f,0,360,0xffffff,alpha);
+                    c.Text(Duration(static_cast<unsigned>(std::max(0.,shownPosition))),{x,y+MusicProgressY-6,34,14},9.5f,0xffffff,.34f*alpha);
+                    c.Text(L"-"+Duration(static_cast<unsigned>(std::max(0.,view.media.duration-shownPosition))),{x+cardWidth-34,y+MusicProgressY-6,34,14},9.5f,
                         0xffffff,.34f*alpha,WidgetTextWeight::Normal,WidgetTextAlign::Right);
+                    // 命中矩形覆盖宽度整条 + 上下各留 6px。
+                    workspaceHits.push_back({{barX-4,barY-6,barWidth+8,16},MusicSeekHit,{}});
+                    // 记下轨道几何：拖动时按同一份宽度换算位置。
+                    musicSeekRect={barX,barY,barWidth,4};
+                    // 本 fork：音量条。放在进度条与传输键之间的空隙里，
+                    // 不额外占用卡片高度——加高卡片会连带改变整行布局。
+                    if(view.setVolume){
+                    const float volY=y+MusicVolumeY,volWidth=cardWidth-84;
+                    const double shownVolume=musicVolumeDragging?musicVolumePreview:(view.muted?0.:view.volume);
+                    // 左侧小喇叭：圆环 + 两条短线，够小也够认。
+                    c.AnnularSector(x+40,volY+5,0,3.f,0,360,0xffffff,.5f*alpha);
+                    c.Line(x+43,volY+5,x+47,volY+2,0xffffff,.5f*alpha,1.2f);
+                    c.Line(x+43,volY+5,x+47,volY+8,0xffffff,.5f*alpha,1.2f);
+                    c.Rounded({x+52,volY+4,volWidth,3},1.5f,0xffffff,.16f*alpha);
+                    if(shownVolume>0)c.Rounded({x+52,volY+4,volWidth*static_cast<float>(std::clamp(shownVolume,0.,1.)),3},1.5f,0xffffff,.75f*alpha);
+                    workspaceHits.push_back({{x+48,volY-3,volWidth+10,10},MusicVolumeHit,{}});
+                    musicVolumeRect={x+52,volY+4,volWidth,3};
+                    }
+                    musicRectsValid=true;
                     for(int id=1;id<=3;++id){
                         const float at=cx+static_cast<float>(id-2)*56;
-                        Control(id,at,y+124,alpha);
-                        workspaceHits.push_back({{at-20,y+106,40,36},id,{}});
+                        Control(id,at,y+MusicTransportY,alpha);
+                        workspaceHits.push_back({{at-20,y+MusicTransportY-18,40,36},id,{}});
                     }
                 }else{
                     c.AnnularSector(cx,y+46,0,23,0,360,0xffffff,.07f*alpha);
@@ -1594,6 +1737,31 @@ struct IslandWindow::Impl {
         for(auto& hit:workspaceHits){
             hit.rect.x=hit.rect.x*rowScale+savedSlide+centered;hit.rect.y*=rowScale;
             hit.rect.width*=rowScale;hit.rect.height*=rowScale;
+        }
+        // 本 fork：两条音乐轨道也走同一套变换。命中矩形已经换算到最终画布，
+        // 拖动时指针坐标与它们必须在同一个坐标系里，否则换算出的比例是错的。
+        const auto warp=[&](WidgetRect& rect){
+            rect.x=rect.x*rowScale+savedSlide+centered;rect.y*=rowScale;
+            rect.width*=rowScale;rect.height*=rowScale;
+        };
+        if(musicRectsValid){warp(musicSeekRect);warp(musicVolumeRect);}
+        if(!sampleRendering){
+            for(int slot=0;slot<7;++slot){
+                const int id=slot==6?MusicPinHit:ShelfFileHit+slot;
+                const auto hit=std::find_if(workspaceHits.begin(),workspaceHits.end(),[id](const auto& value){return value.action==id;});
+                std::wstring label;
+                if(hit!=workspaceHits.end()){
+                    if(slot==6)label=view.pinned?(view.english?L"Unpin island":L"取消常驻展开"):(view.english?L"Keep island expanded":L"钉住后保持展开");
+                    else{
+                        const auto file=ShelfFileIndex(id);
+                        if(file<heldFiles.size())label=heldFiles[file]+L"\n"+
+                            (heldMissing[file]?(view.english?L"File unavailable; remove this reference with ×":L"文件已失效，可点 × 移除记录"):
+                            (view.english?L"Click to copy · Double-click to open · × removes reference":L"单击复制 · 双击打开 · × 仅移除暂存"));
+                    }
+                }
+                if(hit!=workspaceHits.end()||!label.empty())tooltip.Update(hwnd,CanvasDpi(),static_cast<std::size_t>(slot),label,hit->rect);
+                else tooltip.Update(hwnd,CanvasDpi(),static_cast<std::size_t>(slot),{},{});
+            }
         }
         viewSlide=savedSlide;c.Scale(1);c.Offset(savedSlide,0);
     }
@@ -1939,6 +2107,7 @@ struct IslandWindow::Impl {
     }
     void SetPage(IslandPage next, int direction = 0) {
         if (next == page) return;
+        tooltip.Stop();
         if (!direction) {
             const auto pages = Pages();
             const auto from = std::find(pages.begin(), pages.end(), page), to = std::find(pages.begin(), pages.end(), next);
@@ -1951,6 +2120,17 @@ struct IslandWindow::Impl {
         pageFade.target = 1;
         Animate();
     }
+    // 本 fork：指针是否停在剪贴板列表上。滚轮以卡片区域为范围，
+    // 而不是以整个灵动岛为范围，否则在音乐或日历上也会翻剪贴板。
+    // 用命中编号判断：行体、图钉、复制、删除、滚动条都算「在列表里」。
+    bool ShelfHoverClip() const {
+        if (!Workspace() || shelfTab != 0 || hoverHit < 0) return false;
+        return (hoverHit >= ShelfRowHit && hoverHit < ShelfRowHit + ShelfRows) ||
+               (hoverHit >= ShelfPinHit && hoverHit < ShelfPinHit + ShelfRows) ||
+               (hoverHit >= ShelfRemoveHit && hoverHit < ShelfRemoveHit + ShelfRows) ||
+               (hoverHit >= ShelfRowBodyHit && hoverHit < ShelfRowBodyHit + ShelfRows) ||
+               hoverHit == ShelfScrollHit;
+    }
     void Wheel(int delta) {
         if (notificationDetail) {
             const float limit = std::max(0.f, notificationContentHeight - NotificationViewportHeight());
@@ -1959,6 +2139,21 @@ struct IslandWindow::Impl {
             return;
         }
         if (notice && notice->transient && !notice->activate) { OpenNotificationDetail(); return; }
+        // 本 fork：在剪贴板卡片上滚动 = 翻查历史。一格滚轮走一行。
+        if (expanded && Workspace() && ShelfHoverClip()) {
+            const int total = static_cast<int>(view.shelfRows.size());
+            if (total > ShelfRows) {
+                const auto before = shelfScroll.offset;
+                shelfScroll.Wheel(delta, total, ShelfRows);
+                if (shelfScroll.offset != before) { Activity(); Animate(); }
+                if(inputDiagnostics)diag::Log("island-wheel", "offset=" + std::to_string(before) + "->" +
+                    std::to_string(shelfScroll.offset) + " total=" + std::to_string(total) +
+                    " delta=" + std::to_string(delta));
+            } else {
+                if(inputDiagnostics)diag::Log("island-wheel", "too few rows=" + std::to_string(total));
+            }
+            return;
+        }
         // Over the calendar the wheel turns months; one step per gesture burst.
         if(expanded&&Workspace()&&hoverHit>CalendarDayHit&&hoverHit<=CalendarAreaHit){
             const double now=Seconds();
@@ -2073,8 +2268,14 @@ struct IslandWindow::Impl {
         const bool next = FullscreenInFront();
         if (next == suppressed) return;
         suppressed = next;
-        if (suppressed) { PresentNotice(false); expanded = hoverExpanded = notificationDetail = false; notice.reset(); queued.clear(); SyncNoticeLayer(); WatchOutside(false); SyncPerformance(); Settle(); }  // Leave at once, no animation over a game.
-        else Animate();
+        if (suppressed) {
+            restorePinnedExpansion=restorePinnedExpansion||(view.pinned&&expanded);tooltip.Hide();
+            PresentNotice(false); expanded = hoverExpanded = notificationDetail = false;
+            notice.reset();queued.clear();SyncNoticeLayer();WatchOutside(false);SyncPerformance();Settle();
+        } else {
+            if(restorePinnedExpansion&&view.pinned){restorePinnedExpansion=false;Expand(true);}
+            else {restorePinnedExpansion=false;Animate();}
+        }
         Pulse();
     }
     static void CALLBACK ForegroundEvent(HWINEVENTHOOK hook, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
@@ -2116,8 +2317,19 @@ struct IslandWindow::Impl {
         {
             const bool attached = dropTarget.Attach(hwnd,
             [this](const IslandDropHover& state) { DropHover(state); },
-            [this](std::vector<std::string> paths, POINT) {                for (auto& path : paths) {
-                    std::wstring wide(path.begin(), path.end());
+            [this](std::vector<std::string> paths, POINT) {
+                if(suppressed||window_layer::Suppressed(hwnd)||!TakesFiles())return;
+                for (auto& path : paths) {
+                    // 本 fork：这是 UTF-8，必须经 API 转成 UTF-16。逐字节构造
+                    // wstring 会把中文路径变成乱码，随后 GetFileAttributesW
+                    // 判为不存在，文件就被静默丢掉了。
+                    std::wstring wide;
+                    if (const int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                        path.data(), static_cast<int>(path.size()), nullptr, 0)) {
+                        wide.resize(static_cast<std::size_t>(need));
+                        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            path.data(), static_cast<int>(path.size()), wide.data(), need);
+                    }
                     if (wide.empty() || GetFileAttributesW(wide.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
                     if (std::find(heldFiles.begin(), heldFiles.end(), wide) == heldFiles.end() &&
                         heldFiles.size() < 32) heldFiles.push_back(std::move(wide));
@@ -2134,8 +2346,6 @@ struct IslandWindow::Impl {
         canvas = std::make_unique<WidgetCanvas>();
         if (!display.topmost) SetPropW(hwnd, lume::window_ids::DesktopWidgetProp, reinterpret_cast<HANDLE>(1));
         if (!SetTimer(hwnd, TickTimer, 1000, nullptr)) { Stop(); return false; }
-        // 本 fork：拖拽探测。40ms 一次，够快能在用户把文件划过去之前让出位置。
-        SetTimer(hwnd, DropProbeTimer, 40, nullptr);
         SyncPerformance();
         instances.push_back(this);
         foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, ForegroundEvent, 0, 0,
@@ -2193,6 +2403,8 @@ struct IslandWindow::Impl {
         DetachGlass();
         if (foregroundHook) { UnhookWinEvent(foregroundHook); foregroundHook = nullptr; }
         instances.erase(std::remove(instances.begin(),instances.end(),this),instances.end());
+        tooltip.Stop();
+        dropTarget.Detach();
         if (hwnd) {
             const auto old = hwnd;
             hwnd = nullptr;
@@ -2209,6 +2421,8 @@ struct IslandWindow::Impl {
         canvasWidth=480;canvasHeight=260;
         expanded = hoverExpanded = hovered = visible = false;
         pressed = hoverHit = -1;
+        musicSeekDragging=musicVolumeDragging=musicSeekPending=musicRectsValid=false;
+        fileDragIndex=-1;fileDragStarted=false;dropHover=false;
     }
     static LRESULT CALLBACK OutsideProc(int code, WPARAM w, LPARAM l) {
         if (code == HC_ACTION &&
@@ -2235,6 +2449,11 @@ struct IslandWindow::Impl {
         if (!next && notificationDetail) { DismissNotice(); return; }
         if (next && notice && notice->transient && !notice->activate && !notificationDetail) { OpenNotificationDetail(); return; }
         if (!hwnd || expanded == next) return;
+        tooltip.Hide();
+        // 主动折叠同时取消钉住，避免留下“已钉住却收着”的矛盾状态。
+        if(!next&&view.pinned){view.pinned=false;if(view.setPinned)view.setPinned(false);}
+        if(!next){musicSeekDragging=musicVolumeDragging=false;fileDragIndex=-1;pressed=-1;
+            if(GetCapture()==hwnd)ReleaseCapture();}
         StopClockFlip();GetLocalTime(&compactData.time);clockFlip.Observe(compactData.time,GetTickCount64(),false);
         if (next && notice && notice->transient && !notificationDetail) ClearNotifications();
         expanded = next;
@@ -2247,7 +2466,7 @@ struct IslandWindow::Impl {
         } else if (HasMedia()) page = IslandPage::Music;
         hoverExpanded = next && byHover;
         SyncPerformance();
-        WatchOutside(next);
+        WatchOutside(next&&!view.pinned);
         if (!next) Activity(LeaveDelay, false);
         KillTimer(hwnd, CollapseTimer);
         Animate();
@@ -2283,8 +2502,23 @@ struct IslandWindow::Impl {
         }
         if(Workspace()){
             for(const auto& hit:workspaceHits){const auto& r=hit.rect;
-                if(x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height)return hit.action;
+                if(x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height){
+                    // 本 fork：诊断 —— 记下点击坐标与命中的矩形，用来核对是否错位。
+                    if(inputDiagnostics&&hit.action>=960)
+                        diag::Log("island-hit","x="+std::to_string(static_cast<int>(x))+
+                            " y="+std::to_string(static_cast<int>(y))+
+                            " -> action="+std::to_string(hit.action)+
+                            " rect="+std::to_string(static_cast<int>(r.x))+","+
+                            std::to_string(static_cast<int>(r.y))+" "+
+                            std::to_string(static_cast<int>(r.width))+"x"+
+                            std::to_string(static_cast<int>(r.height)));
+                    return hit.action;
+                }
             }
+            // 本 fork：没命中任何区域时也记一笔，方便看清点击落在哪。
+            if(inputDiagnostics)diag::Log("island-hit","x="+std::to_string(static_cast<int>(x))+
+                " y="+std::to_string(static_cast<int>(y))+" -> miss"+
+                " shelfRects="+std::to_string(workspaceHits.size()));
             return 0;
         }
         if (!HasMedia()) return 0;
@@ -2296,44 +2530,8 @@ struct IslandWindow::Impl {
         }
         return y < 104 ? 0 : -1;
     }
-    // 本 fork：拖拽检测。
-    //
-    // 用户拖着文件靠近屏幕顶部时，岛要自己让出来 —— 这不能靠 OLE 的
-    // DragEnter：岛隐身时窗口根本不占位置，指针落不在它上面，通知自然
-    // 不会来。所以改成主动轮询：
-    //   鼠标左键按着 + 光标在某块屏幕顶部 TopBandDip 以内
-    // 就当作「正在拖东西上来」，把岛唤出并展开到文件标签。
-    //
-    // 判断「左键按着」用 GetAsyncKeyState 的当前状态位，这是唯一不需要
-    // 参与拖拽会话就能读到的信号。
-    bool DraggingNearTop() const {
-        if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
-        POINT pointer{};
-        if (!GetCursorPos(&pointer)) return false;
-        MONITORINFO info{sizeof(info)};
-        HMONITOR monitor = MonitorFromPoint(pointer, MONITOR_DEFAULTTONEAREST);
-        if (!monitor || !GetMonitorInfoW(monitor, &info)) return false;
-        // 只认顶部一条带：设成 0 会让整个屏幕都是触发区。
-        return pointer.y - info.rcMonitor.top <= Px(TopBandDip);
-    }
-    void ProbeDrop() {
-        if (!hwnd) return;
-        const bool dragging = DraggingNearTop();
-        if (dragging && !dropHover) {
-            // 拖着东西贴上来了：让出来并切到文件标签。
-            dropHover = true;
-            if (!visible) Show(true);
-            presence.target = 1;
-            expanded = hoverExpanded = true;
-            shelfTab = 1;
-            Animate();
-            if (!animating) Place();
-        } else if (!dragging && dropHover) {
-            // 松手或离开了。文件已经落入（WM_DROPFILES / OLE Drop），
-            // 这里只把探针状态清掉，不收起岛 —— 用户还要看结果。
-            dropHover = false;
-        }
-    }
+    // 收起时仍有可接收 OLE 的顶部边缘；只由真实的文件 DragEnter 展开。
+    // 轮询左键和位置无法区分文件、窗口与浏览器标签拖动。
     // 本 fork：拖拽悬停。DragOver 每移动一次就触发，不能每次都重绘 ——
     // Place() 会合成整帧，慢机器上会把 UI 线程拖到看起来像卡死。
     // 所以只在进入/离开的那一次动作。
@@ -2343,12 +2541,13 @@ struct IslandWindow::Impl {
     // 结果拖到岛附近什么都不会发生。
     void DropHover(const IslandDropHover& state) {
         if (state.over) {
+            if(suppressed||window_layer::Suppressed(hwnd)||!TakesFiles())return;
             if (dropHover) return;   // 已在显示，指针移动不改变什么
             dropHover = true;
             // 先把岛拉出来，再展开到文件标签。
             presence.target = 1;
             if (!visible) Show(true);
-            expanded = hoverExpanded = true;
+            Expand(true, true);
             shelfTab = 1;
             Animate();
             Place();
@@ -2363,13 +2562,16 @@ struct IslandWindow::Impl {
     // 从 FileMenu 里提出来，卡片上的文件芯片也用同一条路径。
     void CopyFiles(const std::vector<std::wstring>& chosen) {
         if (chosen.empty()) return;
+        if(std::any_of(chosen.begin(),chosen.end(),[](const auto& path){return GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES;})){
+            RefreshHeldFiles();Feedback(view.english?L"File unavailable":L"文件已失效");return;
+        }
         std::size_t chars = 1;
         for (const auto& path : chosen) chars += path.size() + 1;
         const auto memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT,
             sizeof(DROPFILES) + chars * sizeof(wchar_t));
-        if (!memory) return;
+        if (!memory) {Feedback(view.english?L"Copy failed":L"复制失败");return;}
         auto* data = static_cast<DROPFILES*>(GlobalLock(memory));
-        if (!data) { GlobalFree(memory); return; }
+        if (!data) { GlobalFree(memory);Feedback(view.english?L"Copy failed":L"复制失败");return; }
         data->pFiles = sizeof(DROPFILES); data->fWide = TRUE;
         auto* dest = reinterpret_cast<wchar_t*>(reinterpret_cast<BYTE*>(data) + sizeof(DROPFILES));
         for (const auto& path : chosen) { std::copy(path.begin(), path.end(), dest); dest += path.size() + 1; }
@@ -2377,7 +2579,7 @@ struct IslandWindow::Impl {
         bool transferred = false;
         if (OpenClipboard(hwnd)) { if (EmptyClipboard()) transferred = SetClipboardData(CF_HDROP, memory) != nullptr; CloseClipboard(); }
         if (!transferred) GlobalFree(memory);
-        Activity();
+        Feedback(transferred?(view.english?L"Copied":L"已复制"):(view.english?L"Clipboard busy; retry":L"剪贴板忙，请重试"));
     }
     void FileMenu() {
         POINT at{};GetCursorPos(&at);
@@ -2416,49 +2618,138 @@ struct IslandWindow::Impl {
     // 其它目标保持原来单击的行为，所以这里直接转回去，不做特殊处理。
     void DoubleClick(int hit) {
         if (hit >= ShelfFileHit && hit < ShelfFileHit + ShelfFileColumns * ShelfFileRows) {
-            const auto index = static_cast<std::size_t>(hit - ShelfFileHit);
+            const auto index = ShelfFileIndex(hit);
             if (index < heldFiles.size()) {
                 // 用 shell 的默认关联打开；路径来自用户自己的拖放，不需要额外校验。
-                ShellExecuteW(hwnd, L"open", heldFiles[index].c_str(), nullptr, nullptr,
-                    SW_SHOWNORMAL);
+                if(GetFileAttributesW(heldFiles[index].c_str())==INVALID_FILE_ATTRIBUTES){
+                    RefreshHeldFiles();Feedback(view.english?L"File unavailable":L"文件已失效");return;
+                }
+                const auto result=ShellExecuteW(hwnd,L"open",heldFiles[index].c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+                if(reinterpret_cast<INT_PTR>(result)<=32)Feedback(view.english?L"Cannot open file":L"无法打开文件");
             }
             return;
         }
         Click(hit);
     }
+    // 本 fork：把鼠标在轨道上的位置换算成 0..1。轨道之外的坐标夹到两端，
+    // 这样拖出界也不会跳变。
+    static double FractionAt(const WidgetRect& track, float pointerX) {
+        if (track.width <= 0) return 0;
+        return std::clamp(static_cast<double>((pointerX - track.x) / track.width), 0.0, 1.0);
+    }
+    // 按下进度条/音量条时进入拖动。返回 true 表示这次按下被拖控件吃掉了。
+    bool BeginMusicDrag(int hit, LPARAM l) {
+        if (!musicRectsValid) return false;
+        if (hit != MusicSeekHit && hit != MusicVolumeHit) return false;
+        if ((hit==MusicSeekHit&&!view.seekTo)||(hit==MusicVolumeHit&&!view.setVolume)) return false;
+        const float scale = 96.f / static_cast<float>(CanvasDpi());
+        // 命中与轨道都在画布里，但画布可能整体缩放过：
+        // 换算回画布坐标再加回 viewSlide 的偏移。
+        const float px = static_cast<float>(GET_X_LPARAM(l)) * scale;
+        if (hit == MusicSeekHit) {
+            if (view.media.duration <= 0) return true;   // 不能拖，但也不该当点击
+            musicSeekDragging = true;
+            musicSeekPreview = FractionAt(musicSeekRect, px) * view.media.duration;
+        } else {
+            musicVolumeDragging = true;
+            musicVolumePreview = FractionAt(musicVolumeRect, px);
+        }
+        Animate();
+        return true;
+    }
+    // 拖动中移动指针。只有真正在拖时才做事。
+    void UpdateMusicDrag(LPARAM l) {
+        if (!musicSeekDragging && !musicVolumeDragging) return;
+        const float scale = 96.f / static_cast<float>(CanvasDpi());
+        const float px = static_cast<float>(GET_X_LPARAM(l)) * scale;
+        if (musicSeekDragging) musicSeekPreview = FractionAt(musicSeekRect, px) * view.media.duration;
+        else musicVolumePreview = FractionAt(musicVolumeRect, px);
+        Animate();
+    }
+    // 松手：这一次手势结束，把最终值交回宿主。
+    void EndMusicDrag() {
+        if (musicSeekDragging) {
+            // 记下目标位置：播放器追上之前继续按它画，避免一松手就弹回原处。
+            musicSeekPending = true;
+            musicSeekPendingValue = musicSeekPreview;
+            musicSeekPendingAt = GetTickCount64();
+            if (view.seekTo) {
+                const auto callback = view.seekTo;
+                try { callback(musicSeekPreview); } catch (...) {}
+            }
+        } else if (musicVolumeDragging && view.setVolume) {
+            const auto callback = view.setVolume;
+            try { callback(musicVolumePreview); } catch (...) {}
+        }
+        musicSeekDragging = false;
+        musicVolumeDragging = false;
+        Animate();
+    }
+    // 松手后该画哪个位置：播放器还没到目标值就继续画目标值。
+    double ShownPosition() {
+        if (musicSeekDragging) return musicSeekPreview;
+        if (musicSeekPending) {
+            // 最多等 1.2 秒，之后无论播放器到没到都交给实时值，免得卡住。
+            if (GetTickCount64() - musicSeekPendingAt > 1200) { musicSeekPending=false; return Position(); }
+            // 播放器已经把位置挪到目标附近（±1 秒），说明跳转生效了。
+            if (std::abs(Position() - musicSeekPendingValue) <= 1.0) { musicSeekPending=false; return Position(); }
+            return musicSeekPendingValue;
+        }
+        return Position();
+    }
     void Click(int hit) {
+        // 本 fork：诊断 —— 记录每次点击落到了哪个编号。
+        if(inputDiagnostics)diag::Log("island-click", "hit=" + std::to_string(hit) +
+            " shelfRows=" + std::to_string(view.shelfRows.size()) +
+            " hits=" + std::to_string(workspaceHits.size()) +
+            " tab=" + std::to_string(shelfTab));
+        // 本 fork：钉住键。钉住后整个岛不再自动收起，方便一直看歌词。
+        if(hit==MusicPinHit){
+            // 先就地翻转本窗口的状态，效果立刻生效；再通知宿主记住这个选择。
+            // 只等宿主回推的话，下一次音乐快照之前岛还是会按旧值收起。
+            view.pinned=!view.pinned;
+            if(view.setPinned){
+                const auto callback=view.setPinned;
+                try{callback(view.pinned);}catch(...){}
+            }
+            KillTimer(hwnd,CollapseTimer);WatchOutside(!view.pinned&&expanded);
+            Activity();Animate();
+            return;
+        }
+        // 本 fork：进度条与音量条只走拖动，单击不做事（按下那一刻已经处理）。
+        if(hit==MusicSeekHit||hit==MusicVolumeHit)return;
         // 本 fork：置顶按钮。必须在行体之前判断，否则会被 960 那段吞掉。
+        // 命中按「可见槽」算，槽里记的是滚动后真正显示的那条记录。
         if(hit>=ShelfPinHit&&hit<ShelfPinHit+ShelfRows){
-            const std::size_t index=static_cast<std::size_t>(hit-ShelfPinHit);
-            if(index<view.shelfRows.size()&&view.shelfPin){
-                const auto id=view.shelfRows[index].id;
+            const std::size_t slot=static_cast<std::size_t>(hit-ShelfPinHit);
+            if(slot<static_cast<std::size_t>(ShelfRows)&&shelfSlotHas[slot]&&view.shelfPin){
+                const auto id=shelfSlotIds[slot];
                 const auto callback=view.shelfPin;try{callback(id);}catch(...){}
             }
             return;
         }
         // 本 fork：删除按钮。
         if(hit>=ShelfRemoveHit&&hit<ShelfRemoveHit+ShelfRows){
-            const std::size_t index=static_cast<std::size_t>(hit-ShelfRemoveHit);
-            if(index<view.shelfRows.size()&&view.shelfRemove){
-                const auto id=view.shelfRows[index].id;
+            const std::size_t slot=static_cast<std::size_t>(hit-ShelfRemoveHit);
+            if(slot<static_cast<std::size_t>(ShelfRows)&&shelfSlotHas[slot]&&view.shelfRemove){
+                const auto id=shelfSlotIds[slot];
                 const auto callback=view.shelfRemove;try{callback(id);}catch(...){}
             }
             return;
         }
         // 本 fork：滚动条 —— 点一下往后翻一行，到底回开头。
         if(hit==ShelfScrollHit){
-            const std::size_t total=view.shelfRows.size();
-            if(total>ShelfRows){
-                ++shelfClipOffset;
-                if(shelfClipOffset+ShelfRows>total)shelfClipOffset=0;
-                Activity();Animate();
-            }
+            const int total=static_cast<int>(view.shelfRows.size());
+            const auto before=shelfScroll.offset;
+            shelfScroll.Cycle(total,ShelfRows);
+            if(shelfScroll.offset!=before){Activity();Animate();}
             return;
         }
         // 本 fork：架子卡片的一行。把 id 交回宿主去复制，窗口自己不动剪贴板。
         if(hit>=ShelfRowHit&&hit<ShelfRowHit+ShelfRows){
-            const std::size_t index=static_cast<std::size_t>(hit-ShelfRowHit);
-            if(index<view.shelfRows.size()&&view.shelfCopy){const auto id=view.shelfRows[index].id;
+            const std::size_t slot=static_cast<std::size_t>(hit-ShelfRowHit);
+            if(slot<static_cast<std::size_t>(ShelfRows)&&shelfSlotHas[slot]&&view.shelfCopy){
+                const auto id=shelfSlotIds[slot];
                 const auto callback=view.shelfCopy;try{callback(id);}catch(...){}} 
             return;
         }
@@ -2475,10 +2766,23 @@ struct IslandWindow::Impl {
             return;
         }
         if(hit==ShelfFilePrev){if(shelfFilePage>0){--shelfFilePage;Activity();Animate();}return;}
-        if(hit==ShelfFileNext){++shelfFilePage;Activity();Animate();return;}
+        if(hit==ShelfFileNext){
+            const int pages=(static_cast<int>(heldFiles.size())+ShelfFileColumns*ShelfFileRows-1)/(ShelfFileColumns*ShelfFileRows);
+            if(shelfFilePage+1<pages){++shelfFilePage;Activity();Animate();}return;
+        }
+        if(hit>=ShelfFileRemoveHit&&hit<ShelfFileRemoveHit+ShelfFileColumns*ShelfFileRows){
+            const auto index=ShelfFileIndex(ShelfFileHit+hit-ShelfFileRemoveHit);
+            if(index<heldFiles.size()){
+                heldFiles.erase(heldFiles.begin()+static_cast<std::ptrdiff_t>(index));
+                compactData.files=static_cast<unsigned>(heldFiles.size());
+                lastClickHit=-1;fileDragIndex=-1;tooltip.Hide();RefreshHeldFiles();
+                Feedback(view.english?L"Removed from tray":L"已移出暂存");
+            }
+            return;
+        }
         // 本 fork：文件芯片。点一下把这个文件复制到剪贴板。
         if(hit>=ShelfFileHit&&hit<ShelfFileHit+ShelfFileColumns*ShelfFileRows){
-            const auto index=static_cast<std::size_t>(hit-ShelfFileHit);
+            const auto index=ShelfFileIndex(hit);
             if(index<heldFiles.size())CopyFiles({heldFiles[index]});
             return;
         }
@@ -2575,7 +2879,9 @@ struct IslandWindow::Impl {
         case 11: if (act) act(Action::Settings); break;
         case 1: if (act) act(Action::Close); break;  // May stop this window.
         default:
-            if (hwnd && expanded && !hovered) SetTimer(hwnd, CollapseTimer, 3500, nullptr);
+            // 本 fork：钉住时不安排自动折叠；用户主动点外部仍然会收起。
+            if (hwnd && expanded && !hovered && !view.pinned)
+                SetTimer(hwnd, CollapseTimer, 3500, nullptr);
             break;
         }
     }
@@ -2617,7 +2923,10 @@ struct IslandWindow::Impl {
             KillTimer(hwnd, HoverTimer);
             hoverHit = -1;
             // Collapse after leaving: quickly when opened by hover, otherwise after a pause.
-            if (expanded) SetTimer(hwnd, CollapseTimer, hoverExpanded ? 450 : 3500, nullptr);
+            // 本 fork：钉住时离开指针不收，用户还在这儿看歌词。
+            tooltip.Hide();
+            if (expanded && !view.pinned && !dropHover && !musicSeekDragging && !musicVolumeDragging && !fileDragStarted)
+                SetTimer(hwnd, CollapseTimer, hoverExpanded ? 450 : 3500, nullptr);
             Activity(LeaveDelay, false);
         }
         Animate();
@@ -2663,13 +2972,18 @@ struct IslandWindow::Impl {
                     if(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES)continue;
                     if(std::find(self->heldFiles.begin(),self->heldFiles.end(),path)==self->heldFiles.end())self->heldFiles.push_back(std::move(path));
                 }
-                self->compactData.files=static_cast<unsigned>(self->heldFiles.size());self->Activity();self->Animate();
+                self->compactData.files=static_cast<unsigned>(self->heldFiles.size());
+                // 本 fork：收到文件就切到「文件」标签，否则用户看到的是
+                // 剪贴板列表，会以为文件没进去。
+                if(!self->heldFiles.empty())self->shelfTab=1;
+                self->Activity();self->Animate();
             }
             DragFinish(drop);return 0;
         }
         case WM_CANCELMODE:
             if(window_layer::Suppressed(hwnd)) {
-                self->suppressed=true;
+                self->restorePinnedExpansion=self->restorePinnedExpansion||(self->view.pinned&&self->expanded);
+                self->suppressed=true;self->tooltip.Hide();
                 self->PresentNotice(false);
                 self->notice.reset();self->queued.clear();self->SyncNoticeLayer();
                 self->expanded=self->hoverExpanded=self->notificationDetail=false;self->WatchOutside(false);
@@ -2693,7 +3007,10 @@ struct IslandWindow::Impl {
         case WM_MOUSEWHEEL: self->Wheel(GET_WHEEL_DELTA_WPARAM(w)); return 0;
         // Tilting the wheel or swiping sideways on a touchpad: right moves to the next page.
         case WM_MOUSEHWHEEL: self->Wheel(-GET_WHEEL_DELTA_WPARAM(w)); return 0;
-        case OutsideMessage: if (!self->menuOpen) self->Expand(false); return 0;
+        case OutsideMessage:
+            if(!self->menuOpen&&!self->view.pinned&&!self->dropHover&&
+               !self->musicSeekDragging&&!self->musicVolumeDragging&&!self->fileDragStarted)self->Expand(false);
+            return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: {
@@ -2704,9 +3021,9 @@ struct IslandWindow::Impl {
         }
         case WM_TIMER:
             switch (w) {
-            // 本 fork：拖拽探测。
-            case DropProbeTimer: self->ProbeDrop(); return 0;
-            case TickTimer:                self->SyncPerformance();
+            case TickTimer:
+                if(self->expanded&&self->shelfTab==1&&GetTickCount64()-self->filesCheckedAt>=2000)self->RefreshHeldFiles();
+                self->SyncPerformance();
                 self->compactData.Refresh();self->compactData.files=static_cast<unsigned>(self->heldFiles.size());
                 self->TickClockFlip();
                 if(self->visible&&!self->animating)self->Place();
@@ -2744,7 +3061,9 @@ struct IslandWindow::Impl {
                 return 0;
             case CollapseTimer:
                 KillTimer(hwnd, CollapseTimer);
-                if (!self->hovered) self->Expand(false);
+                // 本 fork：钉住期间不自动收起（计时器可能是钉住之前排的）。
+                if (!self->hovered && !self->view.pinned && !self->dropHover &&
+                    !self->musicSeekDragging && !self->musicVolumeDragging && !self->fileDragStarted) self->Expand(false);
                 return 0;
             case NoticeTimer:
                 KillTimer(hwnd, NoticeTimer);
@@ -2760,6 +3079,22 @@ struct IslandWindow::Impl {
             break;
         case WM_LBUTTONDOWN:
             self->pressed = self->Hit(l);
+            // 本 fork：进度条与音量条按下即进入拖动，松手才算数。
+            if (self->BeginMusicDrag(self->pressed, l)) {
+                if (self->pressed >= 0) SetCapture(hwnd);
+                return 0;
+            }
+            // 本 fork：按在文件芯片上时先只记起点，不立刻拖。
+            self->tooltip.Hide();
+            if (self->pressed >= ShelfFileHit &&
+                self->pressed < ShelfFileHit + ShelfFileColumns * ShelfFileRows) {
+                const auto index = self->ShelfFileIndex(self->pressed);
+                if (index < self->heldFiles.size()) {
+                    self->fileDragIndex = static_cast<int>(index);
+                    GetCursorPos(&self->fileDragFrom);
+                    self->fileDragStarted = false;
+                }
+            }
             if (self->pressed >= 0) SetCapture(hwnd);
             return 0;
         case WM_MOUSEMOVE: {
@@ -2769,6 +3104,39 @@ struct IslandWindow::Impl {
             // 指针在窗口内上下移动时不会有 MOUSELEAVE，所以这里两个方向都要判。
             if (self->expanded) self->Hover(true);
             else self->Hover(self->PointerInTopBand(l));
+            // 本 fork：拖动进度条/音量条时先更新预览，不必等命中重算。
+            if (self->musicSeekDragging || self->musicVolumeDragging) {
+                self->pressed = self->Hit(l);
+                self->UpdateMusicDrag(l);
+                return 0;
+            }
+            // 本 fork：按住文件芯片并移动过阈值 -> 交给 OLE 去拖。
+            // DoDragDrop 会阻塞到这里松手为止，期间不要做别的事。
+            if (self->fileDragIndex >= 0 && !self->fileDragStarted) {
+                POINT now{};
+                if (GetCursorPos(&now) &&
+                    DragThresholdExceeded(self->fileDragFrom, now)) {
+                    const auto slot = static_cast<std::size_t>(self->fileDragIndex);
+                    if (slot < self->heldFiles.size()) {
+                        if(GetFileAttributesW(self->heldFiles[slot].c_str())==INVALID_FILE_ATTRIBUTES){
+                            self->fileDragIndex=-1;self->pressed=-1;self->RefreshHeldFiles();
+                            self->Feedback(self->view.english?L"File unavailable":L"文件已失效");return 0;
+                        }
+                        self->fileDragStarted = true;
+                        self->tooltip.Hide();
+                        // 拖出去的内容只有这一个文件：从芯片拖出的就是它。
+                        std::vector<std::wstring> dragging{self->heldFiles[slot]};
+                        self->pressed = -1;
+                        BeginFileDrag(hwnd, dragging);
+                        // 拖完指针位置已经不可信，清掉等待状态。
+                        self->fileDragIndex = -1;
+                        self->fileDragStarted = false;
+                        self->hoverHit = -1;
+                        if (!self->animating) self->Place();
+                        return 0;
+                    }
+                }
+            }
             const auto hit = self->Hit(l);
             if (self->hoverHit != hit) {
                 self->hoverHit = hit;
@@ -2780,8 +3148,26 @@ struct IslandWindow::Impl {
         }
         case WM_MOUSELEAVE: self->Hover(false); return 0;
         case WM_LBUTTONUP: {
+            // 本 fork：拖动结束时先结账，且这次松手不再走点击逻辑。
+            // 顺序很重要：ReleaseCapture 会触发 WM_CAPTURECHANGED，
+            // 那里会把拖动标志清掉；先结账才读得到这次拖动的结果。
+            if (self->musicSeekDragging || self->musicVolumeDragging) {
+                self->UpdateMusicDrag(l);
+                self->pressed = -1;
+                self->EndMusicDrag();
+                if (GetCapture() == hwnd) ReleaseCapture();
+                return 0;
+            }
             const auto hit = self->pressed;
-            const bool clicked = GetCapture() == hwnd && hit >= 0 && self->Hit(l) == hit;
+            // 本 fork：不再要求仍持有捕获。分层窗口（UpdateLayeredWindow）
+            // 在重绘时可能把捕获弄丢，那会让一次正常点击被当成没点中 ——
+            // 图钉、音量这类无拖动的小按钮就时灵时不灵。按下与抬起命中
+            // 同一个目标，就算一次点击。
+            const bool clicked = hit >= 0 && self->Hit(l) == hit;
+            // 本 fork：没走到拖出就松手，说明只是一次单击；清掉待拖状态，
+            // 让它照常走下面的 Click（复制到剪贴板）。
+            self->fileDragIndex = -1;
+            self->fileDragStarted = false;
             self->pressed = -1;
             if (GetCapture() == hwnd) ReleaseCapture();
             if (clicked) {
@@ -2796,7 +3182,16 @@ struct IslandWindow::Impl {
             }
             return 0;
         }
-        case WM_CAPTURECHANGED: self->pressed = -1; return 0;
+        case WM_CAPTURECHANGED:
+            // 本 fork：被别处抢走捕获时也要收尾，否则会一直停在拖动状态。
+            if (self->musicSeekDragging || self->musicVolumeDragging) {
+                self->musicSeekDragging = false;
+                self->musicVolumeDragging = false;
+            }
+            self->fileDragIndex = -1;
+            self->fileDragStarted = false;
+            self->pressed = -1;
+            return 0;
         case WM_CONTEXTMENU: return 0;
         case WM_RBUTTONUP: {
             self->hoverHit = self->Hit(l);
@@ -2866,18 +3261,35 @@ bool IslandWindow::SetDisplay(const IslandDisplay& d) {
         impl_->SyncHoverExpansion();
         if(!d.hoverExpand&&impl_->hoverExpanded){
             impl_->hoverExpanded=false;
-            if(impl_->expanded&&!impl_->hovered)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
+            if(impl_->expanded&&!impl_->hovered&&!impl_->view.pinned)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
         }
     }
     return true;
 }
 void IslandWindow::Update(IslandPresentation view) {
     const bool had = impl_->HasMedia();
+    const bool oldPinned = impl_->view.pinned;
     const auto oldId = impl_->view.media.id;
+    const auto oldSession = impl_->view.media.session;
     const bool oldPlaying = impl_->view.media.playing;
     impl_->view = std::move(view);
+    if(oldId!=impl_->view.media.id || oldSession!=impl_->view.media.session ||
+       (impl_->musicSeekDragging&&!impl_->view.seekTo)||(impl_->musicVolumeDragging&&!impl_->view.setVolume)) {
+        impl_->musicSeekDragging=impl_->musicVolumeDragging=impl_->musicSeekPending=false;
+        impl_->pressed=-1;
+        if(GetCapture()==impl_->hwnd)ReleaseCapture();
+    }
     impl_->mediaAt = GetTickCount64();
     if (!impl_->hwnd) return;
+    if(oldPinned!=impl_->view.pinned){
+        KillTimer(impl_->hwnd,CollapseTimer);
+        if(impl_->view.pinned&&!impl_->suppressed)impl_->Expand(true);
+        impl_->WatchOutside(impl_->expanded&&!impl_->view.pinned);
+        if(!impl_->view.pinned){
+            impl_->restorePinnedExpansion=false;
+            if(impl_->expanded&&!impl_->hovered)SetTimer(impl_->hwnd,CollapseTimer,3500,nullptr);
+        }
+    }
     impl_->Pulse();
     // A new track or a play/pause change briefly brings a tucked island out.
     if (oldId != impl_->view.media.id || oldPlaying != impl_->view.media.playing) impl_->Activity();

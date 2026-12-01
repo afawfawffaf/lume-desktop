@@ -4,3 +4,8 @@ native-rebuild/out/
 native-rebuild/.vs/
 *.user
 *.suo
+
+# Local deployment records and review exports are not source artifacts.
+/deployment/
+/review-package/
+/Lume-island-review.zip

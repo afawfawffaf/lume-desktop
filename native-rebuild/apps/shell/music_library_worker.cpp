@@ -582,7 +582,7 @@ bool MusicLibraryWorker::Remove(std::string id) {
 bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit) {
     if (!limit) return false;
     Impl::Request request(Impl::Kind::Page);
-    request.offset = offset; request.limit = std::min<std::size_t>(limit, 256);
+    request.offset = offset; request.limit = std::min<std::size_t>(limit, 4096);
     return impl_->Submit(std::move(request));
 }
 // 本 fork：带搜索词的翻页。
@@ -590,7 +590,7 @@ bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit, std::string
     if (!limit) return false;
     if (query.size() > 128) return false;
     Impl::Request request(Impl::Kind::Page);
-    request.offset = offset; request.limit = std::min<std::size_t>(limit, 256);
+    request.offset = offset; request.limit = std::min<std::size_t>(limit, 4096);
     request.query = std::move(query);
     return impl_->Submit(std::move(request));
 }

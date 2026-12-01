@@ -194,6 +194,26 @@ def download(url, dest):
     os.replace(tmp, dest)
 
 
+def audio_seconds(path):
+    """用 ffprobe 取真实时长（秒）。取不到返回 0。
+
+    解析站第一次请求有概率返回十几秒的广告音频而不是正片 —— 用户那边
+    也是第二次点才听到正片。所以下完要核一次时长，太短就当失败重来。
+    """
+    try:
+        out = subprocess.run(
+            ['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+             '-of', 'default=nw=1:nk=1', path],
+            capture_output=True, text=True, timeout=30)
+        return float((out.stdout or '0').strip() or 0)
+    except Exception:
+        return 0.0
+
+
+# 比这个还短的，几乎一定是广告或试听片段。正片一般两分钟以上。
+AD_SECONDS = 45.0
+
+
 def ext_of(url):
     path = urllib.parse.urlparse(url).path.lower()
     for ext in AUDIO_EXT:
@@ -482,6 +502,41 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
                         except Exception:
                             pass
                     result = 'fail'
+                # 解析站第一次请求常常给一段广告／试听。下完量一下时长，
+                # 太短就丢掉重新解析 —— 用户那边也是再点一次才听到正片，
+                # 这里相当于替他把「再点一次」做了，最多换三次。
+                if result == 'ok':
+                    for retry in range(3):
+                        seconds = audio_seconds(audio)
+                        if seconds <= 0 or seconds >= AD_SECONDS:
+                            break
+                        try:
+                            os.remove(audio)
+                        except Exception:
+                            pass
+                        time.sleep(2.0 + retry * 2.0)
+                        fresh = None
+                        try:
+                            fresh = resolve(src, candidates[0][1], candidates[0][0])
+                        except Exception:
+                            fresh = None
+                        if not fresh or '/None' in fresh:
+                            result = 'fail'
+                            break
+                        audio = os.path.join(out_dir, base + ext_of(fresh))
+                        try:
+                            download(fresh, audio)
+                        except Exception:
+                            result = 'fail'
+                            break
+                    else:
+                        # 三次都还是短片段：留不下正片，算失败，别把广告当歌存着。
+                        if result == 'ok' and 0 < audio_seconds(audio) < AD_SECONDS:
+                            try:
+                                os.remove(audio)
+                            except Exception:
+                                pass
+                            result = 'fail'
     else:
         result = 'skip'
 

@@ -222,6 +222,39 @@ struct DesktopApplication::State {
             value.externalSetPlaying=[this](bool playing){systemMedia.SetPlaying(playing);};
         }
         value.openSettings=[this]{Open(ManagerPage::DynamicIsland);};
+        // 本 fork：音乐卡上的拖动进度 / 音量 / 钉住。
+        // 命令都走 musicCommands，与页面上的同一套动作汇合，播放器只有一处状态。
+        value.musicSeekTo=[this](double seconds){
+            const auto snapshot=music.Snapshot();
+            if(exiting||!snapshot.current)return;
+            if(!(seconds>=0.0))return;
+            ui::MusicPageCommand command;command.session=snapshot.session;
+            command.id=snapshot.current->id;
+            command.action=ui::MusicAction::Seek;
+            command.position=seconds;
+            musicCommands.push_back(command);Wake();
+        };
+        value.musicSetVolume=[this](double volume){
+            const auto snapshot=music.Snapshot();
+            if(exiting||!(volume>=0.0)||!(volume<=1.0))return;
+            ui::MusicPageCommand command;command.session=snapshot.session;
+            command.action=ui::MusicAction::SetVolume;
+            command.volume=volume;
+            musicCommands.push_back(command);Wake();
+        };
+        value.musicSetPinned=[this](bool pinned){
+            islandPinned=pinned;
+            PostCurrentState();
+        };
+        value.musicPinned=[this]{return islandPinned;};
+        value.musicVolume=[this]{
+            const auto snapshot=music.Snapshot();
+            return snapshot.volume;
+        };
+        value.musicMuted=[this]{
+            const auto snapshot=music.Snapshot();
+            return snapshot.muted;
+        };
         // 本 fork 新增：架子卡片的数据。只把已经压成一行的文本交给会话，
         // 剪贴板本身只在宿主线程里读。
         value.shelfRows=[this]{
@@ -245,19 +278,19 @@ struct DesktopApplication::State {
         // 本 fork：清空剪贴板历史（卡片上的「清空」）。
         value.shelfClear=[this]{
             clipboardHistory.Clear();
-            if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
+            if(clipboardWriter)clipboardWriter->Schedule();
             PostCurrentState();
         };
         // 本 fork：切换置顶。钉住的行不会被滚动上限挤掉，重启后也还在。
         value.shelfPin=[this](std::uint64_t id){
             if(!clipboardHistory.TogglePin(id))return;
-            if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
+            if(clipboardWriter)clipboardWriter->Schedule();
             PostCurrentState();
         };
         // 本 fork：删除单条。
         value.shelfRemove=[this](std::uint64_t id){
             if(!clipboardHistory.Remove(id))return;
-            if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
+            if(clipboardWriter)clipboardWriter->Schedule();
             PostCurrentState();
         };
         value.previewWallpaper=[] {
@@ -666,9 +699,13 @@ struct DesktopApplication::State {
         },stop(dynamicIsland),[this]{return dynamicIsland.Running();}});
         // 本 fork：剪贴板历史是每用户状态，在第一帧之前读回，卡片打开时就是上次的内容。
         // 落盘失败不阻塞退出：只读配置目录时静默放弃。
+        // 读完之前不许写盘 —— 启动时主循环的那次采样早于本条 lifecycle，
+        // 那时 rows_ 还是空的，一 Save 就把整份历史覆盖成只剩刚抓到的一条。
         lifecycle.Add({"clipboard-history",55,
-            [this]{if(!clipboardPath.empty())clipboardHistory.Load(clipboardPath);},
-            [this]{if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);return true;},
+            [this]{if(!clipboardPath.empty())clipboardHistory.Load(clipboardPath);
+                   clipboardWriter=std::make_unique<lume::platform::windows::clipboard::HistoryWriter>(clipboardHistory,clipboardPath);
+                   clipboardHistoryReady=true;dynamicIsland.RefreshControls();},
+            [this]{const bool saved=!clipboardWriter||clipboardWriter->Flush();clipboardWriter.reset();return saved;},
             []{return false;}});
         lifecycle.Add({"music-background",170,start(musicBackground),stop(musicBackground),[this]{return musicBackground.HasWork();}});
         lifecycle.Add({"music-library",110,[this]{if(!options.musicLibrary.root.empty())musicLibrary.Restore();},stop(musicLibrary),[this]{return musicLibrary.HasWork();}});
@@ -703,20 +740,6 @@ struct DesktopApplication::State {
             :L"{\"version\":1,\"type\":\"reminder-status\",\"available\":false}");
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
-    // 本 fork：剪贴板轮询定时器。回调不能捕获 this，所以走一个静态入口
-    // 再转发到当前实例（同一时刻只有一个壳层线程）。
-    UINT_PTR clipboardPollTimer = 0;
-    static void CALLBACK ClipboardPollCallback(HWND, UINT, UINT_PTR timer, DWORD) {
-        if (timer != 0x4C43) return;
-        static int ticks = 0;
-        ++ticks;
-        if (ticks == 1 || ticks % 20 == 0)
-            lume::platform::windows::diag::Log("clipboard-poll", "tick=" + std::to_string(ticks) +
-                " owner=" + (clipboardPollOwner ? "yes" : "null"));
-        if (auto* self = clipboardPollOwner) self->Wake();
-    }
-    static State* clipboardPollOwner;
-
     // ---- 剪贴板历史（本 fork 新增）-----------------------------------------
     // 历史文件与其它音乐偏好同级；没有路径时不持久化，只保留本次会话的历史。
     std::filesystem::path ClipboardPath() const {
@@ -725,14 +748,38 @@ struct DesktopApplication::State {
     }
     // 每次唤醒采样一次。序号只在有程序写入剪贴板时才变，所以没变化时几乎零开销。
     void DrainClipboard(){
+        // 历史的 Load() 还没跑完就不能采样也不能写盘，否则刚抓的一条会顶掉
+        // 整份已有历史。
+        if(!clipboardHistoryReady) return;
+        // 所有唤醒入口共用节流，动画和播放通知不能耗尽同一条内容的重试预算。
+        const auto now=GetTickCount64();
+        if(now-lastClipboardPoll<400)return;
+        lastClipboardPoll=now;
         const auto sequence = GetClipboardSequenceNumber();
         if(sequence == clipboardSequence) return;
-        clipboardSequence = sequence;
         if(!clipboardEnabled) return;
+        // 本 fork：读失败不推进序号。
+        // 原来先记下序号再 Read()，读到 null 也不回退，这条内容就永久丢了
+        // （复制图片、复制文件、或剪贴板被别的监听程序占着时都会这样）。
+        // 现在失败就留着旧序号，下一轮 400ms 后再试；重试到头才放弃。
+        // 新序号拥有自己的重试预算，避免上一条失败拖累下一条。
+        if(clipboardRetrySequence!=sequence){clipboardRetrySequence=sequence;clipboardRetries=0;}
         if(const auto entry = platform::windows::clipboard::Read()) {
-            clipboardHistory.Add(entry->text);
+            clipboardSequence = sequence;
+            clipboardRetries = 0;
+            const auto added=clipboardHistory.Add(entry->text);
+            if(!added)return;
+            // 后台合并保存，UI 只更新内存和当前卡片。
+            if(clipboardWriter)clipboardWriter->Schedule();
             // 新内容进列表后立刻让卡片重画，否则要等下一次别的状态变化。
-            PostCurrentState();
+            dynamicIsland.RefreshControls();
+        } else {
+            // 约 40 轮（≈16 秒）还读不出来的，多半是这一条本来就不是文本
+            // （图片、文件），放弃它，免得同一个序号一直卡着重试。
+            if(++clipboardRetries > 40) {
+                clipboardSequence = sequence;
+                clipboardRetries = 0;
+            }
         }
     }
 
@@ -1186,6 +1233,7 @@ struct DesktopApplication::State {
     }
     void PostCurrentState(){
         if(!ready||exiting)return;
+        dynamicIsland.RefreshControls();
         Post(ui::ClockPageState(clock));
         Post(calendar.State());
         Post(performance.State());
@@ -1356,13 +1404,22 @@ struct DesktopApplication::State {
             // DrainPendingWork（里面会采样剪贴板），再继续处理消息。
             // 序号没变时 DrainClipboard 立刻返回，代价可以忽略。
             while((!exiting||awaitingQuit)&&!opening&&(options.startHidden||lifecycle.HasWork())&&trayAvailable){
-                // 有消息就立刻取，没有就等 500ms 再去采一次剪贴板。
-                if (MsgWaitForMultipleObjects(0, nullptr, FALSE, 500, QS_ALLINPUT) == WAIT_TIMEOUT) {
-                    DrainPendingWork();
+                // 本 fork：剪贴板按时间间隔采样。
+                //
+                // 原来靠 MsgWaitForMultipleObjects 返回 WAIT_TIMEOUT 来触发，
+                // 但那个超时只在消息队列【空】满 500ms 时才发生。灵动岛每秒
+                // 都在发 WM_TIMER，队列从不空，于是超时分支永远走不到，
+                // 复制内容也就永远采不到 —— 实测只在启动时抓到过一次。
+                // 改成看时钟：距上次采样超过 400ms 就采一次，与消息无关。
+                DrainClipboard();
+                // 已被 WebView 看过但尚未取走的消息也要唤醒；仅有 SendMessage
+                // 到达时不再进入阻塞的 GetMessage，避免关闭管理页后漏处理计时器。
+                if (MsgWaitForMultipleObjectsEx(0, nullptr, 200, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT) {
                     continue;
                 }
-                MSG message{};const int got=GetMessageW(&message,nullptr,0,0);
-                if(got<=0){exiting=true;awaitingQuit=false;break;}
+                MSG message{};
+                if(!PeekMessageW(&message,nullptr,0,0,PM_REMOVE))continue;
+                if(message.message==WM_QUIT){exiting=true;awaitingQuit=false;break;}
                 if(message.message==lume::window_ids::ShellWakeMessage){DrainPendingWork();continue;}
                 TranslateMessage(&message);lume::platform::windows::ui_stall::Run(message);
             }
@@ -1430,8 +1487,15 @@ struct DesktopApplication::State {
     lume::platform::windows::clipboard::History clipboardHistory;
     unsigned long clipboardSequence=0;
     bool clipboardEnabled=true;
+    // 本 fork：Load() 完成前不采样、不写盘；读失败时的重试计数。
+    bool clipboardHistoryReady=false;
+    int clipboardRetries=0;
+    unsigned long clipboardRetrySequence=0;
+    // 本 fork：音乐卡上的「钉住」。钉住后整个岛不再自动收起，方便一直看歌词。
+    bool islandPinned=false;
     // 历史落盘位置，与其它音乐偏好同级；空表示不持久化。
     std::filesystem::path clipboardPath;
+    std::unique_ptr<lume::platform::windows::clipboard::HistoryWriter> clipboardWriter;
     MusicLibraryCoordinator musicLibraryCoordinator{
         !options.musicLibrary.root.empty(),
         {
@@ -1478,13 +1542,14 @@ struct DesktopApplication::State {
     bool radialShortcutSettings=false;
     DWORD thread=0;
     MaterialCapturePermissionSession materialPermission;
+    // 本 fork：上次剪贴板采样时间。
+    unsigned long long lastClipboardPoll=0;
     bool visible=false,ready=false,opening=false,exiting=false,ran=false,awaitingQuit=false,remindersStarted=false;
     std::map<std::string,std::string> tracedStates;
     DiagnosticJobSession diagnosticJobs;
     DesktopServiceLifecycle lifecycle;
 };
 // 本 fork：剪贴板轮询的静态转发目标。同一时刻只有一个壳层实例。
-DesktopApplication::State* DesktopApplication::State::clipboardPollOwner = nullptr;
 DesktopApplication::DesktopApplication(HINSTANCE instance,DesktopApplicationOptions options):state_(std::make_unique<State>(instance,std::move(options))){}
 DesktopApplication::~DesktopApplication()=default;
 int DesktopApplication::Run(){return state_->Run();}

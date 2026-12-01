@@ -40,7 +40,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    Impl* impl_ = nullptr;
 };
 
 }  // namespace lume::platform::windows

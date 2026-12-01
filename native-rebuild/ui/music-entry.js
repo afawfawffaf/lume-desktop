@@ -97,7 +97,10 @@ export function createMusicRuntime({
     return {...musicOnline.snapshot(),localTracks:local.tracks,localTotal:local.total,
       localOffset:local.offset,localMore:local.offset+local.tracks.length<local.total,
       localError:local.error,localLoading:local.pending,
-      // 本 fork：歌单列表随状态一起送，页面据此弹选择框。
+      // 本 fork：同步状态与歌单列表随数据一起送。
+      // updateLibrary 读的是这个对象，不是 pageLibrary()，
+      // 少了这两个字段页面就看不到同步进度，也弹不出歌单选择框。
+      localSyncing:local.sync?.active===true,
       lxLists:local.lists??null};
   }
   function refreshMusicLibrary(){musicView?.updateLibrary(musicLibraryView());}

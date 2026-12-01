@@ -2,6 +2,7 @@
 #include "platform/windows/dynamic_island/island_window.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
 #include "platform/windows/dynamic_island/island_preview.h"
+#include "platform/windows/dynamic_island/island_drag_source.h"
 #include "platform/windows/dynamic_island/notification_icon.h"
 #include "platform/windows/dynamic_island/off_work_voice_captions.h"
 #include "platform/windows/dynamic_island/notification_display_policy.h"
@@ -1466,8 +1467,130 @@ void BrowserOverlayScenario(){
     }
     CoUninitialize();std::cout<<"PASS browser overlay scenarios: "<<checks<<" checks; actual island HWNDs, injected browser facts, private non-input desktop\n";
 }
+void CheckShelfControls(){
+    using namespace platform::windows;
+    using W=dynamic_island::ExpandedWidget;
+    Files files;
+    std::vector<IslandShelfRow> rows;
+    for(unsigned i=1;i<=7;++i)rows.push_back({i,L"clipboard "+std::to_wstring(i),{},false});
+    std::uint64_t copied=0;
+    double volume=.25;
+    unsigned volumeReads=0,volumeWrites=0,seeks=0;
+    bool externalReady=false;
+    bool pinned=false;
+    shell::DynamicIslandSession* current=nullptr;
+    shell::DynamicIslandSessionOptions options;
+    options.preferencesPath="shelf-controls.json";
+    options.shelfRows=[&]{return rows;};
+    options.shelfCopy=[&](auto id){copied=id;};
+    options.shelfRemove=[&](auto id){
+        rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const auto& row){return row.id==id;}),rows.end());
+        current->RefreshControls();
+    };
+    options.musicVolume=[&]{++volumeReads;return volume;};
+    options.musicSetVolume=[&](double value){volume=value;++volumeWrites;};
+    options.musicSeekTo=[&](double){++seeks;};
+    options.musicPinned=[&]{return pinned;};
+    options.musicSetPinned=[&](bool value){pinned=value;current->RefreshControls();};
+    options.externalMedia=[&]()->std::optional<dynamic_island::Media>{
+        if(!externalReady)return std::nullopt;
+        dynamic_island::Media value;value.available=true;value.session=2;value.id="external";value.title=L"External player";value.duration=200;
+        return value;
+    };
+    shell::DynamicIslandSession session(GetModuleHandleW(nullptr),options,&files);
+    current=&session;
+    Check(session.Restore(),"restore independent shelf controls");
+    session.HandlePage(PageCommand::IslandEnable);
+    session.HandlePage(PageCommand::IslandAutoHideOff);
+    const auto layout=ui::ParsePageCommand(L"v1|dynamicIsland|expandedLayout|"+
+        std::to_wstring(dynamic_island::EncodeExpandedLayout({W::Music,W::Shelf})));
+    Check(session.HandlePage(layout).has_value(),"select music and shelf layout");
+    dynamic_island::Media media;media.available=true;media.session=1;media.id="paused";media.title=L"Paused";media.duration=200;
+    session.Update(media);session.Open();Pump(700,session.Handle());
+    Click(session.Handle(),234,28);Pump(60,session.Handle());
+    Check(pinned,"pin keeps shared host state");
+    SendMessageW(session.Handle(),WM_APP+0x6e3,0,0);
+    SendMessageW(session.Handle(),WM_TIMER,4,0);
+    Check(State(session)["expanded"]==true,"pinned island ignores outside clicks and pending collapse timer");
+    session.HandlePage(PageCommand::IslandCollapse);
+    Check(!pinned&&State(session)["expanded"]==false,"explicit collapse also clears pin");
+    session.Open();Pump(700,session.Handle());
+    rows.insert(rows.begin(),{100,L"new clipboard",{},false});
+    session.RefreshControls();Pump(100,session.Handle());
+    Click(session.Handle(),450,80);
+    Check(copied==100,"new clipboard row is clickable without a media change");
+    Click(session.Handle(),482,80);Pump(80,session.Handle());
+    Click(session.Handle(),450,80);
+    Check(copied==1,"deletion immediately updates the visible row identity");
+    // 点滑块中心（而不是边缘或行间空隙），随后第一行应是第二条。
+    Click(session.Handle(),502,80);Pump(180,session.Handle());
+    Click(session.Handle(),450,80);
+    Check(copied==2,"visible scrollbar has priority over the row background");
+    Click(session.Handle(),180,123);
+    Check(volumeWrites==1&&volume>.70&&volume<.80,"paused music accepts volume drag");
+    const auto readsBefore=volumeReads;
+    session.Update(media);
+    Check(volumeReads>=readsBefore+2,"unchanged paused media refreshes changed volume presentation");
+    externalReady=true;session.Update({});
+    SendMessageW(session.Handle(),WM_TIMER,1,0);Pump(100,session.Handle());
+    const auto seekBefore=seeks,volumeBefore=volumeWrites;
+    Click(session.Handle(),100,98);
+    Click(session.Handle(),180,123);
+    Check(seeks==seekBefore&&volumeWrites==volumeBefore,"external media never invokes internal sliders");
+    session.Shutdown();
+
+    IslandDisplay display;display.autoHide=false;display.topmost=true;display.expandedWidgets={W::Shelf};
+    widget::Preferences preferences;preferences.enabled=true;
+    IslandWindow window(GetModuleHandleW(nullptr),{});
+    Check(window.Start(preferences,display),"start file paging window");
+    window.Expand(true);window.Settle();
+    const auto root=std::filesystem::temp_directory_path()/
+        ("lume-shelf-files-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64()));
+    Check(std::filesystem::create_directory(root),"create owned file fixtures");
+    std::vector<std::wstring> paths;
+    for(unsigned i=1;i<=7;++i){
+        const auto path=root/(L"file-"+std::to_wstring(i)+L".txt");
+        {std::ofstream out(path);out<<i;}
+        paths.push_back(path.wstring());
+    }
+    IDataObject* object=nullptr;
+    Check(SUCCEEDED(CreateFileDataObject(paths,&object)),"create real file drop payload");
+    FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};STGMEDIUM medium{};
+    Check(SUCCEEDED(object->GetData(&format,&medium)),"read real file drop payload");
+    object->Release();
+    SendMessageW(window.Handle(),WM_DROPFILES,reinterpret_cast<WPARAM>(medium.hGlobal),0);
+    window.Settle();
+    const auto first=window.Frame().pixels;
+    Click(window.Handle(),238,150);window.Settle();
+    const auto second=window.Frame().pixels;
+    Check(first!=second,"seventh file is reachable on the second page");
+    Click(window.Handle(),30,150);window.Settle();
+    Check(window.Frame().pixels==first,"previous page restores the original file grid");
+    Click(window.Handle(),238,150);window.Settle();
+    std::filesystem::remove(paths.back());
+    Pump(2100,window.Handle());
+    SendMessageW(window.Handle(),WM_TIMER,1,0);window.Settle();
+    const auto missing=window.Frame().pixels;
+    Check(missing!=second,"expired reference is marked after file disappears");
+    // 第二页第一个文件右上角：只移除引用，收回超出范围的页码。
+    Click(window.Handle(),86,76);window.Settle();
+    Check(std::filesystem::exists(paths.front()),"removing a reference never deletes another file");
+    Check(window.Frame().pixels!=missing,"removing final-page entry refreshes the grid");
+    IslandPresentation pinnedView;pinnedView.pinned=true;
+    window.Update(pinnedView);window.Settle();
+    SetPropW(window.Handle(),window_ids::LayerSuppressedProp,reinterpret_cast<HANDLE>(1));
+    SendMessageW(window.Handle(),WM_CANCELMODE,0,0);
+    Check(!window.Expanded(),"protected fullscreen hides pinned expansion");
+    RemovePropW(window.Handle(),window_ids::LayerSuppressedProp);
+    SendMessageW(window.Handle(),WM_APP+0x6e2,0,0);
+    Check(window.Expanded(),"leaving fullscreen restores pinned expansion");
+    window.Stop();
+    for(const auto& path:paths)std::filesystem::remove(path);
+    std::filesystem::remove(root);
+}
 void Scenario(){
     Check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"COM initialization");
+    CheckShelfControls();
     CheckExpansionModes();
     CheckNotificationSurface();
     CheckVoiceNotificationSurface();
@@ -2095,13 +2218,19 @@ void Scenario(){
 }
 int main(int argc,char** argv){
     const bool browserOnly=argc==2&&std::strcmp(argv[1],"--browser-overlay-only")==0;
-    if(argc!=1&&!browserOnly)return 2;
+    const bool shelfOnly=argc==2&&std::strcmp(argv[1],"--shelf-controls-only")==0;
+    if(argc!=1&&!browserOnly&&!shelfOnly)return 2;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const auto name=L"LumeIslandTest-"+std::to_wstring(GetCurrentProcessId());
     HDESK desktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);Check(desktop!=nullptr,"create isolated desktop");
     std::thread runner([&]{Check(SetThreadDesktop(desktop)!=FALSE,"bind isolated desktop");
         Gdiplus::GdiplusStartupInput input;ULONG_PTR token=0;Check(Gdiplus::GdiplusStartup(&token,&input,nullptr)==Gdiplus::Ok,"PNG encoder");
-        if(browserOnly)BrowserOverlayScenario();else Scenario();Gdiplus::GdiplusShutdown(token);});runner.join();
+        if(browserOnly)BrowserOverlayScenario();
+        else if(shelfOnly){
+            Check(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"regression COM initialization");
+            CheckShelfControls();CoUninitialize();
+        }else Scenario();
+        Gdiplus::GdiplusShutdown(token);});runner.join();
     const auto closed=CloseDesktop(desktop);
     if(!closed){
         std::cerr<<"desktop close error="<<GetLastError()<<'\n';

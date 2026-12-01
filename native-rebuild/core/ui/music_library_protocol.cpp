@@ -28,7 +28,9 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
                 !json.at("limit").is_number_integer()) return {};
             const auto offset = json.at("offset").get<std::int64_t>();
             const auto limit = json.at("limit").get<std::int64_t>();
-            if (offset < 0 || offset > 4096 || limit < 1 || limit > 100) return {};
+            // 本 fork：一次可以取更多。曲库不大，分页反而让翻歌很麻烦，
+            // 页面上直接显示全部。上限放到 4096 与 offset 一致。
+            if (offset < 0 || offset > 65536 || limit < 1 || limit > 4096) return {};
             command.offset = static_cast<std::size_t>(offset);
             command.limit = static_cast<std::size_t>(limit);
             if (json.size() == 6) {

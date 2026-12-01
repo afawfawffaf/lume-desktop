@@ -130,18 +130,20 @@ void SuppressFallback(HWND hwnd) {
     // A one-second tick must not repair a missed final paint behind the test.
     KillTimer(hwnd, 1);
 }
-void ReadyForHover(IslandWindow& subject, HWND reference, LONG finalHeight) {
+unsigned ReadyForHover(IslandWindow& subject, HWND reference, LONG finalHeight) {
     const auto deadline = GetTickCount64() + 2000;
+    unsigned frames = 0;
     RECT client{};
     do {
         Check(GetClientRect(subject.Handle(), &client) != FALSE, "read actual animated window geometry");
         // Hit() intentionally ignores workspace controls until Expansion() >= .9.
         // Use the actual target geometry so narrow displays with two rows obey
         // that contract too; 95% leaves time for the remaining spring tail.
-        if (static_cast<double>(client.bottom) >= static_cast<double>(finalHeight) * .95) return;
-        Pump(2, subject.Handle(), reference);
+        if (static_cast<double>(client.bottom) >= static_cast<double>(finalHeight) * .95) return frames;
+        frames += Pump(2, subject.Handle(), reference);
     } while (GetTickCount64() < deadline);
     Check(false, "opening reached interactive todo geometry before finishing");
+    return frames;
 }
 void ApplyDuringOpening(IslandWindow& subject, IslandWindow& reference, Inputs& inputs,
                         bool animations, unsigned revision) {
@@ -151,14 +153,14 @@ void ApplyDuringOpening(IslandWindow& subject, IslandWindow& reference, Inputs& 
     Check(GetClientRect(reference.Handle(), &finalClient) != FALSE && finalClient.bottom > 0,
           "read reference target height before sending synthetic hover");
     subject.Expand(true);
-    ReadyForHover(subject, reference.Handle(), finalClient.bottom);
-    // Hover first: its enter animation is allowed to draw the old snapshot.
-    SendMessageW(subject.Handle(), WM_MOUSEMOVE, 0, RowPoint(subject.Handle()));
+    // 贴边形状可能在 95% 高度之前就结束动画；更新必须在开始展开后立即注入。
     inputs.Change(revision);
     const auto readsBefore = inputs.reads;
     inputs.Apply(subject);
     const bool deferred = inputs.reads == readsBefore;
-    const auto remainingFrames = FinishNaturally(subject.Handle(), reference.Handle());
+    const auto openingFrames = ReadyForHover(subject, reference.Handle(), finalClient.bottom);
+    SendMessageW(subject.Handle(), WM_MOUSEMOVE, 0, RowPoint(subject.Handle()));
+    const auto remainingFrames = openingFrames + FinishNaturally(subject.Handle(), reference.Handle());
     if (animations) {
         Check(deferred, "media/weather/todo updates avoid synchronous redraw while opening");
         Check(remainingFrames != 0, "latest updates arrived before the last real animation frame");

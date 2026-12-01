@@ -7638,4 +7638,35 @@ inline unsigned EncodeExpandedLayout(const std::vector<ExpandedWidget>& values) 
 inline bool HasExpandedWidget(const std::vector<ExpandedWidget>& values,ExpandedWidget value) {
     for(const auto item:values)if(item==value)return true;return false;
 }
+
+// 剪贴板列表的滚动位置。卡片一次显示 `visible` 行，共 `total` 条记录。
+// 滚轮和点击滚动条共用这一条规则，两处才不会各自算一套：
+//  - 结果永远落在 [0, total-visible]，滚到底/到顶就停住
+//  - total 不足以滚动时结果恒为 0，不会留下一个越界的旧值
+// 藏在一个小参数化的头里，是为了让测试能直接调它而不必构造整扇窗口。
+struct ShelfScroll {
+    int offset = 0;
+
+    // 把当前位置夹进合法范围。记录数变少（删除、清空）之后也要调用。
+    void Clamp(int total, int visible) {
+        const int last = total > visible ? total - visible : 0;
+        if (offset < 0) offset = 0;
+        else if (offset > last) offset = last;
+    }
+    // 滚轮：delta 是 Win32 的滚轮增量，负值朝下（更旧）。
+    // 一格滚轮走一行，来回都对称。
+    void Wheel(int delta, int total, int visible) {
+        if (delta == 0) return;
+        offset += delta < 0 ? 1 : -1;
+        Clamp(total, visible);
+    }
+    // 点击滚动条：往后一行，到底回开头，方便反复循环翻看。
+    void Cycle(int total, int visible) {
+        if (total <= visible) { offset = 0; return; }
+        Clamp(total, visible);
+        const int last = total - visible;
+        offset = offset >= last ? 0 : offset + 1;
+    }
+};
+
 }

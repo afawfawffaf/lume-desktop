@@ -260,7 +260,7 @@ function trackTable(state, tracks, query='', {queue=false,rail=false,library={}}
   const queueIndices=new Map();
   state.queue.forEach((track,index)=>{if(!queueIndices.has(track.id))queueIndices.set(track.id,index);});
   return `<div class="MusicTrackList" data-music-home-track-list role="table" aria-label="歌曲列表">
-    <div class="MusicTableHead" role="row"><span role="columnheader">歌名/歌手</span><span role="columnheader" aria-label="歌曲操作"></span><span role="columnheader">专辑</span><span role="columnheader">时长</span></div>
+    <div class="MusicTableHead" role="row"><span role="columnheader">歌名/歌手</span><span role="columnheader" aria-label="歌曲操作"></span><span role="columnheader">专辑</span><span role="columnheader">时长</span><span role="columnheader" aria-label="拖动排序"></span></div>
     ${visible.length ? visible.map((track,i) => {const index=queueIndices.get(track.id)??-1; const online=onlineTrack(track);
       const local=!queue&&localTrack(track);
       const liked=musicTrackLiked(library,track.id);
@@ -277,7 +277,7 @@ function trackTable(state, tracks, query='', {queue=false,rail=false,library={}}
         control('like',liked?'取消喜欢':'喜欢','heart',{disabled:!canLikeMusicTrack(library,track.id),active:liked,extra:`aria-pressed="${liked}"`})+
         control('add-to-playlist','添加到歌单','plus',{disabled:!online||!library.signedIn||library.busy})}
         ${!queue&&!rail?control(local?'local-next':'insert-next','下一首播放','next',{disabled:local?library.localLoading||track.available===false:index<0&&!online||online&&library.busy}):''}</div>
-      <span class="MusicTrackAlbum" role="cell">${escapeHtml(track.album || '本地文件')}</span><span class="MusicTrackTime" role="cell">${track.duration ? musicFormatTime(track.duration) : '--:--'}</span></div>`;}).join('') :
+      <span class="MusicTrackAlbum" role="cell">${escapeHtml(track.album || '本地文件')}</span><span class="MusicTrackTime" role="cell">${track.duration ? musicFormatTime(track.duration) : '--:--'}</span>${local?`<span class="MusicTrackDrag" role="cell" title="拖动调整位置" aria-label="拖动 ${escapeHtml(track.title)} 调整位置"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3.5h12M1 7h12M1 10.5h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg></span>`:''}</div>`;}).join('') :
       `<div class="MusicEmptyQueue">${term ? '没有匹配歌曲' : '暂无歌曲'}</div>`}</div>`;
 }
 
@@ -291,8 +291,40 @@ function homeContent(state, view, library) {
   const recommended = !view.search && ['recommendations','albums'].includes(view.nav) && !view.playlistId && library.signedIn ? library.recommendations || [] : [];
   const title = view.search ? '搜索结果' : isLocal ? '本地音乐' : collection?.title || ({favorites:'喜欢',recent:'最近播放',albums:'探索',playlists:'歌单'})[view.nav] || '为你推荐';
   const terms=[library.signedIn?'':view.search,view.listQuery].filter(Boolean).map(value=>value.trim().toLocaleLowerCase());
-  const visible=tracks.filter(track=>terms.every(term=>[track.title,track.artist,track.album]
+  const filtered=tracks.filter(track=>terms.every(term=>[track.title,track.artist,track.album]
     .some(value=>text(value).toLocaleLowerCase().includes(term))));
+  // 本 fork：本地列表排序。
+  // 下拉只选【字段】，正序／倒序由右边的按钮单独切 —— 之前把两个方向
+  // 都塞进列表里，选项翻倍还容易选错。
+  const localSort = (isLocal && view.localSort) || 'title';
+  const localDesc = isLocal && view.localDesc === true;
+  const visible = (() => {
+    const list = [...filtered];
+    if (!isLocal) return list;
+    if (localSort === 'custom') {
+      const order = Array.isArray(view.localOrder) ? view.localOrder : [];
+      const rank = new Map(order.map((id, index) => [id, index]));
+      // 不在 order 里的（新导入的歌）排在后面，保持原有相对次序。
+      const sorted = list
+        .map((track, index) => ({ track, index, rank: rank.has(track.id) ? rank.get(track.id) : Number.MAX_SAFE_INTEGER }))
+        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+        .map(entry => entry.track);
+      return localDesc ? sorted.reverse() : sorted;
+    }
+    const compare = {
+      title: (a, b) => text(a.title).localeCompare(text(b.title), 'zh-Hans-CN'),
+      artist: (a, b) => text(a.artist).localeCompare(text(b.artist), 'zh-Hans-CN') ||
+        text(a.title).localeCompare(text(b.title), 'zh-Hans-CN'),
+      album: (a, b) => text(a.album).localeCompare(text(b.album), 'zh-Hans-CN') ||
+        text(a.title).localeCompare(text(b.title), 'zh-Hans-CN'),
+      duration: (a, b) => (a.duration || 0) - (b.duration || 0),
+      // 加入时间：曲库本身是扫描顺序，保持原序即可。
+      added: () => 0,
+    }[localSort];
+    if (!compare) return list;
+    list.sort(compare);
+    return localDesc ? list.reverse() : list;
+  })();
   const first = visible.find(track=>track.available!==false&&!(onlineTrack(track)&&musicMembershipBlocked(library,track.membershipBadge)));
   const favoriteCover = (view.nav==='favorites'||collection?.isLiked===true) &&
     (tracks[0] || collection);
@@ -303,15 +335,41 @@ function homeContent(state, view, library) {
   const offset=(isLocal?library.localOffset:library.offset)||0;
   const limit=isLocal?library.localLimit||50:50;
   const headerArtwork = favoriteCover ? artwork(favoriteCover,'MusicPlaylistArtwork','heart') : '';
-  return `${recommended.length ? recommendations(recommended,library) : `<header class="MusicSectionHeader"><h1${headerArtwork?' style="display:flex;align-items:center;gap:10px"':''}>${headerArtwork}${escapeHtml(title)}</h1><div class="MusicSongTab">歌曲<span>${visible.length}</span></div></header>`}
+  // 本 fork：本地列表显示曲库总数，不是当前页的条数。
+  // 之前用 visible.length，一页 100 首时标题就永远显示「歌曲 100」。
+  const songCount = local ? (library.localTotal || visible.length) : visible.length;
+  // 本 fork：分页条放到列表顶部并固定，滚到哪里都能翻页。
+  // 文案改成「第 1 / 2 页 · 共 112 首」，避免把歌曲数误读成页数。
+  const pageSize = limit || 100;
+  const pageIndex = Math.floor(offset / pageSize) + 1;
+  const pageTotal = Math.max(1, Math.ceil((library.localTotal || 0) / pageSize));
+  // 本 fork：排序选择器放在分页条左侧，右边跟一个正序／倒序切换按钮。
+  const sortOptions = [
+    ['title', '歌名'],
+    ['artist', '歌手'],
+    ['album', '专辑'],
+    ['duration', '时长'],
+    ['added', '加入时间'],
+    ['custom', '自定义（拖动）'],
+  ];
+  const sortPicker = local
+    ? `<span class="MusicSortGroup"><label class="MusicSortPicker"><span>排序</span><select data-music-local-sort aria-label="歌曲排序">${sortOptions
+        .map(([value, label]) => `<option value="${value}"${value===localSort?' selected':''}>${label}</option>`).join('')}</select></label><button type="button" class="MusicSortDirection" data-music-local-desc="${localDesc?'1':'0'}" aria-pressed="${localDesc}" aria-label="${localDesc?'当前倒序，点击改成正序':'当前正序，点击改成倒序'}" title="${localDesc?'倒序':'正序'}">${localDesc?'↓':'↑'}</button></span>`
+    : '';
+  // 先定义 sortPicker，pager 里会用到它 —— 反了就撞上 const 的暂时性死区，
+  // 整个音乐页直接白屏。
+  const pager = local
+    ? `<nav class="MusicPagination" aria-label="歌曲分页">${sortPicker}<span class="MusicPaginationCount">第 ${pageIndex} / ${pageTotal} 页 · 共 ${library.localTotal||0} 首</span>${control('local-previous','上一页','back',{disabled:!offset||loading})}${control('local-more','下一页','forward',{disabled:!library.localMore||loading})}</nav>`
+    : '';
+  return `${recommended.length ? recommendations(recommended,library) : `<header class="MusicSectionHeader"><h1${headerArtwork?' style="display:flex;align-items:center;gap:10px"':''}>${headerArtwork}${escapeHtml(title)}</h1><div class="MusicSongTab">歌曲<span>${songCount}</span></div></header>`}
     <div class="MusicToolbar" data-music-home-toolbar><button class="MusicPrimaryButton" type="button" data-music-action="${localTrack(first)?'local-play':onlineTrack(first)?'online-play':'play-now'}" data-music-track="${escapeHtml(first?.id)}" data-music-index="${firstIndex}" ${!first || loading || error || !isLocal&&library.busy || firstIndex<0&&!localTrack(first)&&!onlineTrack(first) ? 'disabled' : ''}>${icon('play')}播放</button>
       <div class="MusicListSearch">${view.listSearchOpen ? `<label>${icon('search')}<input data-music-list-search maxlength="512" aria-label="搜索当前列表" placeholder="搜索当前列表" value="${escapeHtml(view.listQuery || '')}">${control('close-list-search','关闭列表搜索','close')}</label>` : `<button type="button" class="MusicTextButton" data-music-action="list-search" aria-expanded="false">${icon('search')}搜索</button>`}</div></div>
+    ${pager}
     ${loading&&!library.appending?'<p class="MusicEmptyQueue" role="status">正在加载...</p>':
       error&&!library.appending?`<div class="MusicEmptyQueue" role="status">${escapeHtml(isLocal?'本地音乐库读取失败，请重试':musicOnlineError(error))}${control(isLocal?'local-retry':'online-retry','重试','reset')}</div>`:
       trackTable(state,visible,visible.length?'':terms.join(' '),{library})}
     ${!isLocal&&library.appending?`<div class="MusicLoadMore" role="status">${error?
-      `${escapeHtml(musicOnlineError(error))}${control('online-retry','重试','reset')}`:loading?'正在加载...':''}</div>`:''}
-    ${local?`<nav class="MusicPagination" aria-label="歌曲分页">${control('local-previous','上一页','back',{disabled:!offset||loading})}<span>第 ${Math.floor(offset/limit)+1} 页 / 共 ${library.localTotal||0} 首</span>${control('local-more','下一页','forward',{disabled:!library.localMore||loading})}</nav>`:''}`;
+      `${escapeHtml(musicOnlineError(error))}${control('online-retry','重试','reset')}`:loading?'正在加载...':''}</div>`:''}`;
 }
 
 function playerBar(state, library, options) {
