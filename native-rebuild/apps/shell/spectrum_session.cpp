@@ -13,7 +13,6 @@
 #include <atomic>
 #include <chrono>
 #include <utility>
-#include "core/ui/utf8_convert.h"
 namespace lume::shell {
 using namespace platform::windows;
 using spectrum::WindowLimits;
@@ -52,6 +51,11 @@ struct SpectrumSession::Impl{
             Gdiplus::GdiplusShutdown(token);return result;
         };
         ports.command=[this](UINT command,const widget::Preferences& bounds){MenuCommand(command,bounds);};
+        ports.contentVisibilityChanged=[this](bool visible){
+            capture.SetActive(visible);
+            last={};
+            if(!visible)std::fill(shown.begin(),shown.end(),0.f);
+        };
         return ports;
     }
     std::wstring State(bool applied=false,bool saved=false)const{
@@ -63,7 +67,7 @@ struct SpectrumSession::Impl{
             return L"{\"barWidth\":"+std::to_wstring(b.barWidth)+L",\"barGap\":"+std::to_wstring(b.barGap)+L"}";
         };
         const std::string style=spectrum::StyleName(prefs.style);
-        return json+L",\"style\":\""+lume::ui::ToWide(style)+
+        return json+L",\"style\":\""+std::wstring(style.begin(),style.end())+
             L"\",\"scale\":"+std::to_wstring(spectrum::ScalePercent(w))+
             L",\"pulse\":"+bar(prefs.pulse)+L",\"blocks\":"+bar(prefs.blocks)+L",\"waves\":"+bar(prefs.waves)+L"}";
     }
@@ -182,7 +186,7 @@ struct SpectrumSession::Impl{
         const bool ok=Apply(next);if(notify)notify(State(),!ok);
     }
     void Updated(){
-        pending=false;if(stopped||!window.Handle())return;
+        pending=false;if(stopped||!window.ContentVisible())return;
         const auto now=std::chrono::steady_clock::now();
         const float seconds=last.time_since_epoch().count()?std::chrono::duration<float>(now-last).count():0.f;last=now;
         const auto frame=capture.Latest();

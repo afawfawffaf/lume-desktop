@@ -1,3 +1,4 @@
+import {validTodoBoardCommand,validTodoBoardState} from "./todo-board.js";
 import {
   validAccountCommand, validAccountState,
   validApplicationSettingsCommand, validApplicationSettingsState,
@@ -11,11 +12,13 @@ import {validMusicFontAssetCommand,validMusicFontAssetMessage} from './music-fon
 import {validMusicOnlineCommand,validMusicOnlineMessage} from './music-online.js';
 import {validMusicLibraryCommand,validMusicLibraryMessage} from './music-library.js';
 import {validMusicDesktopCommand,validMusicDesktopMessage} from './music-desktop.js';
-import {validMusicPageCommand,validMusicPageMessage} from './music-page-settings.js';
+import {validMusicComponentCommand,validMusicComponentState} from './music-component-controls.js';
 import {validNotesCommand,validNotesMessage} from './notes.js';
 import {validRadialShortcut,validRadialState} from './radial.js';
 import {validDockState} from './dock.js';
-import {validIslandState,validQuotaState,validWorkBuddyState} from './dynamic-island.js';
+import {validIslandState,validIslandPreview} from './dynamic-island.js';
+import {validIslandNotificationCommand,validIslandNotificationState} from './island-notifications-protocol.js';
+import {validExpandedLayout} from './expanded-widgets.js';
 const styles = ["welfare", "mond", "insideDream"];
 const themes = ["spacious", "split", "todo"];
 const materials = ["liquid-glass", "frosted-glass"];
@@ -24,7 +27,8 @@ const calendarMaterials = [...materials, "solid"];
 const cities = ["auto","beijing","shanghai","guangzhou","shenzhen","hangzhou","chengdu","wuhan","nanjing"];
 const taskbarErrors = ["","load","save","busy","unsupported","missing-payload","payload-integrity","conflict",
   "discover","read-appearance","apply-appearance","read-auto-hide","apply-auto-hide","core-start",
-  "core-exited","core-stop","cancelled","recovery","watch","system-effects-disabled","runtime","read-visibility","apply-visibility"];
+  "core-exited","core-stop","cancelled","recovery","watch","system-effects-disabled","runtime","read-visibility","apply-visibility","framework-install","core-access-denied",
+  "core-restart-required","core-attach-timeout","core-effect-unconfirmed"];
 const minimizeErrors = ["","save","rollback","invalid-settings","missing-host","already-running","ipc",
   "host-start","hook-install","stop-timeout","host-exited","unsupported-architecture","runtime"];
 const integerIn = (value,min,max) => Number.isSafeInteger(value) && value>=min && value<=max;
@@ -107,7 +111,7 @@ function validWallpaperEngagement(m) {
     typeof m.error==="string" && /^[A-Za-z0-9_-]{0,64}$/.test(m.error);
 }
 function validWallpaperCommand(action, fields) {
-  if (["snapshot","refresh","import","stopAll","cancel","endPreview","endStats"].includes(action)) return exactKeys(fields,[]);
+  if (["snapshot","refresh","refreshVideos","import","stopAll","cancel","endPreview","endStats"].includes(action)) return exactKeys(fields,[]);
   if (["download","remove","preview","applyAll","stats"].includes(action)) return exactKeys(fields,["id"]) && wallpaperId(fields.id);
   if (action === "like") return exactKeys(fields,["id","value"]) && wallpaperId(fields.id) && typeof fields.value==="boolean";
   if (action === "apply") return exactKeys(fields,["id","display"]) && wallpaperId(fields.id) && wallpaperDisplay(fields.display);
@@ -330,12 +334,13 @@ function validResourceSnapshot(m) {
     Array.isArray(m.processes) && m.processes.length <= 4096 && m.processes.every(validResourceProcess);
 }
 export function validHostMessage(m) {
+  if(m?.type==='island-notifications-state')return validIslandNotificationState(m);
   if (!m || m.version !== 1) return false;
+  if (m.type === "todo-board-state") return validTodoBoardState(m);
   if (m.type === 'radial-state') return validRadialState(m);
   if (m.type === 'dock-state') return validDockState(m);
   if (m.type === 'dynamicIsland-state') return validIslandState(m);
-  if (m.type === 'quota-state') return validQuotaState(m);
-  if (m.type === 'workbuddy-state') return validWorkBuddyState(m);
+  if (m.type === 'dynamicIsland-preview') return validIslandPreview(m);
   if (m.type === "account-state") return validAccountState(m);
   if (m.type === "app-settings-state") return validApplicationSettingsState(m);
   if (m.type === "app-update-notice") return validUpdateNotice(m);
@@ -346,7 +351,7 @@ export function validHostMessage(m) {
   if (m.type === "music-online-state") return validMusicOnlineMessage(m);
   if (m.type === "music-library-state") return validMusicLibraryMessage(m);
   if (m.type === "music-desktop-state") return validMusicDesktopMessage(m);
-  if (m.type === "music-page-state") return validMusicPageMessage(m);
+  if (m.type === "music-components-state") return validMusicComponentState(m);
   if (m.type === "notes-state") return validNotesMessage(m);
   if (m.type === "music-fonts-state") return validMusicFontMessage(m);
   if (m.type === "music-font-assets-state") return validMusicFontAssetMessage(m);
@@ -380,9 +385,17 @@ export function validHostMessage(m) {
     : m.page==="music"&&m.section==="desktop"?exactKeys(m,["version","type","page","section"])
     : exactKeys(m,["version","type","page"]) && ["clock","calendar","performance","spectrum","almanac","todayTodo","weather","organizer","icons","taskbar","minimize","music","dock","dynamicIsland"].includes(m.page);
   if(m.type==='taskbar-state') {
-    return exactKeys(m,['version','type','enabled','running','transparentTaskbar','autoHideTaskbar','hideBehavior','revealOnEdge',
-      'applying','pendingRecovery','taskbars','mode','error','loadStatus','revision']) &&
-      ['enabled','running','transparentTaskbar','autoHideTaskbar','revealOnEdge','applying','pendingRecovery'].every(key=>typeof m[key]==='boolean') &&
+    return exactKeys(m,['version','type','enabled','running','transparentTaskbar','autoHideTaskbar','hideBehavior',
+      'applying','pendingRecovery','taskbars','mode','error','loadStatus','revision'],
+      ['effectStatus','taskbarType','stage','hresult','registeredTaskbars','backgrounds','appliedTaskbars',
+        'hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand']) &&
+      ['enabled','running','transparentTaskbar','autoHideTaskbar','applying','pendingRecovery'].every(key=>typeof m[key]==='boolean') &&
+      ['hideApplied','effectiveAutoHide','fullyHidden','autoHideDemand'].every(key=>!Object.hasOwn(m,key)||typeof m[key]==='boolean') &&
+      (!Object.hasOwn(m,'effectStatus')||['inactive','initializing','applied','pending','failed'].includes(m.effectStatus)) &&
+      (!Object.hasOwn(m,'taskbarType')||['unknown','classic','mixed','xaml'].includes(m.taskbarType)) &&
+      (!Object.hasOwn(m,'stage')||(typeof m.stage==='string'&&m.stage.length<=96)) &&
+      (!Object.hasOwn(m,'hresult')||integerIn(m.hresult,-2147483648,2147483647)) &&
+      ['registeredTaskbars','backgrounds','appliedTaskbars'].every(key=>!Object.hasOwn(m,key)||integerIn(m[key],0,32)) &&
       ['auto-hide','fully-hidden'].includes(m.hideBehavior) &&
       integerIn(m.taskbars,0,32) && integerIn(m.revision,0,Number.MAX_SAFE_INTEGER) &&
       ['unavailable','classic','windows11-x64','windows11-arm64'].includes(m.mode) &&
@@ -424,16 +437,16 @@ export function validHostMessage(m) {
       (Object.hasOwn(m,"iconScale")&&!integerIn(m.iconScale,50,120)))return false;
     const title=value=>typeof value==="string"&&value.length>0&&[...value].length<=80;
     const collapsed=m.mode==="collapsed";
-    if(!validWidgetState(m,216,120,["","runtime","save","rollback","editor","open","invalid","target","limit"],1200,720) ||
-      (collapsed && (m.width!==180 || m.height!==216)) || !title(m.title) ||
-      !integerIn(m.count,0,120) || !["expanded","collapsed"].includes(m.mode) || !["icons","list"].includes(m.layout) ||
+    if(!validWidgetState(m,collapsed?44:216,120,["","runtime","save","rollback","editor","open","invalid","target","limit"],1200,720) ||
+      (collapsed && (m.width!==260 || m.height!==44)) || !title(m.title) ||
+      !integerIn(m.count,0,Number.MAX_SAFE_INTEGER) || !["expanded","collapsed"].includes(m.mode) || !["icons","list"].includes(m.layout) ||
       !Array.isArray(m.collections) || m.collections.length<1 || m.collections.length>64)return false;
     const ids=new Set();
     for(const collection of m.collections) {
       if(!exactKeys(collection,["id","title","enabled","running","count"]) ||
         typeof collection.id!=="string" || (collection.id!=="default" && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(collection.id)) ||
         ids.has(collection.id) || !title(collection.title) || typeof collection.enabled!=="boolean" ||
-        typeof collection.running!=="boolean" || !integerIn(collection.count,0,120))return false;
+        typeof collection.running!=="boolean" || !integerIn(collection.count,0,Number.MAX_SAFE_INTEGER))return false;
       ids.add(collection.id);
     }
     const main=m.collections.find(collection=>collection.id==="default");
@@ -494,6 +507,13 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     applicationSettings(action, fields = {}) {
       return postScoped("app-settings", action, fields, validApplicationSettingsCommand);
     },
+    // Shared to-do store used by the island and to-do list board pages.
+    todoBoard(action, fields = {}) {
+      return postScoped("todo-board", action, fields, validTodoBoardCommand);
+    },
+    islandNotifications(action,fields={}) {
+      return postScoped('island-notifications',action,fields,validIslandNotificationCommand);
+    },
     diagnostics(action) {
       if (!["snapshot", "clear"].includes(action) || typeof webview?.postMessage !== "function") return false;
       try {
@@ -509,53 +529,6 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
           typeof webview?.postMessage !== "function") return false;
       try {
         webview.postMessage({version: 1, scope: "diagnostic-report", action, note});
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    // WorkBuddy and WorkBuddy AI are separate logins. Connecting names only the
-    // build: the account it produces is whichever one the browser signs in, so no
-    // slot has to be reserved and any number can be added. Disconnecting names the
-    // account by the uid the API assigned. No credential crosses this channel.
-    workbuddy(action, build = '', id = '') {
-      if (typeof webview?.postMessage !== 'function') return false;
-      if (!['snapshot', 'refresh'].includes(action)) {
-        if (!['desktop', 'ai'].includes(build)) return false;
-        if (action === 'connect') {
-          try {
-            webview.postMessage({version: 1, scope: 'workbuddy', action, build});
-            return true;
-          } catch {
-            return false;
-          }
-        }
-        if (action !== 'disconnect' || typeof id !== 'string') return false;
-        if (!id || id.length > 128 || /[^\x21-\x7e]/.test(id)) return false;
-      }
-      try {
-        webview.postMessage(action === 'disconnect'
-          ? {version: 1, scope: 'workbuddy', action, build, id}
-          : {version: 1, scope: 'workbuddy', action});
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    // The quota page's API key is free text, so it travels on its own small
-    // message instead of the fixed page-command table. The key is never logged
-    // and never echoed back: the host only reports whether one is stored.
-    quota(action, key = "") {
-      if (!['set', 'clear', 'refresh', 'snapshot'].includes(action) ||
-          typeof key !== 'string' || typeof webview?.postMessage !== 'function') return false;
-      if (action === 'set') {
-        const trimmed = key.trim();
-        if (!trimmed || trimmed.length > 512 || /[^\x21-\x7e]/.test(trimmed)) return false;
-      }
-      try {
-        webview.postMessage(action === 'set'
-          ? {version: 1, scope: 'quota', action, key: key.trim()}
-          : {version: 1, scope: 'quota', action});
         return true;
       } catch {
         return false;
@@ -582,9 +555,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     musicDesktop(action, fields = {}) {
       return postScoped('music-desktop',action,fields,validMusicDesktopCommand);
     },
-    musicPage(action, fields = {}) {
-      return postScoped('music-page',action,fields,validMusicPageCommand);
-    },
+    musicComponents(action,fields={}) {return postScoped('music-components',action,fields,validMusicComponentCommand);},
     notes(action, fields = {}) {
       return postScoped('notes',action,fields,validNotesCommand);
     },
@@ -595,7 +566,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
       return postScoped('music-font-assets',action,fields,validMusicFontAssetCommand);
     },
     musicDropFiles(files) {
-      if (!Array.isArray(files) || !files.length || files.length > 256 ||
+      if (!Array.isArray(files) || !files.length || files.length > 32 ||
         typeof globalThis.File !== "function" || !files.every(file => file instanceof File) ||
         typeof webview?.postMessageWithAdditionalObjects !== "function") return false;
       try {
@@ -638,9 +609,19 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     send(...parts) {
       const [kind, action, value] = parts;
       const allowed =
-        (kind === 'dynamicIsland' && ((parts.length===2 && ['reset','expand','collapse','focus','stopFocus'].includes(action)) ||
+        (kind === 'dynamicIsland' && ((parts.length===2 && ['reset','resetAppearance','expand','collapse','focus','stopFocus'].includes(action)) ||
           (parts.length===3 && ((['enabled','locked','hideFullscreen','topmost','hover','autoHide'].includes(action) && typeof value==='boolean') ||
             (action==='size' && ['small','standard','large'].includes(value)) ||
+            (action==='shape' && ['standard','capsule'].includes(value)) ||
+            (action==='preview' && ['compact','expanded','stop'].includes(value)) ||
+            (['leftWidget','rightWidget'].includes(action) && Number.isInteger(value) && value>=0 && value<=30 && value!==18) ||
+            (action==='screen' && integerIn(value,0,64)) ||
+            (action==='hoverDelayMs' && integerIn(value,100,1000)) ||
+            (action==='expandedLayout' && validExpandedLayout(value)) ||
+            (action==='clockStyle' && ['simple','progress','digital','date','flip','pixel'].includes(value)) ||
+            (action==='calendarStyle' && ['default','chinese-almanac'].includes(value)) ||
+            (action==='animationSpeed' && ['slow','normal','fast'].includes(value)) ||
+            (action==='bounce' && ['subtle','normal','bouncy'].includes(value)) ||
             (action==='material' && ['none','liquid-glass','frosted-glass'].includes(value)))))) ||
         (kind === "ready" && parts.length === 1) ||
         (kind === 'radial' && ((parts.length===2 && action==='reset') ||
@@ -648,7 +629,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='material' && materials.includes(value)) ||
             (action==='shortcut' && validRadialShortcut(value)))))) ||
         (kind === 'dock' && ((parts.length===2 && action==='reset') ||
-          (parts.length===3 && ((['enabled','reflection'].includes(action) && typeof value==='boolean') ||
+          (parts.length===3 && ((['enabled','reflection','showRunning','systemTray'].includes(action) && typeof value==='boolean') ||
             (action==='iconScale' && integerIn(value,50,120)) ||
             (action==='launchpadScale' && integerIn(value,60,140)) ||
             (action==='launchpadIconScale' && integerIn(value,50,120)) ||
@@ -657,7 +638,7 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='iconSpacing' && integerIn(value,4,24)) ||
             (action==='material' && [...materials,'none'].includes(value)))))) ||
         (kind === 'taskbar' && ((parts.length===2 && action==='reset') ||
-          (parts.length===3 && ((['enabled','transparent','autoHide','reveal'].includes(action) && typeof value==='boolean') ||
+          (parts.length===3 && ((['enabled','transparent','autoHide'].includes(action) && typeof value==='boolean') ||
             (action==='hideBehavior' && ['auto-hide','fully-hidden'].includes(value)))))) ||
         (kind === 'minimize' && ((parts.length===2 && action==='reset') ||
           (parts.length===3 && ((['enabled','restore','launch','multiMonitor','unhideTaskbar'].includes(action) && typeof value==='boolean') ||

@@ -1,5 +1,4 @@
 #include "core/ui/clock_page_state.h"
-#include "core/ui/utf8_convert.h"
 namespace lume::ui {
 std::optional<clock::Action> ClockActionForPage(PageCommand command) {
     using A = clock::ActionType;
@@ -19,10 +18,10 @@ std::wstring ClockPageState(const clock::ClockController& controller) {
     const auto boolean = [](bool value) { return value ? L"true" : L"false"; };
     const std::string error(controller.Error());
     return std::wstring(L"{\"version\":1,\"type\":\"settings\",\"clock\":{\"enabled\":") + boolean(clock.enabled) +
-        L",\"style\":\"" + lume::ui::ToWide(clock.style) + L"\",\"running\":" + boolean(controller.Running()) +
+        L",\"style\":\"" + std::wstring(clock.style.begin(), clock.style.end()) + L"\",\"running\":" + boolean(controller.Running()) +
         L",\"x\":" + std::to_wstring(p.x) + L",\"y\":" + std::to_wstring(p.y) + L",\"scale\":" + std::to_wstring(p.scale) +
         L",\"color\":" + std::to_wstring(p.color) + L",\"alpha\":" + std::to_wstring(p.alpha) +
         L",\"customColor\":" + boolean(p.customColor) + L",\"locked\":" + boolean(p.locked) + L"},\"saved\":" + boolean(error.empty()) +
-        L",\"error\":\"" + lume::ui::ToWide(error) + L"\"}";
+        L",\"error\":\"" + std::wstring(error.begin(), error.end()) + L"\"}";
 }
 }

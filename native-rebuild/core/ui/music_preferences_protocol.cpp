@@ -2,7 +2,6 @@
 
 #include <stdexcept>
 #include <utility>
-#include "core/ui/utf8_convert.h"
 
 namespace lume::ui {
 using Json = nlohmann::json;
@@ -60,6 +59,6 @@ Json EncodeMusicPreferencesMessage(const MusicPreferencesMessage& message) {
 std::wstring EncodeMusicPreferencesPageState(const MusicPreferencesMessage& message) {
     // ASCII JSON escapes preserve Unicode families when widened for WebView delivery.
     const auto text = EncodeMusicPreferencesMessage(message).dump(-1, ' ', true);
-    return lume::ui::ToWide(text);
+    return std::wstring(text.begin(), text.end());
 }
 }  // namespace lume::ui

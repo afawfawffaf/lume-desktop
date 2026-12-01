@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <memory>
 
 namespace lume::platform::windows::clipboard {
 
@@ -75,6 +76,20 @@ private:
     CaptureLimits limits_;
     std::deque<ClipEntry> rows_;
     std::uint64_t next_ = 1;
+};
+
+// 多次编辑合并成后台写入；Flush 在退出前等待最后一次写入完成。
+class HistoryWriter final {
+public:
+    HistoryWriter(History&, std::filesystem::path);
+    ~HistoryWriter();
+    HistoryWriter(const HistoryWriter&) = delete;
+    HistoryWriter& operator=(const HistoryWriter&) = delete;
+    void Schedule();
+    bool Flush();
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 // Puts `text` back on the clipboard, so tapping a row re-copies it. Returns

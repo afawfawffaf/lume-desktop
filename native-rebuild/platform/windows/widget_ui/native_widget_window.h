@@ -6,9 +6,7 @@
 #include <memory>
 #include <optional>
 namespace lume::platform::windows {
-// Pin reports the music card's "keep this in front" toggle. It is separate from
-// Lock, which only stops the card from being dragged.
-enum class WidgetAction { Close,Settings,Reset,Lock,Liquid,Frosted,Bounds,Refresh,Solid,Pin };
+enum class WidgetAction { Close,Settings,Reset,Lock,Liquid,Frosted,Bounds,Refresh,Solid };
 struct WidgetWindowPorts {
     std::function<void(WidgetCanvas&,float,float)> draw;
     std::function<void(WidgetAction,const widget::Preferences&)> action;
@@ -20,7 +18,8 @@ struct WidgetWindowPorts {
     std::function<bool(float,float)> interactiveAt={};
     bool canRefresh=false;
     bool canDropFiles=false;
-    bool showCloseButton=true;
+    // Desktop cards close through their context menu; keep the surface free of chrome.
+    bool showCloseButton=false;
     // Reserve a transparent strip below the glass body (DIP); foreground still
     // uses the full client area. The feature owns when this geometry changes.
     std::function<unsigned(float,float)> materialBottomInset={};
@@ -46,6 +45,11 @@ struct WidgetWindowPorts {
     // Configure), never the frame, so the clickable area does not flicker
     // with the content and stays grabbable when the content is empty.
     std::function<std::vector<WidgetRect>(float,float)> hitShape={};
+    // Optional feature shape; the hit surface and material use the same radius.
+    std::function<float(float,float)> cornerRadius={};
+    // UI-thread notification; also sent after the first successful Start.
+    // Independent of data updates so a suspended sampler can resume itself.
+    std::function<void(bool)> contentVisibilityChanged={};
 };
 // UI-thread owner; no data sampling, persistence, business models or timers.
 class NativeWidgetWindow final {
@@ -56,6 +60,7 @@ public:
     bool Start();
     void Stop();
     bool Paint();
+    bool ContentVisible()const;
     // Start() reports false when the desktop layer refused the window; callers
     // surface that as its own error instead of a generic start failure.
     bool PlacementFailed()const;

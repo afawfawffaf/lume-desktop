@@ -22,20 +22,15 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
         command.action = json.at("action").get<std::string>();
         if (command.action == "snapshot") {
             if (json.size() != 3) return {};
-        } else if (command.action == "import-folder") {
-            // The native owner runs the folder picker; no path crosses the page boundary.
-            if (json.size() != 3) return {};
-        } else if (command.action == "sync-lx") {
-            // The native owner owns the playlist and the destination directory;
-            // the page cannot steer either one.
-            if (json.size() != 3) return {};
         } else if (command.action == "page") {
-            // A query is optional so an unfiltered page keeps the shorter shape.
+            // 本 fork：query 可选，无过滤时保持较短的写法。
             if ((json.size() != 5 && json.size() != 6) || !json.at("offset").is_number_integer() ||
                 !json.at("limit").is_number_integer()) return {};
             const auto offset = json.at("offset").get<std::int64_t>();
             const auto limit = json.at("limit").get<std::int64_t>();
-            if (offset < 0 || offset > 4096 || limit < 1 || limit > 100) return {};
+            // 本 fork：一次可以取更多。曲库不大，分页反而让翻歌很麻烦，
+            // 页面上直接显示全部。上限放到 4096 与 offset 一致。
+            if (offset < 0 || offset > 65536 || limit < 1 || limit > 4096) return {};
             command.offset = static_cast<std::size_t>(offset);
             command.limit = static_cast<std::size_t>(limit);
             if (json.size() == 6) {
@@ -53,6 +48,15 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
             if (command.id.size() <= 6 || command.id.size() > 96 || command.id.compare(0,6,"local-")!=0 ||
                 command.id.find_first_not_of("0123456789",6) != std::string::npos)
                 return {};
+        } else if (command.action == "sync-lx" || command.action == "import-folder" ||
+                   command.action == "list-lists") {
+            // 本 fork 新增：同步 LX 歌单、导入文件夹、列出歌单都是无参命令。
+            if (json.size() != 3) return {};
+        } else if (command.action == "sync-lx-list") {
+            // 本 fork：按选定的歌单同步，带一个歌单 id。
+            if (json.size() != 4 || !json.at("id").is_string()) return {};
+            command.id = json.at("id").get<std::string>();
+            if (command.id.empty() || command.id.size() > 128) return {};
         } else return {};
         return command;
     } catch (...) { return {}; }

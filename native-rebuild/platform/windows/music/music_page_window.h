@@ -43,6 +43,8 @@ public:
               const std::wstring &profile = {}, MusicPageWindowOptions options = {});
     void Configure(const widget::Preferences &);
     widget::Preferences Bounds() const;
+    bool SetDesktopFullscreen(bool enabled);
+    bool DesktopFullscreen() const;
     void RequestClose();
     void Close();
     void Post(const std::wstring &json);

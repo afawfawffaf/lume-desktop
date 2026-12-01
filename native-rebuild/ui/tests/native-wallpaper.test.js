@@ -319,13 +319,13 @@ test("sidebar artwork is absolute centered cover and small metadata wraps withou
 
 test("wallpaper and desktop beauty scroll containers use the original per-surface scrollbars", async () => {
   const css=await readFile(new URL("../app.css",import.meta.url),"utf8");
-  assert.match(css,/:where\([^)]*\.settings[^)]*\)\s*\{[^}]*scrollbar-width:\s*thin[^}]*scrollbar-color:\s*rgba\(96,\s*108,\s*124,\s*0\.72\)\s+rgba\(8,\s*10,\s*14,\s*0\.55\)/s);
-  assert.match(css,/:where\([^)]*\.settings[^)]*\)::?-webkit-scrollbar\s*\{[^}]*width:\s*10px[^}]*height:\s*10px/s);
-  assert.match(css,/:where\([^)]*\.settings[^)]*\)::?-webkit-scrollbar-track\s*\{[^}]*background:\s*rgba\(8,\s*10,\s*14,\s*0\.55\)/s);
-  assert.match(css,/:where\([^)]*\.settings[^)]*\)::?-webkit-scrollbar-thumb\s*\{[^}]*min-height:\s*36px[^}]*border:\s*2px\s+solid\s+rgba\(8,\s*10,\s*14,\s*0\.55\)[^}]*background:\s*rgba\(96,\s*108,\s*124,\s*0\.72\)/s);
-  assert.match(css,/\.wallpaper-grid\s*\{[^}]*scrollbar-width:\s*thin[^}]*scrollbar-color:\s*rgba\(255,\s*255,\s*255,\s*0\.14\)\s+transparent/s);
-  assert.match(css,/\.wallpaper-grid::-webkit-scrollbar\s*\{[^}]*width:\s*4px/s);
-  assert.match(css,/\.wallpaper-grid::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.14\)/s);
+  assert.match(css,/:where\([^)]*\.CardGrid[^)]*\)\s*\{[^}]*scrollbar-width:\s*thin[^}]*scrollbar-color:\s*rgba\(96,\s*108,\s*124,\s*0\.72\)\s+rgba\(8,\s*10,\s*14,\s*0\.55\)/s);
+  assert.match(css,/:where\([^)]*\.CardGrid[^)]*\)::?-webkit-scrollbar\s*\{[^}]*width:\s*10px[^}]*height:\s*10px/s);
+  assert.match(css,/:where\([^)]*\.CardGrid[^)]*\)::?-webkit-scrollbar-track\s*\{[^}]*background:\s*rgba\(8,\s*10,\s*14,\s*0\.55\)/s);
+  assert.match(css,/:where\([^)]*\.CardGrid[^)]*\)::?-webkit-scrollbar-thumb\s*\{[^}]*min-height:\s*36px[^}]*border:\s*2px\s+solid\s+rgba\(8,\s*10,\s*14,\s*0\.55\)[^}]*background:\s*rgba\(96,\s*108,\s*124,\s*0\.72\)/s);
+  assert.match(css,/:is\([^)]*\.wallpaper-grid[^)]*\)\s*\{[^}]*scrollbar-width:\s*thin[^}]*scrollbar-color:\s*rgba\(255,\s*255,\s*255,\s*0\.14\)\s+transparent/s);
+  assert.match(css,/:is\([^)]*\.wallpaper-grid[^)]*\)::-webkit-scrollbar\s*\{[^}]*width:\s*4px/s);
+  assert.match(css,/:is\([^)]*\.wallpaper-grid[^)]*\)::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.14\)/s);
   assert.match(css,/:where\([^)]*\.CardGrid[^)]*\)/s);
 });
 
@@ -341,7 +341,7 @@ test("wallpaper commands are structured objects with only the defined action fie
   const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
   assert.equal(typeof bridge.wallpaper,"function");
   const commands=[
-    ["snapshot"],["refresh"],["import"],["stopAll"],["download",{id:"official-1"}],["cancel"],
+    ["snapshot"],["refresh"],["refreshVideos"],["import"],["stopAll"],["download",{id:"official-1"}],["cancel"],
     ["remove",{id:"library-1"}],["apply",{id:"library-1",display:"18446744073709551615"}],
     ["pause",{display:"1"}],["resume",{display:"1"}],["stop",{display:"1"}],
     ["fit",{display:"1",value:"cover"}],["fit",{display:"1",value:"contain"}],
@@ -359,7 +359,7 @@ test("wallpaper commands reject paths, URLs, extra fields and non-uint64 display
   assert.equal(typeof bridge.wallpaper,"function");
   const invalid=[
     ["download",{id:"../outside"}],["download",{id:"x".repeat(97)}],["download",{id:""}],
-    ["download",{id:"x",url:officialUrl}],["import",{path:"C:\\private.mp4"}],
+    ["download",{id:"x",url:officialUrl}],["import",{path:"C:\\private.mp4"}],["refreshVideos",{url:officialUrl}],
     ["apply",{id:"x",display:1}],["apply",{id:"x",display:"18446744073709551616"}],
     ["apply",{id:"x",display:"01"}],["apply",{id:"x",display:"0"}],["apply",{id:"x",display:"-1"}],
     ["pause",{display:"1",args:"--script=x"}],["cancel",{id:"x"}],
@@ -1092,6 +1092,7 @@ test("preview controller attaches only on request and hiding or navigating relea
   assert.deepEqual(events,[]);
   assert.equal(await controller.play(local(),visible),true);
   assert.equal(video.src,localUrl);
+  assert.equal(video.loop,true);
   assert.equal(events.filter(value=>value==="play").length,1);
   controller.update({...visible,nativeVisible:false});
   assert.equal(video.src,"");

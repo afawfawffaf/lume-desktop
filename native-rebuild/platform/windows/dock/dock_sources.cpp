@@ -54,10 +54,11 @@ std::wstring Description(const std::wstring& path) {
     return {};
 }
 bool TaskbarWindow(HWND window) {
-    if (!IsWindowVisible(window) || GetWindow(window, GW_OWNER)) return false;
+    if (!IsWindowVisible(window)) return false;
     const auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    if (GetWindow(window, GW_OWNER) && !(extended & WS_EX_APPWINDOW)) return false;
     if ((extended & WS_EX_TOOLWINDOW) && !(extended & WS_EX_APPWINDOW)) return false;
-    if (extended & WS_EX_NOACTIVATE) return false;
+    if ((extended & WS_EX_NOACTIVATE) && !(extended & WS_EX_APPWINDOW)) return false;
     BOOL cloaked = FALSE;
     if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
     if (!GetWindowTextLengthW(window)) return false;
@@ -199,8 +200,19 @@ std::vector<dock::ProgramWindow> ProgramWindows() {
     for (auto& entry : ordered) result.push_back(std::move(entry.second));
     return result;
 }
+std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable) {
+    const auto key = PathKey(executable);
+    std::vector<dock::ProgramWindow> result;
+    for (const auto& window : ProgramWindows())
+        if (PathKey(window.executable) == key) result.push_back(window);
+    return result;
+}
 
 namespace { bool BringForward(HWND window); }
+bool FocusWindow(std::uint64_t handle) {
+    const auto window = reinterpret_cast<HWND>(handle);
+    return IsWindow(window) && BringForward(window);
+}
 
 bool ActivateWindow(std::uint64_t handle) {
     const auto window = reinterpret_cast<HWND>(handle);
@@ -248,6 +260,14 @@ bool ActivateProgram(const std::string& executable) {
         target = std::next(current) == mine.end() ? mine.front() : *std::next(current);
     }
     return BringForward(target);
+}
+
+bool CloseProgram(const std::string& executable) {
+    const auto key = PathKey(executable);
+    bool closed = false;
+    for (const auto& window : Windows())
+        if (window.key == key) closed = PostMessageW(window.handle, WM_CLOSE, 0, 0) != FALSE || closed;
+    return closed;
 }
 
 bool IsRecycleBin(const std::string& path) {

@@ -2,7 +2,6 @@
 #include "platform/windows/local_settings_file_store.h"
 #include "vendor/nlohmann/json.hpp"
 #include <atomic>
-#include "core/ui/utf8_convert.h"
 
 namespace lume::shell {
 using namespace platform::windows;
@@ -97,7 +96,7 @@ struct DesktopIconsSession::Impl {
             // saved reports persistence; error reports the independent runtime result.
             {"result", completed ? "applied" : "snapshot"}, {"saved", saved}
         }.dump();
-        return lume::ui::ToWide(value); // Protocol contains ASCII only.
+        return std::wstring(value.begin(), value.end()); // Protocol contains ASCII only.
     }
     bool Apply(desktop_icons::Preferences next) {
         const auto before = runtime.Snapshot();

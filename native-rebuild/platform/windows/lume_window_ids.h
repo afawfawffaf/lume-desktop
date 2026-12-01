@@ -16,6 +16,9 @@ inline constexpr wchar_t DesktopWidgetProp[] = L"LumeDesktopWidget";
 // A desktop widget that always stays at the bottom of that layer, under the
 // Dock and every other widget, and is never raised by a click.
 inline constexpr wchar_t DesktopBottomProp[] = L"LumeDesktopBottom";
+// Fullscreen desktop lyric surface; it is not an exclusive fullscreen app.
+inline constexpr wchar_t DesktopLyricsProp[] = L"LumeDesktopLyrics";
+inline constexpr wchar_t MusicHiddenProp[] = L"LumeMusicHidden";
 // A desktop widget that holds desktop icons (the icon organizer): it stays
 // above every ordinary widget and below the Dock, whatever was clicked last.
 inline constexpr wchar_t DesktopShelfProp[] = L"LumeDesktopShelf";
@@ -26,6 +29,13 @@ inline constexpr wchar_t DesktopCompanionOwnerProp[] = L"LumeDesktopCompanionOwn
 inline constexpr wchar_t GlassOwnerProp[] = L"LumeGlassOwner";
 // On a glass surface window: the HWND it renders glass for.
 inline constexpr wchar_t GlassSurfaceOwnerProp[] = L"LumeGlassSurfaceOwner";
+// Coalesces UI requests while the material's own thread is busy rendering.
+inline constexpr wchar_t GlassRestackPendingProp[] = L"LumeGlassRestackPending";
+// Runtime-only display policy; never changes the persisted enabled preference.
+inline constexpr wchar_t LayerSuppressedProp[] = L"LumeLayerSuppressed";
+inline constexpr wchar_t LayerRoleProp[] = L"LumeLayerRole";
+// Fully covered desktop content; independent of layer suppression/visibility.
+inline constexpr wchar_t ContentOccludedProp[] = L"LumeContentOccluded";
 
 // Class names.
 // Every native desktop surface (Dock, clock, calendar, widgets) starts with this.
@@ -46,10 +56,8 @@ inline constexpr wchar_t GlassSurfaceClass[] = L"LumeSharedMaterialSurfaceV1";
 inline constexpr UINT TrayOpenMessage = WM_APP + 42;
 // Posted to the shell's UI thread (no window): drain queued music work.
 inline constexpr UINT ShellWakeMessage = WM_APP + 43;
-// A thread timer the shell sets on itself to sample the clipboard. The clipboard
-// has no message the shell can receive (it owns no window), so the sequence
-// number is compared on a timer instead of being pushed.
-inline constexpr UINT_PTR ClipboardPollTimer = 0x4c43;
+// Ask a material worker to recheck its current owner and desktop companions.
+inline constexpr UINT GlassRestackMessage = WM_APP + 1;
 // Also cross-window, defined beside their protocols and checked below:
 // widget_snap::Message/CancelMessage (WM_APP+0x6a4/0x6a5, sent between
 // desktop widgets) and LumeMaterialStatusChangedMessage (WM_APP+0x5a0, posted

@@ -8,6 +8,8 @@
 #include "core/ui/original_window_layout.h"
 #include "core/ui/webview_lifecycle.h"
 #include "platform/windows/webview_process_memory.h"
+#include "platform/windows/ui_integrity.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <WebView2.h>
 #include <shlobj.h>
 #include <shellscalingapi.h>
@@ -20,6 +22,10 @@
 #include <filesystem>
 #include <deque>
 #include <cstdint>
+#include <iostream>
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace lume::platform::windows {
 using namespace webview_detail;
@@ -38,7 +44,9 @@ constexpr UINT kApplicationCommandMessage = WM_APP + 26;
 constexpr UINT kLifecycleCleanupMessage = WM_APP + 27;
 constexpr UINT kMusicDropMessage = WM_APP + 28;
 constexpr UINT_PTR kStartupTimeout = 1;
-constexpr UINT kMaxDroppedFiles = 256;
+constexpr UINT_PTR kCleanupTimeout = 2;
+constexpr UINT_PTR kIntegrityPoll = 3;
+constexpr UINT kMaxDroppedFiles = 32;
 constexpr auto kWebView3Id = L"{A0D6DF20-3B92-416D-AA0C-437A9C727857}";
 constexpr auto kController2Id = L"{c979903e-d4ca-4228-92eb-47ee3fa96eab}";
 constexpr auto kController3Id = L"{f9614724-5d2b-41dc-aef7-73d62b51543b}";
@@ -154,6 +162,33 @@ ComPtr<IStream> ReadMusicFont(const std::wstring& directory, std::wstring_view f
 }
 }
 
+namespace {
+struct UiIntegrityTask {
+    std::atomic<bool> done{false};
+    UiIntegrityResult result;
+};
+std::shared_ptr<UiIntegrityTask> StartIntegrityTask(const std::filesystem::path& directory,
+    const std::filesystem::path& cache,bool verification) {
+    static std::mutex mutex;
+    static std::weak_ptr<UiIntegrityTask> active[2];
+    std::lock_guard lock(mutex);
+    auto& slot=active[verification?1:0];
+    auto task=slot.lock();
+    // Reopening during slow I/O reuses the sole in-flight check. The worker
+    // owns only paths/results, never a window, COM interface or State pointer.
+    if(task&&!task->done.load())return task;
+    task=std::make_shared<UiIntegrityTask>();
+    auto manifest=BuiltUiManifest();
+    std::thread([task,directory,cache,manifest=std::move(manifest)]{
+        try{task->result=PrepareUiDirectory(directory/L"ui",directory/L"ui-recovery",cache,manifest);}
+        catch(...){task->result.failedFile=L"ui";}
+        task->done.store(true);
+    }).detach();
+    slot=task;
+    return task;
+}
+}
+
 struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     HWND hwnd = nullptr;
     HMODULE loader = nullptr;
@@ -162,8 +197,13 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     RECT windowed{};
     RECT windowedWorkArea{};
     int windowedDpi = 96;
+    int interfaceScale = 75, referenceWidth = 0, referenceHeight = 0, referenceDpi = 96;
+    bool resizingInterface = false;
     unsigned verificationRasterDpi = 0;
     std::wstring error;
+    std::filesystem::path uiDirectory;
+    std::shared_ptr<UiIntegrityTask> integrityTask;
+    ULONGLONG startupAt=GetTickCount64();
     std::wstring verificationReadyScript;
     CommandHandler handler;
     WallpaperHandler wallpaperHandler;
@@ -202,6 +242,9 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         applicationCommands.clear();
         closing = true;
         if (hwnd) KillTimer(hwnd, kStartupTimeout);
+        if (hwnd) KillTimer(hwnd, kCleanupTimeout);
+        if (hwnd) KillTimer(hwnd, kIntegrityPoll);
+        integrityTask.reset();
         if (view) {
             if (messageRegistered) view->remove_WebMessageReceived(messageToken);
             if (navigationRegistered) view->remove_NavigationStarting(navigationToken);
@@ -222,12 +265,19 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         visibilityHandler = {};
         musicFontAssetLookup = {};
     }
-    void Fail(const wchar_t* description, HRESULT code) {
+    void Startup(const char* stage){
+        diag::Log("webview-startup",std::string(stage)+" elapsedMs="+std::to_string(GetTickCount64()-startupAt));
+        if(verification)std::cout<<"webview-startup "<<stage<<" elapsedMs="<<GetTickCount64()-startupAt<<'\n';
+    }
+    void Fail(const wchar_t* description, HRESULT code,
+        const wchar_t* hint=L"请检查 Microsoft Edge WebView2 Runtime 和安装包内的 ui 目录。") {
         if (closing) return;
         result = 1;
         wchar_t hex[24]{};
         swprintf(hex, 24, L" (0x%08lX)", static_cast<unsigned long>(code));
-        error = std::wstring(description) + hex + L"\n请检查 Microsoft Edge WebView2 Runtime 和安装包内的 ui 目录。\n按 Alt+F4 关闭窗口。";
+        error = std::wstring(description) + hex + L"\n"+hint+L"\n按 Alt+F4 关闭窗口。";
+        if(verification)std::cerr<<"WebView startup failed hr=0x"<<std::hex<<static_cast<unsigned long>(code)<<std::dec<<'\n';
+        Startup("failed");
         if (controller) controller->put_IsVisible(FALSE);
         if (hwnd) {
             KillTimer(hwnd, kStartupTimeout);
@@ -242,18 +292,57 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     void NotifyWindow() {
         Post(fullscreen ? L"{\"version\":1,\"type\":\"window\",\"fullscreen\":true}" : L"{\"version\":1,\"type\":\"window\",\"fullscreen\":false}");
     }
+    double Zoom() const {
+        if (!fullscreen && referenceWidth > 0 && referenceHeight > 0)
+            return ui::CalculateManagerZoom(MulDiv(referenceWidth,96,referenceDpi),
+                MulDiv(referenceHeight,96,referenceDpi),interfaceScale);
+        RECT client{}; GetClientRect(hwnd,&client);
+        const double dpi = static_cast<double>(verificationRasterDpi ? verificationRasterDpi : GetDpiForWindow(hwnd))/96.0;
+        return ui::CalculateOriginalZoom(static_cast<int>(std::lround(client.right/dpi)),
+            static_cast<int>(std::lround(client.bottom/dpi)));
+    }
+    void RememberScaleReference(int width,int height,int dpi) {
+        referenceWidth=MulDiv(width,75,interfaceScale);
+        referenceHeight=MulDiv(height,75,interfaceScale);
+        referenceDpi=dpi>0?dpi:96;
+    }
+    bool SetScale(int percent) {
+        if (percent<50 || percent>75 || closing) return false;
+        if (percent==interfaceScale) return true;
+        if (fullscreen) {
+            const auto restored=ui::ScaleManagerWindowBounds({windowed.left,windowed.top,
+                MulDiv(referenceWidth,windowedDpi,referenceDpi),
+                MulDiv(referenceHeight,windowedDpi,referenceDpi)},percent);
+            windowed={restored.x,restored.y,restored.x+restored.width,restored.y+restored.height};
+            interfaceScale=percent;
+            return true;
+        }
+        const int dpi=verificationRasterDpi?static_cast<int>(verificationRasterDpi):static_cast<int>(GetDpiForWindow(hwnd));
+        const auto bounds=ui::ScaleManagerWindowBounds({0,0,
+            MulDiv(referenceWidth,dpi,referenceDpi),MulDiv(referenceHeight,dpi,referenceDpi)},percent);
+        const int previous=interfaceScale;
+        interfaceScale=percent;
+        resizingInterface=true;
+        const bool applied=SetWindowPos(hwnd,nullptr,0,0,bounds.width,bounds.height,
+            SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOOWNERZORDER)!=FALSE;
+        resizingInterface=false;
+        if (!applied) interfaceScale=previous;
+        Layout();
+        return applied;
+    }
     void Layout() {
         if (!hwnd || closing || IsIconic(hwnd)) return;
         RECT client{}; GetClientRect(hwnd, &client);
         const double dpi = static_cast<double>(verificationRasterDpi?verificationRasterDpi:GetDpiForWindow(hwnd))/96.0;
-        const double zoom = ui::CalculateOriginalZoom(static_cast<int>(std::lround(client.right / dpi)), static_cast<int>(std::lround(client.bottom / dpi)));
-        if (controller) { controller->put_Bounds(client); controller->put_ZoomFactor(zoom); }
+        const double zoom = Zoom();
+        if (controller) controller->SetBoundsAndZoomFactor(client,zoom);
         // CSS owns the original 34px radius. Preserve its coverage alpha all
         // the way to DWM instead of clipping it again with a binary HRGN.
         ConfigureRoundedWindow(hwnd,fullscreen?0.f:static_cast<float>(34.0*zoom*dpi),true);
     }
     void StartSuspend(std::uint32_t generation) {
-        if (closing || suspendInFlight || !lifecycleView) return;
+        if (closing || suspendInFlight) return;
+        if(!lifecycleView){ApplyLifecycleActions(lifecycle.OnSuspendCompleted(generation,false));return;}
         suspendInFlight = true;
         if (memoryView) memoryView->put_MemoryUsageTargetLevel(
             COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
@@ -280,12 +369,17 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             using Type = ui::WebViewLifecycle::Action::Type;
             switch (action.type) {
             case Type::NotifyVisibility:
+                if(hwnd){
+                    if(action.visible)KillTimer(hwnd,kCleanupTimeout);
+                    else SetTimer(hwnd,kCleanupTimeout,2000,nullptr);
+                }
                 if (!action.visible && visibilityHandler) visibilityHandler(false);
                 Post(std::wstring(L"{\"version\":1,\"type\":\"visibility\",\"visible\":")+
                     (action.visible ? L"true" : L"false")+L",\"generation\":"+
                     std::to_wstring(action.generation)+L"}");
                 break;
             case Type::TrySuspend:
+                if(hwnd)KillTimer(hwnd,kCleanupTimeout);
                 StartSuspend(action.generation);
                 break;
             case Type::TrimWorkingSet:
@@ -310,7 +404,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             MONITORINFO monitor{}; monitor.cbSize = sizeof(monitor);
             GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
             windowedWorkArea = monitor.rcWork;
-            windowedDpi = static_cast<int>(GetDpiForWindow(hwnd));
+            windowedDpi = verificationRasterDpi?static_cast<int>(verificationRasterDpi):static_cast<int>(GetDpiForWindow(hwnd));
             fullscreen = true;
             SetWindowPos(hwnd, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
                 monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top, SWP_NOOWNERZORDER);
@@ -319,8 +413,10 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             MONITORINFO monitor{}; monitor.cbSize = sizeof(monitor);
             GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
             const auto asBounds = [](const RECT& r) { return ui::PageBounds{r.left, r.top, r.right-r.left, r.bottom-r.top}; };
+            const int currentDpi=verificationRasterDpi?static_cast<int>(verificationRasterDpi):static_cast<int>(GetDpiForWindow(hwnd));
             const auto restored = ui::RestoreOriginalWindowBounds(asBounds(windowed), asBounds(windowedWorkArea),
-                asBounds(monitor.rcWork), windowedDpi, static_cast<int>(GetDpiForWindow(hwnd)));
+                asBounds(monitor.rcWork),windowedDpi,currentDpi);
+            RememberScaleReference(restored.width,restored.height,currentDpi);
             SetWindowPos(hwnd, nullptr, restored.x, restored.y, restored.width, restored.height, SWP_NOZORDER | SWP_NOOWNERZORDER);
         }
         Layout(); NotifyWindow();
@@ -391,6 +487,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         // The page sends ready only after its first-view assets and layout are
         // prepared. Keep the native loading surface offscreen until then.
         if(command==C::Ready&&!closing&&hwnd) {
+            Startup("page-ready");
             ShowWindow(hwnd,SW_SHOWNORMAL);UpdateWindow(hwnd);
         }
         if(command==C::Ready && verification && !closing && view && !verificationReadyScript.empty()) {
@@ -438,7 +535,8 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         if (FAILED(hr)) { Fail(L"WebView2 Runtime 版本过旧", hr); return; }
         lifecycleView.CopyFrom(mapped.Get());
         view->QueryInterface(InterfaceId(kWebView19Id), reinterpret_cast<void**>(memoryView.Put()));
-        const auto root = ExecutableDirectory() / L"ui";
+        Startup("controller-ready");
+        const auto& root = uiDirectory;
         hr = mapped->SetVirtualHostNameToFolderMapping(L"lume.local", root.c_str(), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
         if(SUCCEEDED(hr)&&!wallpaperMediaDirectory.empty()) {
             hr=mapped->SetVirtualHostNameToFolderMapping(L"lume-wallpaper.local",
@@ -549,7 +647,10 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         auto completed = Handler<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>(
             L"{d33a35bf-1c49-4f98-93ab-006e0533fe1c}", [weak](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) {
                 BOOL success = FALSE; args->get_IsSuccess(&success);
-                if (!success) if (const auto self = weak.lock()) self->Fail(L"界面资源加载失败", E_FAIL);
+                if(const auto self=weak.lock()){
+                    self->Startup(success?"navigation-complete":"navigation-failed");
+                    if(!success)self->Fail(L"界面资源加载失败", E_FAIL);
+                }
                 return S_OK;
             });
         hr = view->add_NavigationCompleted(completed.Get(), &completedToken);
@@ -560,8 +661,33 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     }
     void Initialize() {
         const auto directory = ExecutableDirectory();
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(directory / L"ui" / L"index.html", ec)) { Fail(L"缺少 ui/index.html", HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)); return; }
+        Startup("integrity-check");
+        const auto profile = ProfileDirectory(verification);
+        const auto cache=profile.empty()?std::filesystem::path{}:
+            profile.parent_path()/L"UiRecovery"/BuiltUiIdentity();
+        try{integrityTask=StartIntegrityTask(directory,cache,verification);}
+        catch(...){Fail(L"无法启动界面文件检查",E_FAIL);return;}
+        if(!SetTimer(hwnd,kIntegrityPoll,50,nullptr)){
+            integrityTask.reset();Fail(L"无法等待界面文件检查",HRESULT_FROM_WIN32(GetLastError()));return;
+        }
+        CompleteIntegrity();
+    }
+    void CompleteIntegrity() {
+        if(closing||!integrityTask||!integrityTask->done.load())return;
+        const auto integrity=integrityTask->result;integrityTask.reset();KillTimer(hwnd,kIntegrityPoll);
+        const auto directory=ExecutableDirectory();
+        const auto profile=ProfileDirectory(verification);
+        if(integrity.directory.empty()){
+            if(verification)std::cerr<<"UI integrity failed: "<<std::filesystem::path(integrity.failedFile).u8string()
+                <<" damaged="<<integrity.damaged<<'\n';
+            const auto description=L"界面文件损坏或缺失："+integrity.failedFile;
+            Fail(description.c_str(),HRESULT_FROM_WIN32(ERROR_CRC),
+                L"自动恢复未完成，请使用同版本或更新的 Lume 安装包覆盖安装。账户、设置和壁纸数据可保留。");return;
+        }
+        uiDirectory=integrity.directory;
+        Startup(integrity.recovered?"ui-recovered":"ui-verified");
+        diag::Log("webview-startup",std::string(integrity.recovered?"ui-recovered":"ui-verified")+
+            " files="+std::to_string(BuiltUiManifest().size())+" damaged="+std::to_string(integrity.damaged));
         loader = LoadLibraryExW((directory / L"WebView2Loader.dll").c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!loader) { Fail(L"无法加载 WebView2Loader.dll", HRESULT_FROM_WIN32(GetLastError())); return; }
         using CreateEnvironment = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler*);
@@ -569,14 +695,17 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         CreateEnvironment create = nullptr; static_assert(sizeof(create) == sizeof(address));
         std::memcpy(&create, &address, sizeof(create));
         if (!create) { Fail(L"WebView2Loader 导出不完整", E_NOINTERFACE); return; }
-        const auto profile = ProfileDirectory(verification);
         if (profile.empty()) { Fail(L"无法定位页面数据目录", E_FAIL); return; }
+        if(!SetTimer(hwnd,kStartupTimeout,15000,nullptr)){
+            Fail(L"无法初始化界面启动期限",HRESULT_FROM_WIN32(GetLastError()));return;
+        }
         // Strong ownership during asynchronous creation; event subscriptions below use weak ownership.
         auto environmentReady = Handler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
             L"{4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d}", [self = shared_from_this()](HRESULT result, ICoreWebView2Environment* created) {
                 if (self->closing) return S_OK;
                 if (FAILED(result) || !created) { self->Fail(L"WebView2 Runtime 启动失败", result); return S_OK; }
                 self->environment.CopyFrom(created);
+                self->Startup("environment-ready");
                 auto controllerReady = Handler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, HRESULT, ICoreWebView2Controller*>(
                     L"{6c4819f3-c9b7-4260-8127-c9f5bde7f68c}", [self](HRESULT hr, ICoreWebView2Controller* controller) {
                         if (self->closing) { if (controller) controller->Close(); return S_OK; }
@@ -602,6 +731,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     if (!state) return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
     case WM_SIZE:
+        if (state->resizingInterface) { state->Layout(); return 0; }
         if (wparam == SIZE_MINIMIZED) {
             if (state->controller) state->controller->put_IsVisible(FALSE);
             state->ApplyLifecycleActions(state->lifecycle.OnHidden());
@@ -616,7 +746,10 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     case WM_DPICHANGED: {
         auto* rect = reinterpret_cast<RECT*>(lparam);
         if (state->fullscreen) state->FitFullscreenMonitor();
-        else SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        else {
+            state->RememberScaleReference(rect->right-rect->left,rect->bottom-rect->top,HIWORD(wparam));
+            SetWindowPos(hwnd,nullptr,rect->left,rect->top,rect->right-rect->left,rect->bottom-rect->top,SWP_NOZORDER|SWP_NOACTIVATE);
+        }
         state->Layout(); return 0;
     }
     case WM_MOUSEACTIVATE:
@@ -673,7 +806,11 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
             ReleaseCapture(); SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
         }
         return 0;
-    case WM_TIMER: if (wparam == kStartupTimeout && !state->ready) state->Fail(L"界面初始化超时", HRESULT_FROM_WIN32(ERROR_TIMEOUT)); return 0;
+    case WM_TIMER:
+        if(wparam==kIntegrityPoll)state->CompleteIntegrity();
+        else if(wparam==kCleanupTimeout){KillTimer(hwnd,kCleanupTimeout);state->ApplyLifecycleActions(state->lifecycle.OnCleanupTimeout());}
+        else if (wparam == kStartupTimeout && !state->ready) state->Fail(L"界面初始化超时", HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
         PAINTSTRUCT paint{}; auto target = BeginPaint(hwnd, &paint); RECT rect{}; GetClientRect(hwnd, &rect);
@@ -691,7 +828,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
         direct_write::Draw(dc, state->error, rect, RGB(225, 225, 225), style);
         RECT client{};GetClientRect(hwnd,&client);
         const double dpi=static_cast<double>(GetDpiForWindow(hwnd))/96.0;
-        const auto zoom=ui::CalculateOriginalZoom(static_cast<int>(std::lround(client.right/dpi)),static_cast<int>(std::lround(client.bottom/dpi)));
+        const auto zoom=state->Zoom();
         buffer.Present(state->fullscreen?0.f:static_cast<float>(34*zoom*dpi));
         EndPaint(hwnd, &paint); return 0;
     }
@@ -754,13 +891,17 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
         bounds.x+=(bounds.width-width)/2;bounds.y+=(bounds.height-height)/2;
         bounds.width=width;bounds.height=height;
     }
+    state_->interfaceScale=interfaceScale_;
+    state_->referenceWidth=static_cast<int>(std::lround(bounds.width*scale));
+    state_->referenceHeight=static_cast<int>(std::lround(bounds.height*scale));
+    state_->referenceDpi=static_cast<int>(openDpi);
+    const auto scaled=ui::ScaleManagerWindowBounds({0,0,state_->referenceWidth,state_->referenceHeight},interfaceScale_);
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW, kClassName, L"Lume", WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
         area.left + static_cast<int>(std::lround(bounds.x*scale)), area.top + static_cast<int>(std::lround(bounds.y*scale)),
-        static_cast<int>(std::lround(bounds.width*scale)), static_cast<int>(std::lround(bounds.height*scale)), nullptr, nullptr, instance, state_.get());
+        scaled.width,scaled.height,nullptr,nullptr,instance,state_.get());
     if (!hwnd) { state_.reset(); CoUninitialize(); return 1; }
     state_->Layout();
-    if(SetTimer(hwnd,kStartupTimeout,15000,nullptr))state_->Initialize();
-    else state_->Fail(L"无法初始化界面启动期限",HRESULT_FROM_WIN32(GetLastError()));
+    state_->Initialize();
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         if (!message.hwnd && wakeMessage_ && message.message == wakeMessage_ && wakeHandler_) {
@@ -802,6 +943,12 @@ void WebViewPageWindow::ConfigureApplicationCommands(ApplicationCommandHandler h
 }
 void WebViewPageWindow::ConfigureVisibility(VisibilityHandler handler) {
     visibilityHandler_=std::move(handler);
+}
+bool WebViewPageWindow::SetInterfaceScale(int percent) {
+    if (percent<50 || percent>75) return false;
+    if (state_ && state_->hwnd && !state_->SetScale(percent)) return false;
+    interfaceScale_=percent;
+    return true;
 }
 void WebViewPageWindow::RequestClose() { if (state_ && state_->hwnd) PostMessageW(state_->hwnd, WM_CLOSE, 0, 0); }
 HWND WebViewPageWindow::Handle() const { return state_?state_->hwnd:nullptr; }

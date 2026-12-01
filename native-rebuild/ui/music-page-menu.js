@@ -67,6 +67,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
   let open = '';
   let preferences = null;
   let background = null;
+  let fullscreen = false;
 
   // Inner markup only. The panel element itself is created once by show() and
   // re-filled in place: assigning the whole panel markup into panel.innerHTML
@@ -93,11 +94,13 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
         <span class="MusicCardMenuValue">${escape(background?.name || '无')}</span>
       </button>
       <div class="MusicCardMenuList MusicCardMenuBackground" id="music-card-menu-background" hidden>
-        <button type="button" role="menuitem" data-music-card-menu-background="choose">自选背景</button>
+        <button type="button" role="menuitem" data-music-card-menu-background="choose">从电脑选择图片或视频</button>
+        <button type="button" role="menuitem" data-music-card-menu-background="local">Lume 本地壁纸</button>
         <button type="button" role="menuitem" data-music-card-menu-background="clear"
-          ${background?.id ? '' : 'disabled'}>清除背景</button>
+          ${background?.id ? '' : 'disabled'}>无（透出桌面壁纸）</button>
       </div>
       <div class="MusicCardMenuDivider" role="separator"></div>
+      <button class="MusicCardMenuAction" type="button" role="menuitem" data-music-card-menu-action="${fullscreen?'restore-card':'desktop-fullscreen'}">${fullscreen?'还原为卡片':'全屏桌面歌词'}</button>
       <button class="MusicCardMenuAction" type="button" role="menuitem" data-music-card-menu-action="settings">打开音乐设置</button>
       <button class="MusicCardMenuAction" type="button" role="menuitem" data-music-card-menu-action="close">关闭卡片</button>`;
   };
@@ -260,7 +263,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
     if (action) {
       event.preventDefault();
       const name = action.dataset.musicCardMenuAction;
-      if (name === 'close') hide();
+      if (['close','desktop-fullscreen','restore-card'].includes(name)) hide();
       onCommand?.(name);
     }
   });
@@ -280,6 +283,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
       preferences = next || null;
       refresh();
     },
+    setFullscreen(value) { fullscreen=value===true;refresh(); },
     setBackground(next) {
       background = next || null;
       if (!panel) return;

@@ -1,14 +1,12 @@
 #include "apps/shell/desktop_application.h"
+#include "apps/shell/desktop_service_lifecycle.h"
 #include "platform/windows/text_util.h"
-#include "platform/windows/clipboard/clipboard_history.h"
-#include "platform/windows/organizer/organizer_icons.h"
-#include "platform/windows/organizer/organizer_icon_client.h"
-#include "platform/windows/organizer/shell_drag.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/ui_stall_trace.h"
 #include "apps/shell/calendar_session.h"
 #include "platform/windows/music_desktop_controls.h"
-#include "platform/windows/calendar/calendar_todo_editor.h"
+#include "platform/windows/calendar/todo_sheet_window.h"
+#include "platform/windows/control_center/control_center_window.h"
 #include "core/todo/todo_time.h"
 #include "apps/shell/performance_session.h"
 #include "apps/shell/spectrum_session.h"
@@ -22,15 +20,20 @@
 #include "apps/shell/taskbar_session.h"
 #include "apps/shell/minimize_animation_session.h"
 #include "apps/shell/music_preferences_session.h"
+#include "apps/shell/music_library_coordinator.h"
 #include "apps/shell/notes_session.h"
 #include "core/settings/json_settings_codec.h"
 #include "core/settings/settings_store.h"
 #include "apps/shell/diagnostic_operations.h"
-#include "apps/shell/diagnostic_report.h"
+#include "apps/shell/diagnostic_job_session.h"
 #include "apps/shell/self_check.h"
 #include "core/application_settings/application_settings.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "apps/shell/island_adapter.h"
+#include "apps/shell/island_media_adapter.h"
+#include "apps/shell/material_capture_permission.h"
+#include "apps/shell/material_capture_permission_session.h"
+#include "apps/shell/todo_board.h"
 #include "apps/shell/external_lyrics.h"
 #include "core/ui/clock_page_state.h"
 #include "core/ui/system_feature_page_commands.h"
@@ -40,6 +43,8 @@
 #include "platform/windows/music_login_diagnosis.h"
 #include "platform/windows/music_score_source.h"
 #include "platform/windows/lx_sync_runner.h"
+#include "apps/shell/music_page_session.h"
+#include "platform/windows/clipboard/clipboard_history.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/reminder/local_reminder_runtime.h"
 #include "platform/windows/shell_activation.h"
@@ -50,7 +55,6 @@
 #include <deque>
 #include <set>
 #include <map>
-#include <mutex>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -59,9 +63,8 @@
 #include <thread>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <shobjidl.h>
 #include <utility>
-#include "core/ui/utf8_convert.h"
+#include <type_traits>
 
 namespace lume::shell {
 using namespace platform::windows;
@@ -137,6 +140,22 @@ UpdateNotificationOptions UpdateOptions(const DesktopApplicationOptions& options
 }
 }
 struct DesktopApplication::State {
+    void DrainMaterialCapturePermission() {
+        const auto result=materialPermission.Drain();
+        if(exiting||!result)return;
+        if(result->native)DispatchNativeMaterial(*result->native,true);
+        else Dispatch(result->command,true,result->target);
+    }
+    void DispatchNativeMaterial(NativeMaterialRequest request,bool permissionChecked=false){
+        if(exiting)return;
+        if(!permissionChecked&&materialPermission.Defer(request,thread,options.verification))return;
+        if(request.target==NativeMaterialTarget::Note){
+            if(const auto message=notes.HandleMaterialSelection(request))Post(*message);
+        } else if(request.target==NativeMaterialTarget::MusicDesktop){
+            if(const auto message=musicDesktop.HandleMaterialSelection(request))Post(*message);
+        }
+        Wake();
+    }
     // The calendar's todo form, opened from the island below the capsule. It
     // writes through the shared TodoSession, so every todo view refreshes.
     void OpenIslandTodoEditor(const std::string& id,calendar::Date day){
@@ -180,34 +199,6 @@ struct DesktopApplication::State {
         if(!dockCover)return std::nullopt;
         return NowPlaying{media->app,dockCover};
     }
-    QuotaSessionOptions QuotaOptions() {
-        QuotaSessionOptions value;
-        // The key lives beside every other setting; the file itself is the
-        // DPAPI blob, never plaintext.
-        if(!options.musicPreferencesPath.empty()) {
-            const auto directory=std::filesystem::u8path(options.musicPreferencesPath).parent_path();
-            value.keyPath=(directory/L"deepseek-key.bin").u8string();
-        }
-        value.verification=options.verification;
-        value.wake=[this]{Wake();};
-        return value;
-    }
-    WorkBuddySessionOptions WorkBuddyOptions() {
-        WorkBuddySessionOptions value;
-        if(!options.musicPreferencesPath.empty()) {
-            const auto directory=std::filesystem::u8path(options.musicPreferencesPath).parent_path();
-            value.storePath=(directory/L"workbuddy-accounts.bin").u8string();
-        }
-        value.verification=options.verification;
-        value.wake=[this]{Wake();};
-        return value;
-    }
-    // Where the shelf keeps its history. Next to the other per-user settings so
-    // a diagnostic report can find it, and so it survives a restart.
-    std::filesystem::path ClipboardPath() const {
-        if(options.musicPreferencesPath.empty()) return {};
-        return std::filesystem::u8path(options.musicPreferencesPath).parent_path()/L"clipboard-history.txt";
-    }
     DynamicIslandSessionOptions IslandOptions() {
         DynamicIslandSessionOptions value;
         value.preferencesPath=options.dynamicIslandPreferencesPath;
@@ -231,6 +222,83 @@ struct DesktopApplication::State {
             value.externalSetPlaying=[this](bool playing){systemMedia.SetPlaying(playing);};
         }
         value.openSettings=[this]{Open(ManagerPage::DynamicIsland);};
+        // 本 fork：音乐卡上的拖动进度 / 音量 / 钉住。
+        // 命令都走 musicCommands，与页面上的同一套动作汇合，播放器只有一处状态。
+        value.musicSeekTo=[this](double seconds){
+            const auto snapshot=music.Snapshot();
+            if(exiting||!snapshot.current)return;
+            if(!(seconds>=0.0))return;
+            ui::MusicPageCommand command;command.session=snapshot.session;
+            command.id=snapshot.current->id;
+            command.action=ui::MusicAction::Seek;
+            command.position=seconds;
+            musicCommands.push_back(command);Wake();
+        };
+        value.musicSetVolume=[this](double volume){
+            const auto snapshot=music.Snapshot();
+            if(exiting||!(volume>=0.0)||!(volume<=1.0))return;
+            ui::MusicPageCommand command;command.session=snapshot.session;
+            command.action=ui::MusicAction::SetVolume;
+            command.volume=volume;
+            musicCommands.push_back(command);Wake();
+        };
+        value.musicSetPinned=[this](bool pinned){
+            islandPinned=pinned;
+            PostCurrentState();
+        };
+        value.musicPinned=[this]{return islandPinned;};
+        value.musicVolume=[this]{
+            const auto snapshot=music.Snapshot();
+            return snapshot.volume;
+        };
+        value.musicMuted=[this]{
+            const auto snapshot=music.Snapshot();
+            return snapshot.muted;
+        };
+        // 本 fork 新增：架子卡片的数据。只把已经压成一行的文本交给会话，
+        // 剪贴板本身只在宿主线程里读。
+        value.shelfRows=[this]{
+            std::vector<platform::windows::IslandShelfRow> rows;
+            for(const auto& entry:clipboardHistory.Rows()){
+                platform::windows::IslandShelfRow row;
+                row.id=entry.id;
+                row.line=platform::windows::clipboard::ToLine(entry.text,60);
+                row.pinned=entry.pinned;
+                rows.push_back(std::move(row));
+            }
+            return rows;
+        };
+        value.shelfCopy=[this](std::uint64_t id){
+            for(const auto& entry:clipboardHistory.Rows()){
+                if(entry.id!=id)continue;
+                platform::windows::clipboard::CopyToClipboard(entry.text);
+                return;
+            }
+        };
+        // 本 fork：清空剪贴板历史（卡片上的「清空」）。
+        value.shelfClear=[this]{
+            clipboardHistory.Clear();
+            if(clipboardWriter)clipboardWriter->Schedule();
+            PostCurrentState();
+        };
+        // 本 fork：切换置顶。钉住的行不会被滚动上限挤掉，重启后也还在。
+        value.shelfPin=[this](std::uint64_t id){
+            if(!clipboardHistory.TogglePin(id))return;
+            if(clipboardWriter)clipboardWriter->Schedule();
+            PostCurrentState();
+        };
+        // 本 fork：删除单条。
+        value.shelfRemove=[this](std::uint64_t id){
+            if(!clipboardHistory.Remove(id))return;
+            if(clipboardWriter)clipboardWriter->Schedule();
+            PostCurrentState();
+        };
+        value.previewWallpaper=[] {
+            wchar_t executable[32768]{};
+            const auto length=GetModuleFileNameW(nullptr,executable,32768);
+            if(!length||length>=32768)return std::wstring{};
+            return (std::filesystem::path(executable).parent_path()/L"ui/assets/island-preview/forest.jpg").wstring();
+        };
         // Same store as the calendar and today todo widgets: reads go to it on
         // demand and toggles dispatch through it, so every view stays in sync.
         value.todos.forDay=[this](calendar::Date day){return exiting?std::vector<platform::windows::IslandTodo>{}:islandTodos.ForDay(day);};
@@ -245,11 +313,15 @@ struct DesktopApplication::State {
         // Weather page: a bounded projection of the weather component's current
         // reading. Reads are on demand, so the island adds no fetching of its own.
         value.weather=[this]{return exiting?dynamic_island::Weather{}:IslandWeather(weather.Reading());};
+        value.weatherUpdatedAt=[this]{
+            const auto reading=weather.Reading();
+            if(exiting||!reading.snapshot)return std::uint64_t{0};
+            const auto& data=*reading.snapshot;const auto observed=std::min(data.updatedAt,data.validAt);
+            return observed>0?static_cast<std::uint64_t>(observed):std::uint64_t{0};
+        };
         value.openWeatherSettings=[this]{if(!exiting)Open(ManagerPage::Weather);};
+        value.openPerformanceSettings=[this]{if(!exiting)Open(ManagerPage::Performance);};
         value.weatherActive=[this](bool active){weather.SetSharedConsumer(active);};
-        // The page appears in the wheel only once a key is saved, so an unused
-        // feature does not take a stop away from the pages that work.
-        value.quotaAvailable=[this]{return !exiting&&quota.HasKey();};
         return value;
     }
     State(HINSTANCE instance,DesktopApplicationOptions options):instance(instance),options(std::move(options)),
@@ -291,31 +363,23 @@ struct DesktopApplication::State {
             [this]{Open(ManagerPage::Home);},[this]{Open(ManagerPage::Dock);},[this]{return visible;}),
         systemMedia(),
         dynamicIsland(instance, IslandOptions()),
-        quota(QuotaOptions()),
-        workbuddy(WorkBuddyOptions()),
+        // 本 fork：剪贴板历史落盘位置。构造时 options 已就绪。
         clipboardPath(ClipboardPath()),
         desktopIcons(instance,this->options.desktopIconsPreferencesPath,
             Notifier(ManagerPage::Icons),
             nullptr,this->options.verification&&this->options.verificationDesktopIcons?
                 this->options.verificationDesktopIcons:FindDesktopIconsTargets),
         taskbar(instance,TaskbarConfiguration(this->options),
-            [this](const std::wstring& message,bool attention){
-                Post(message);
-                if(attention)Open(ManagerPage::Taskbar);
-                // The runtime can change the preference on its own (a restart, a
-                // journal repair); the island follows whatever it settled on.
-                dynamicIsland.SetRevealOnEdge(taskbar.Preferences().revealOnEdge &&
-                    taskbar.Preferences().hideBehavior == taskbar::HideBehavior::AutoHide);
-                Wake();
-            },
+            Notifier(ManagerPage::Taskbar),
             nullptr,this->options.verification?this->options.verificationTaskbar:TaskbarRuntime::PortFactory{}),
         minimize(instance,this->options.minimizePreferencesPath,
             Notifier(ManagerPage::MinimizeAnimation),
             nullptr,AnimationScope(this->options)),
         applicationSettings(instance,SettingsOptions(this->options),
             [this](const std::wstring& message){
+                if(!applicationSettings.HasWork())window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
                 Post(message);
-                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
+                if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
             },
             [this](bool balanced){return wallpaper.SetBalancedMode(balanced);}),
         wallpaper(instance,WallpaperOptions(this->options,applicationSettings.BalancedMode(),
@@ -337,40 +401,35 @@ struct DesktopApplication::State {
                 if(exiting||command.session!=current.session||!current.current||command.id!=current.current->id)return;
                 musicCommands.push_back(command);Wake();
             },[this]{Open(ManagerPage::MusicDesktop);},
-            // A double-click on the widget cover toggles the desktop card: the
-            // same gesture opens it and puts it away again.
+            // 本 fork 新增：双击组件封面打开/收起桌面歌词卡片。
             [this]{ToggleMusicPage();}),
+        notes(instance,NotesSessionOptions{this->options.notesPath,this->options.notesWidgetPath,this->options.verification,nullptr,
+            Poster()}),
+        musicPreferences(std::filesystem::u8path(this->options.musicPreferencesPath),files),
+        musicFonts(MusicFontOptions(this->options,[this]{return SelectedFontFamilies();})),
+        // 本 fork 新增：桌面歌词大卡片。四个回调分别处理播放命令、偏好、
+        // 背景和打开设置页；卡片与管理器窗口共用同一队列和 revision。
         musicPage(instance,MusicPageSessionOptions{this->options.musicPagePath,this->options.verification,&files},
             [this](const ui::MusicPageCommand& command){
                 const auto current=music.Snapshot();
                 if(exiting||command.session!=current.session||!current.current||command.id!=current.current->id)return;
                 musicCommands.push_back(command);Wake();
             },
-            // The card's menu edits the same preferences the manager window does,
-            // so both surfaces share one queue and one revision. The reply goes
-            // back to the card as well: it carries the new revision, and without
-            // it the card would keep quoting a stale revision and every save
-            // after the first would be rejected as a conflict.
             [this](const ui::MusicPreferencesCommand& command){
                 if(exiting)return;
                 const auto reply=musicPreferences.HandlePage(command);
                 Post(reply);
                 if(musicPage.IsOpen()){
-                    // Remember it as delivered, or the next tick would see a
-                    // difference and push the same frame again.
+                    // 记为已送达，否则下一个 tick 会看到差异又把同一帧发一遍。
                     musicPagePreferencesSent=reply;
                     musicPage.Post(reply);
                 }
                 Wake();
             },
-            // Background media is a separate session with its own revision; the
-            // card's choice travels the same path as the main window's. The card
-            // also has to be marked visible while it owns the surface, or the
-            // session refuses its own choose/select operations.
             [this](const ui::MusicBackgroundCommand& command){
                 if(exiting)return;
                 if(musicPage.IsOpen())musicBackground.SetVisible(true);
-                const auto reply=musicBackground.HandlePage(command,window.Handle());
+                const auto reply=musicBackground.HandlePage(command,musicPage.IsOpen()?musicPage.Handle():window.Handle());
                 Post(reply);
                 if(musicPage.IsOpen()){
                     musicPageBackgroundSent=reply;
@@ -380,10 +439,6 @@ struct DesktopApplication::State {
             },
             [this]{if(!exiting)Open(ManagerPage::Music);},
             [this]{PushMusicPage();}),
-        notes(instance,NotesSessionOptions{this->options.notesPath,this->options.notesWidgetPath,this->options.verification,nullptr,
-            Poster()}),
-        musicPreferences(std::filesystem::u8path(this->options.musicPreferencesPath),files),
-        musicFonts(MusicFontOptions(this->options,[this]{return SelectedFontFamilies();})),
         updateNotifications(instance,UpdateOptions(this->options,[this](bool manual){return RequestUpdate(manual);},
             [this](const update_notification::Notice& notice){return PresentUpdate(notice);}),
             [this](bool manual){return RequestUpdate(manual);},[this]{Wake();}),
@@ -404,6 +459,7 @@ struct DesktopApplication::State {
             islandTodos.Changed();
             calendar.RefreshTodos();todayTodo.Refresh();dynamicIsland.RefreshTodos();
             if(remindersStarted)reminders.Refresh();
+            if(ready&&visible)Post(todoBoard.State());
         });
         window.ConfigureWallpaper(
             [this](const ui::WallpaperPageCommand& command){
@@ -421,23 +477,16 @@ struct DesktopApplication::State {
             [this](std::vector<std::wstring> paths){wallpaper.HandleDroppedFiles(std::move(paths));});
         window.ConfigureMusicDrop([this](std::vector<std::wstring> paths){
             if(!this->options.musicLibrary.root.empty()) {
-                if(!musicLibrary.Import(std::move(paths)))LibraryFailure("busy");
+                if(!musicLibrary.Import(std::move(paths)))musicLibraryCoordinator.Failure("busy");
             }
             else if(this->options.verification)music.ImportLocalFiles(std::move(paths));
         });
         window.ConfigureMusicFonts(musicFonts.AssetDirectory().wstring(),
             [this](std::wstring_view filename){return musicFonts.AssetSize(filename);});
-        window.ConfigureThreadWake(lume::window_ids::ShellWakeMessage,[this]{DrainMusic();});
+        window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
+        window.ConfigureThreadWake(lume::window_ids::ShellWakeMessage,[this]{DrainPendingWork();});
         window.ConfigureApplicationCommands([this](std::wstring_view message){
             if(exiting)return;
-            if(const auto workbuddyCommand=ParseWorkBuddyCommand(message)) {
-                HandleWorkBuddyCommand(*workbuddyCommand);
-                return;
-            }
-            if(const auto quotaCommand=ParseQuotaCommand(message)) {
-                HandleQuotaCommand(*quotaCommand);
-                return;
-            }
             if(const auto report=ParseDiagnosticReportCommand(message)) {
                 if(report->action=="open-logs")OpenLogFolder();
                 else if(report->action=="copy")StartDiagnosticJob(DiagnosticJob::Copy,report->note);
@@ -450,10 +499,16 @@ struct DesktopApplication::State {
                 if(*diagnosticsAction==diagnostics::Action::Clear)diagnosticOperations.Clear();
                 PostDiagnosticsState();
             } else if(const auto command=ui::ParseApplicationSettingsPageJson(message)) {
+                if(command->action==ui::ApplicationSettingsAction::PreviewInterfaceScale) {
+                    window.SetInterfaceScale(command->scalePercent);
+                    return;
+                }
                 if(command->action==ui::ApplicationSettingsAction::CheckUpdate&&updateNotifications.RequestManual()) {
                     if(!exiting)Post(applicationSettings.State());
                 } else if(const auto reply=applicationSettings.HandlePage(*command,window.Handle()))Post(*reply);
             } else if(const auto accountCommand=ui::ParseAccountPageJson(message))account.HandlePage(*accountCommand,window.Handle());
+            else if(const auto notificationReply=dynamicIsland.HandleNotifications(message))Post(*notificationReply);
+            else if(const auto boardReply=todoBoard.Handle(message))Post(*boardReply);
             else if(const auto providerCommand=ParseMusicProviderAccountCommand(message)) {
                 Post(musicAccounts.HandlePage(*providerCommand));
                 musicOnline.AccountsChanged();
@@ -462,13 +517,16 @@ struct DesktopApplication::State {
                 Post(musicOnline.HandlePage(*onlineCommand));
             }
             else if(const auto libraryCommand=ui::ParseMusicLibraryCommand(message)) {
-                LibraryCommand(*libraryCommand);
+                musicLibraryCoordinator.Command(*libraryCommand);
             }
             else if(const auto replies=NotesReply(message)) {
                 for(const auto& reply:*replies)Post(reply);
             }
             else if(const auto reply=musicDesktop.HandleMessage(std::wstring(message))) {
                 Post(*reply);
+            }
+            else if(const auto componentReply=musicPage.HandleComponentMessage(std::wstring(message))) {
+                Post(*componentReply);ApplyMusicComponentVisibility();
             }
             else if(const auto pageReply=musicPage.HandleMessage(std::wstring(message))) {
                 Post(*pageReply);
@@ -501,14 +559,30 @@ struct DesktopApplication::State {
                 Wake();
             }
         });
+        const MaterialSelectionHandler selectMaterial=[this](ui::PageCommand command,HWND source){Dispatch(command,false,source);};
+        const NativeMaterialSelectionHandler selectNativeMaterial=[this](NativeMaterialRequest request){DispatchNativeMaterial(std::move(request));};
+        notes.SetMaterialSelectionHandler(selectNativeMaterial);
+        musicDesktop.SetMaterialSelectionHandler(selectNativeMaterial);
+        calendar.SetMaterialSelectionHandler(selectMaterial);
+        performance.SetMaterialSelectionHandler(selectMaterial);
+        almanac.SetMaterialSelectionHandler(selectMaterial);
+        weather.SetMaterialSelectionHandler(selectMaterial);
+        todayTodo.SetMaterialSelectionHandler(selectMaterial);
+        organizer.SetMaterialSelectionHandler(selectMaterial);
+        dock.SetMaterialSelectionHandler(selectMaterial);
+        dynamicIsland.SetMaterialSelectionHandler(selectMaterial);
+        radial.SetMaterialSelectionHandler(selectMaterial);
         window.ConfigureVisibility([this](bool visible){
+            if(!visible)materialPermission.Cancel();
+            if(!visible)dynamicIsland.ReleasePreview();
             if(!visible){radial.CancelCapture();musicAccounts.CancelActive();musicOnline.Cancel();musicLibrary.SetVisible(false);musicFonts.Cancel();musicBackground.CancelActive();musicBackground.SetVisible(false);}
             if(visible && ready && !exiting) {PostCurrentState();updateNotifications.RetryPresentation();}
         });
+        ConfigureServiceLifecycle();
     }
     MusicSessionOptions PlaybackOptions() {
         auto value=MusicOptions(options,[this]{Wake();});
-        value.analysisActive=[this]{ return dynamicIsland.Running(); };
+        value.analysisActive=[this]{ return dynamicIsland.AnalysisActive(); };
         if(!value.resolveSource && !value.resolveAudioSource)value.resolveAudioSource=[this](const auto& track,auto quality,const auto& cancelled){
             return musicOnline.ResolveAudioSource(track,quality,cancelled);
         };
@@ -549,214 +623,6 @@ struct DesktopApplication::State {
         value.notify=[this](const auto& state){if(!exiting)Post(state);};
         value.wake=[this]{Wake();};
         return value;
-    }
-    // The desktop card opens over the desktop, like a widget, and remembers its
-    // own rectangle. Opening never blocks the shell: the page starts empty and
-    // asks for a snapshot once its script is live.
-    void ToggleMusicPage(){
-        if(exiting)return;
-        if(musicPage.IsOpen()){
-            // The card owned the background surface while it was up; the main
-            // window decides again next time it opens.
-            musicPage.Close();
-            musicBackground.SetVisible(false);
-            return;
-        }
-        // The window is brand new on every open, so nothing the previous card
-        // received may suppress this card's first send.
-        musicPageLyricsKey.clear();
-        musicPageLyricsSent=false;
-        // A new window has received nothing yet, and the previous card's exact
-        // strings must not suppress its first frame.
-        musicPagePreferencesSent.clear();
-        musicPageBackgroundSent.clear();
-        // The card draws the background, so the session has to consider itself
-        // in use before any choose/select arrives from the menu.
-        musicBackground.SetVisible(true);
-        if(musicPage.Open()){
-            musicPage.ConfigureMusicFonts(musicFonts.AssetDirectory().wstring(),
-                [this](std::wstring_view filename){return musicFonts.AssetSize(filename);});
-            PushMusicPage();
-        } else {
-            musicBackground.SetVisible(false);
-        }
-    }
-    // Keeps the card at the same revision as the widget and the manager window.
-    void PushMusicPage(const music::MusicSnapshot& snapshot){
-        if(!musicPage.IsOpen())return;
-        // Playback ticks several times a second; rebuilding the background state
-        // and preferences on each one would both flood the card and overwrite an
-        // edit the user is still making. Only the snapshot and lyric channel are
-        // per-frame; the other two follow their own revisions below.
-        const auto preferencesState=musicPreferences.State();
-        const auto backgroundState=musicBackground.State();
-        ui::MusicPageState page;
-        page.snapshot=snapshot;
-        page.pageOpen=true;
-        page.pageVisible=true;
-        // Same expression the manager window's music-state uses, so both views
-        // agree on the account line.
-        page.accountSignedIn=options.music.accountSignedIn ? options.music.accountSignedIn() : false;
-        musicPage.Post(ui::EncodeMusicPageState(page));
-        // Lyrics are only ever attempted once the document can accept a message:
-        // a send into a still-loading WebView is dropped, and marking that track
-        // as delivered would leave the card blank for the whole song.
-        if(snapshot.current && musicPage.Ready()){
-            const auto key=std::to_string(snapshot.session)+"\n"+snapshot.current->id;
-            if(musicPageLyricsKey!=key){
-                // New track: clear the stage at once so the previous song's lines
-                // do not keep scrolling under the new one while this fetches.
-                musicPageLyricsKey=key;
-                musicPageLyricsSent=false;
-                musicPage.Post(ui::EncodeMusicLyrics({snapshot.session,snapshot.current->id,{}}));
-            }
-            if(!musicPageLyricsSent){
-                const auto lines=music.CurrentLyrics();
-                // The first read starts a background fetch and returns empty; the
-                // completed lyrics arrive on a later tick and are sent then.
-                if(!lines.empty()){
-                    musicPageLyricsSent=true;
-                    musicPage.Post(ui::EncodeMusicLyrics({snapshot.session,snapshot.current->id,lines}));
-                }
-            }
-        }
-        if(!musicPage.Ready())return;
-        // Both of these carry a revision. Resending an unchanged one is wasted
-        // work, and resending a stale one while the card is mid-edit would put
-        // the value back the way it was.
-        if(preferencesState!=musicPagePreferencesSent){
-            musicPagePreferencesSent=preferencesState;
-            musicPage.Post(preferencesState);
-        }
-        if(backgroundState!=musicPageBackgroundSent){
-            musicPageBackgroundSent=backgroundState;
-            musicPage.Post(backgroundState);
-        }
-    }
-    void PushMusicPage(){PushMusicPage(music.Snapshot());}
-    // Runs on the UI thread; only the chosen directory crosses into the worker.
-    void ImportFolder() {
-        if(options.musicLibrary.root.empty()){LibraryFailure("unavailable");return;}
-        IFileOpenDialog* dialog=nullptr;
-        if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
-            LibraryFailure("unavailable");return;
-        }
-        DWORD dialogOptions=0;
-        if(SUCCEEDED(dialog->GetOptions(&dialogOptions)))
-            dialog->SetOptions(dialogOptions|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);
-        dialog->SetTitle(L"选择要导入的音乐文件夹");
-        std::wstring chosen;
-        const auto shown=dialog->Show(window.Handle());
-        // Cancelling the picker is not a failure; the page keeps its current state.
-        if(SUCCEEDED(shown)){
-            IShellItem* item=nullptr;
-            if(SUCCEEDED(dialog->GetResult(&item))){
-                PWSTR path=nullptr;
-                if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path)))chosen=path;
-                if(path)CoTaskMemFree(path);
-                item->Release();
-            }
-        }
-        dialog->Release();
-        if(FAILED(shown)||chosen.empty()){
-            if(FAILED(shown)&&shown!=static_cast<HRESULT>(0x800704C7L))LibraryFailure("unavailable");
-            return;
-        }
-        if(!musicLibrary.Import(std::vector<std::wstring>{chosen}))LibraryFailure("busy");
-    }
-    // The playlist and the destination live here, not in the page: the helper
-    // process is told both and nothing else crosses the boundary.
-    void ResolveLxSyncPaths() {
-        if(lxSyncScript.empty()) {
-            std::wstring module(32768,L'\0');
-            const auto length=GetModuleFileNameW(nullptr,module.data(),static_cast<DWORD>(module.size()));
-            if(length&&length<module.size()) {
-                module.resize(length);
-                lxSyncScript=(std::filesystem::path(module).parent_path()/L"lxsync.py").wstring();
-            }
-        }
-        if(lxSyncOutput.empty())lxSyncOutput=L"D:\\Music\\LX music";
-    }
-    void StartLxSync() {
-        ResolveLxSyncPaths();
-        if(lxSync.Running()){LibraryFailure("busy");return;}
-        lxSyncActive=true;
-        lxSyncState=nlohmann::json{{"active",true},{"stage","download"},{"done",0},{"total",0}};
-        PublishSyncProgress();
-        if(!lxSync.Start(lxSyncScript,lxSyncOutput)) {
-            lxSyncActive=false;
-            lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
-            PublishSyncProgress();
-            LibraryFailure("unavailable");
-        }
-    }
-    void DrainLxSync() {
-        try {
-            ApplyLxSyncEvents();
-        } catch(const std::exception& error) {
-            lume::platform::windows::diag::Log("music","lx-sync error "+std::string(error.what()));
-            lxSyncActive=false;
-            lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
-            LibraryFailure("unavailable");
-        }
-    }
-    void ApplyLxSyncEvents() {
-        for(const auto& event:lxSync.Drain()) {
-            if(event.finished) {
-                lxSyncActive=false;
-                lxSyncState=nlohmann::json{{"active",false},
-                    {"stage",event.stage.empty()?std::string("download"):event.stage},
-                    {"done",event.total},{"total",event.total}};
-                PublishSyncProgress();
-                if(event.failed) {LibraryFailure(event.error);continue;}
-                // Fresh files land on disk before the import, so the library
-                // sees them in the same pass that finished the download.
-                if(!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))LibraryFailure("busy");
-                continue;
-            }
-            lxSyncState=nlohmann::json{{"active",true},
-                {"stage",event.stage.empty()?std::string("download"):event.stage},
-                {"done",event.done},{"total",event.total}};
-            PublishSyncProgress();
-        }
-    }
-    void PublishSyncProgress() {
-        PublishLibraryState(Wide(musicLibraryState.dump(-1,' ',true)));
-    }
-    void LibraryCommand(const ui::MusicLibraryCommand& command) {
-        if(command.action=="visibility"){musicLibrary.SetVisible(command.visible);return;}
-        if(command.action=="import-folder"){ImportFolder();return;}
-        if(command.action=="sync-lx"){StartLxSync();return;}
-        if(options.musicLibrary.root.empty()){LibraryFailure("unavailable");return;}
-        bool accepted=false;
-        if(command.action=="snapshot")accepted=musicLibrary.Page();
-        else if(command.action=="page")accepted=musicLibrary.Page(command.offset,command.limit,command.query);
-        else if(command.action=="remove")accepted=musicLibrary.Remove(command.id);
-        else accepted=musicLibrary.Play(command.id,command.action=="play"?MusicLibraryPlaybackAction::Play:
-            command.action=="enqueue"?MusicLibraryPlaybackAction::Enqueue:MusicLibraryPlaybackAction::InsertNext);
-        if(!accepted)LibraryFailure("busy");
-    }
-    void LibraryFailure(const std::string& error) {
-        auto json=musicLibraryState;
-        json["error"]=error;
-        PublishLibraryState(Wide(json.dump(-1,' ',true)));
-    }
-    void PublishLibraryState(const std::wstring& state) {
-        auto json=nlohmann::json::parse(state);
-        json.erase("scope");
-        json["type"]="music-library-state";
-        json["revision"]=++musicLibraryRevision;
-        // Progress of the LX pull travels with every library state so the page
-        // keeps one authoritative snapshot instead of a second channel.
-        json["sync"]=lxSyncState;
-        // Artwork placeholders are native IDs, not URLs. Only explicit media leases leave the shell.
-        for(auto& track:json["tracks"]) {
-            const auto image=track.value("artwork",std::string{});
-            if(image.rfind("http://127.0.0.1:",0)!=0)track["artwork"]="";
-        }
-        musicLibraryState=json;
-        const auto utf8=json.dump(-1,' ',true);
-        Post(lume::ui::ToWide(utf8));
     }
     std::vector<std::string> SelectedFontFamilies() {
         std::vector<std::string> result;
@@ -799,7 +665,7 @@ struct DesktopApplication::State {
         const auto message=nlohmann::json{{"version",1},{"type","app-update-notice"},
             {"kind",kind},{"updateVersion",notice.kind==NoticeKind::Error?"":notice.version},
             {"error",notice.error},{"manual",notice.manual}}.dump(-1,' ',true);
-        Post(lume::ui::ToWide(message));
+        Post(std::wstring(message.begin(),message.end()));
         return !exiting;
     }
     // Every session callback that only forwards a state message to the page.
@@ -808,33 +674,61 @@ struct DesktopApplication::State {
     std::function<void(const std::wstring&,bool)> Notifier(std::optional<ManagerPage> page={}){
         return [this,page](const std::wstring& message,bool attention){Post(message);if(attention&&page)Open(*page);Wake();};
     }
-    // The desktop widgets, last to first: the same order on exit and in the destructor.
-    void ShutdownWidgets(){desktopIcons.Shutdown();organizer.Shutdown();weather.Shutdown();todayTodo.Shutdown();almanac.Shutdown();performance.Shutdown();spectrum.Shutdown();calendar.Shutdown();clock.Shutdown();}
-    void ShutdownApplicationServices(){
-        radial.Shutdown();
-        dock.Shutdown();
-        dynamicIsland.Shutdown();
-        quota.Shutdown();
-        workbuddy.Shutdown();
-        // The history is written on the way out so the next launch can offer it.
-        // Saving is best effort: a read-only profile must not block quitting.
-        if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
-        notes.Shutdown();
-        musicDesktop.Shutdown();
-        musicPage.Shutdown();
-        musicFonts.Shutdown();
-        if(musicLibraryRestored&&!options.musicLibrary.root.empty())musicLibrary.SaveQueue(music.Snapshot());
-        music.Shutdown();
-        musicLibrary.Shutdown();
-        musicOnline.Shutdown();
-        musicAccounts.Shutdown();
-        updateNotifications.Shutdown();applicationSettings.SetUpdateObserver({});
-        applicationSettings.Shutdown();account.Shutdown();
-        applicationSettings.FlushPreferences();
-        wallpaper.Shutdown();applicationSettings.JoinShutdown();
-        musicBackground.Shutdown();
+    void ConfigureServiceLifecycle(){
+        const auto start=[](auto& service){return [target=&service]{target->Restore();};};
+        const auto stop=[](auto& service){return [target=&service]{
+            if constexpr(std::is_same_v<decltype(target->Shutdown()),bool>)return target->Shutdown();
+            else {target->Shutdown();return true;}
+        };};
+        // Registration is startup order. Priorities preserve the production
+        // teardown order independently of how features are declared below.
+        lifecycle.Add({"wallpaper",150,start(wallpaper),stop(wallpaper),[this]{return wallpaper.HasWork();}});
+        lifecycle.Add({"clock",290,start(clock),stop(clock),[this]{return clock.Running();}});
+        lifecycle.Add({"calendar",280,start(calendar),stop(calendar),[this]{return calendar.Running();}});
+        lifecycle.Add({"performance",250,start(performance),stop(performance),[this]{return performance.Handle()!=nullptr;}});
+        lifecycle.Add({"spectrum",260,start(spectrum),stop(spectrum),[this]{return spectrum.Handle()!=nullptr;}});
+        lifecycle.Add({"almanac",240,start(almanac),stop(almanac),[this]{return almanac.Handle()!=nullptr;}});
+        lifecycle.Add({"today-todo",230,start(todayTodo),stop(todayTodo),[this]{return todayTodo.Handle()!=nullptr;}});
+        lifecycle.Add({"weather",220,start(weather),stop(weather),[this]{return weather.Handle()!=nullptr;}});
+        lifecycle.Add({"organizer",210,start(organizer),stop(organizer),[this]{return organizer.Handle()!=nullptr;}});
+        lifecycle.Add({"desktop-icons",200,start(desktopIcons),stop(desktopIcons),[this]{return desktopIcons.Running()||desktopIcons.HasRecovery();}});
+        lifecycle.Add({"taskbar",310,start(taskbar),stop(taskbar),[this]{return taskbar.HasWork()||(taskbar.Preferences().enabled&&taskbar.Preferences().transparentTaskbar);}});
+        lifecycle.Add({"minimize",300,[this]{if(options.minimizeVisible)minimize.Restore();},stop(minimize),[this]{return minimize.Running();}});
+        lifecycle.Add({"radial",30,[this]{if(options.radialVisible)radial.Restore();},stop(radial),[this]{return radial.Running();}});
+        lifecycle.Add({"dock",40,start(dock),stop(dock),[this]{return dock.Running()||dock.Snapshot().enabled;}});
+        lifecycle.Add({"island",50,[this]{
+            const bool english=applicationSettings.Preferences().language=="en";
+            dynamicIsland.SetEnglish(english);TodoSheetWindow::SetEnglish(english);ControlCenterWindow::SetEnglish(english);dynamicIsland.Restore();
+        },stop(dynamicIsland),[this]{return dynamicIsland.Running();}});
+        // 本 fork：剪贴板历史是每用户状态，在第一帧之前读回，卡片打开时就是上次的内容。
+        // 落盘失败不阻塞退出：只读配置目录时静默放弃。
+        // 读完之前不许写盘 —— 启动时主循环的那次采样早于本条 lifecycle，
+        // 那时 rows_ 还是空的，一 Save 就把整份历史覆盖成只剩刚抓到的一条。
+        lifecycle.Add({"clipboard-history",55,
+            [this]{if(!clipboardPath.empty())clipboardHistory.Load(clipboardPath);
+                   clipboardWriter=std::make_unique<lume::platform::windows::clipboard::HistoryWriter>(clipboardHistory,clipboardPath);
+                   clipboardHistoryReady=true;dynamicIsland.RefreshControls();},
+            [this]{const bool saved=!clipboardWriter||clipboardWriter->Flush();clipboardWriter.reset();return saved;},
+            []{return false;}});
+        lifecycle.Add({"music-background",170,start(musicBackground),stop(musicBackground),[this]{return musicBackground.HasWork();}});
+        lifecycle.Add({"music-library",110,[this]{if(!options.musicLibrary.root.empty())musicLibrary.Restore();},stop(musicLibrary),[this]{return musicLibrary.HasWork();}});
+        lifecycle.Add({"music-desktop",70,[this]{if(!options.musicDesktop.path.empty())musicDesktop.Restore();},stop(musicDesktop),[this]{return musicDesktop.Running();}});
+        lifecycle.Add({"notes",60,[this]{if(options.notesVisible)notes.Restore();},stop(notes),[this]{return notes.Active();}});
+        lifecycle.Add({"application-settings",142,start(applicationSettings),stop(applicationSettings),[this]{return applicationSettings.HasWork();}});
+        lifecycle.Add({"account",143,start(account),stop(account),[this]{return account.HasWork();}});
+        lifecycle.Add({"diagnostic-jobs",10,{},stop(diagnosticJobs),{}});
+        lifecycle.Add({"material-permission",20,{},[this]{materialPermission.Cancel();return true;},{}});
+        lifecycle.Add({"music-fonts",80,{},stop(musicFonts),{}});
+        lifecycle.Add({"music-save-queue",90,{},[this]{musicLibraryCoordinator.SaveQueue(music.Snapshot());return true;},{}});
+        lifecycle.Add({"music",100,{},stop(music),[this]{return music.HasWork();}});
+        lifecycle.Add({"music-online",120,{},stop(musicOnline),[this]{return musicOnline.HasWork();}});
+        lifecycle.Add({"music-accounts",130,{},stop(musicAccounts),[this]{return musicAccounts.HasWork();}});
+        lifecycle.Add({"update-notifications",140,{},[this]{updateNotifications.Shutdown();applicationSettings.SetUpdateObserver({});return true;},[this]{return updateNotifications.HasWork();}});
+        lifecycle.Add({"settings-flush",144,{},[this]{applicationSettings.FlushPreferences();return true;},{}});
+        lifecycle.Add({"settings-join",160,{},[this]{applicationSettings.JoinShutdown();return true;},{}});
+        lifecycle.Add({"reminders",180,{},stop(reminders),[this]{return reminders.HasWork();}});
     }
-    ~State(){todos->SetChanged({});ShutdownApplicationServices();reminders.Shutdown();minimize.Shutdown();taskbar.Shutdown();ShutdownWidgets();}
+    ~State(){todos->SetChanged({});lifecycle.Shutdown();}
     ReminderAppearance Appearance()const{
         const auto& p=calendar.Snapshot();ReminderAppearance out;
         const auto color=[](calendar::Rgba value){return RGB((value.rgb>>16)&255,(value.rgb>>8)&255,value.rgb&255);};
@@ -849,6 +743,256 @@ struct DesktopApplication::State {
             :L"{\"version\":1,\"type\":\"reminder-status\",\"available\":false}");
     }
     void Wake(){if(thread)PostThreadMessageW(thread,lume::window_ids::ShellWakeMessage,0,0);}
+    // ---- 剪贴板历史（本 fork 新增）-----------------------------------------
+    // 历史文件与其它音乐偏好同级；没有路径时不持久化，只保留本次会话的历史。
+    std::filesystem::path ClipboardPath() const {
+        if(options.musicPreferencesPath.empty()) return {};
+        return std::filesystem::u8path(options.musicPreferencesPath).parent_path()/L"clipboard-history.txt";
+    }
+    // 每次唤醒采样一次。序号只在有程序写入剪贴板时才变，所以没变化时几乎零开销。
+    void DrainClipboard(){
+        // 历史的 Load() 还没跑完就不能采样也不能写盘，否则刚抓的一条会顶掉
+        // 整份已有历史。
+        if(!clipboardHistoryReady) return;
+        // 所有唤醒入口共用节流，动画和播放通知不能耗尽同一条内容的重试预算。
+        const auto now=GetTickCount64();
+        if(now-lastClipboardPoll<400)return;
+        lastClipboardPoll=now;
+        const auto sequence = GetClipboardSequenceNumber();
+        if(sequence == clipboardSequence) return;
+        if(!clipboardEnabled) return;
+        // 本 fork：读失败不推进序号。
+        // 原来先记下序号再 Read()，读到 null 也不回退，这条内容就永久丢了
+        // （复制图片、复制文件、或剪贴板被别的监听程序占着时都会这样）。
+        // 现在失败就留着旧序号，下一轮 400ms 后再试；重试到头才放弃。
+        // 新序号拥有自己的重试预算，避免上一条失败拖累下一条。
+        if(clipboardRetrySequence!=sequence){clipboardRetrySequence=sequence;clipboardRetries=0;}
+        if(const auto entry = platform::windows::clipboard::Read()) {
+            clipboardSequence = sequence;
+            clipboardRetries = 0;
+            const auto added=clipboardHistory.Add(entry->text);
+            if(!added)return;
+            // 后台合并保存，UI 只更新内存和当前卡片。
+            if(clipboardWriter)clipboardWriter->Schedule();
+            // 新内容进列表后立刻让卡片重画，否则要等下一次别的状态变化。
+            dynamicIsland.RefreshControls();
+        } else {
+            // 约 40 轮（≈16 秒）还读不出来的，多半是这一条本来就不是文本
+            // （图片、文件），放弃它，免得同一个序号一直卡着重试。
+            if(++clipboardRetries > 40) {
+                clipboardSequence = sequence;
+                clipboardRetries = 0;
+            }
+        }
+    }
+
+    // ---- 桌面歌词大卡片（本 fork 新增）-------------------------------------
+    // 卡片开在桌面层，像组件一样记住自己的矩形。打开不阻塞壳层：页面先空着，
+    // 脚本就绪后再要快照。
+    void ToggleMusicPage(){
+        if(exiting)return;
+        if(musicPage.IsOpen()){
+            // 卡片在时背景表面归它所有；下次主窗口打开时再重新决定。
+            musicPage.Close();
+            musicBackground.SetVisible(false);
+            return;
+        }
+        // 每次打开都是新窗口，上一张卡片收到的内容不能抑制这一张的首帧。
+        musicPageLyricsKey.clear();
+        musicPageLyricsSent=false;
+        musicPagePreferencesSent.clear();
+        musicPageBackgroundSent.clear();
+        // 卡片自己画背景，所以在任何 choose/select 到达前就要标记为可见，
+        // 否则会话会拒绝它自己的操作。
+        musicBackground.SetVisible(true);
+        if(musicPage.Open()){
+            musicPage.ConfigureMusicFonts(musicFonts.AssetDirectory().wstring(),
+                [this](std::wstring_view filename){return musicFonts.AssetSize(filename);});
+            PushMusicPage();
+        } else {
+            musicBackground.SetVisible(false);
+        }
+    }
+    // 让卡片与组件、管理器窗口保持同一个 revision。
+    void PushMusicPage(const music::MusicSnapshot& snapshot){
+        if(!musicPage.IsOpen())return;
+        // 播放每秒跳动多次；每次都重建背景状态和偏好会淹没卡片，也会覆盖
+        // 用户正在进行的编辑。只有快照和歌词是每帧的，另两个按各自的 revision 走。
+        const auto preferencesState=musicPreferences.State();
+        const auto backgroundState=musicBackground.State();
+        ui::MusicPageState page;
+        page.snapshot=snapshot;
+        page.pageOpen=true;
+        page.pageVisible=true;
+        // 与管理器窗口的 music-state 用同一个判断，两个界面才对账号行的说法一致。
+        page.accountSignedIn=options.music.accountSignedIn ? options.music.accountSignedIn() : false;
+        musicPage.Post(ui::EncodeMusicPageState(page));
+        // 只有文档能接收消息后才尝试歌词：发给还在加载的 WebView 会被丢弃，
+        // 而把该曲目标记为已送达会让整首歌期间卡片都是空的。
+        if(snapshot.current && musicPage.Ready()){
+            const auto key=std::to_string(snapshot.session)+"\n"+snapshot.current->id;
+            if(musicPageLyricsKey!=key){
+                // 换曲立刻清空舞台，避免上一首的歌词压在新歌下面滚动。
+                musicPageLyricsKey=key;
+                musicPageLyricsSent=false;
+                musicPage.Post(ui::EncodeMusicLyrics({snapshot.session,snapshot.current->id,{}}));
+            }
+            if(!musicPageLyricsSent){
+                const auto lines=music.CurrentLyrics();
+                // 首次读取会启动后台抓取并返回空；完成后的歌词在后续 tick 送到。
+                if(!lines.empty()){
+                    musicPageLyricsSent=true;
+                    musicPage.Post(ui::EncodeMusicLyrics({snapshot.session,snapshot.current->id,lines}));
+                }
+            }
+        }
+        if(!musicPage.Ready())return;
+        // 这两个都带 revision。重发不变的是浪费，重发过期的会在编辑中途
+        // 把值改回去。
+        if(preferencesState!=musicPagePreferencesSent){
+            musicPagePreferencesSent=preferencesState;
+            musicPage.Post(preferencesState);
+        }
+        if(backgroundState!=musicPageBackgroundSent){
+            musicPageBackgroundSent=backgroundState;
+            musicPage.Post(backgroundState);
+        }
+    }
+    void PushMusicPage(){PushMusicPage(music.Snapshot());}
+
+    // ---- LX 歌单同步（本 fork 新增）----------------------------------------
+    // 歌单来源与输出目录只在这里到 helper 进程之间传递，页面不参与。
+    void ResolveLxSyncPaths() {
+        if(lxSyncScript.empty()) {
+            std::wstring module(32768,L'\0');
+            const auto length=GetModuleFileNameW(nullptr,module.data(),static_cast<DWORD>(module.size()));
+            if(length&&length<module.size()) {
+                module.resize(length);
+                lxSyncScript=(std::filesystem::path(module).parent_path()/L"lxsync.py").wstring();
+            }
+        }
+        if(lxSyncOutput.empty())lxSyncOutput=L"D:\\Music\\LX music";
+    }
+    void PublishSyncProgress() {
+        // 交给协调器发布：它统一递增 revision，页面才会接受这条状态。
+        musicLibraryCoordinator.SetSyncState(lxSyncState);
+    }
+    void ImportFolder() {
+        if(options.musicLibrary.root.empty()){musicLibraryCoordinator.Failure("unavailable");return;}
+        IFileOpenDialog* dialog=nullptr;
+        if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog)))){
+            musicLibraryCoordinator.Failure("unavailable");return;
+        }
+        DWORD dialogOptions=0;
+        if(SUCCEEDED(dialog->GetOptions(&dialogOptions)))
+            dialog->SetOptions(dialogOptions|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST);
+        dialog->SetTitle(L"选择要导入的音乐文件夹");
+        std::wstring chosen;
+        const auto shown=dialog->Show(window.Handle());
+        // 取消选择不是失败：页面保持当前状态。
+        if(SUCCEEDED(shown)){
+            IShellItem* item=nullptr;
+            if(SUCCEEDED(dialog->GetResult(&item))){
+                PWSTR path=nullptr;
+                if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path)))chosen=path;
+                if(path)CoTaskMemFree(path);
+                item->Release();
+            }
+        }
+        dialog->Release();
+        if(FAILED(shown)||chosen.empty()){
+            if(FAILED(shown)&&shown!=static_cast<HRESULT>(0x800704C7L))musicLibraryCoordinator.Failure("unavailable");
+            return;
+        }
+        if(!musicLibrary.Import(std::vector<std::wstring>{chosen}))musicLibraryCoordinator.Failure("busy");
+    }
+    void StartLxSync() {
+        StartLxSync(std::string{});
+    }
+    // 本 fork：按指定歌单同步；id 为空时用脚本自己的默认选择。
+    void StartLxSync(const std::string& listId) {
+        ResolveLxSyncPaths();
+        if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
+        lxSyncActive=true;
+        lxSyncState=nlohmann::json{{"active",true},{"stage","download"},{"done",0},{"total",0}};
+        PublishSyncProgress();
+        // 歌单 id 来自 LX 数据库，只含字母数字和下划线，拼进命令行是安全的；
+        // 仍然做一次白名单校验，避免任何意外字符破坏参数分隔。
+        std::wstring extra;
+        if(!listId.empty()) {
+            if(listId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) {
+                lxSyncActive=false;
+                PublishSyncProgress();
+                musicLibraryCoordinator.Failure("invalid-list");
+                return;
+            }
+            extra=L" --list "+std::wstring(listId.begin(),listId.end());
+        }
+        if(!lxSync.Start(lxSyncScript,lxSyncOutput,extra)) {
+            lxSyncActive=false;
+            lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
+            PublishSyncProgress();
+            musicLibraryCoordinator.Failure("unavailable");
+        }
+    }
+    // 本 fork：列出 LX 里的歌单，结果以一条状态消息交给页面。
+    void ListLxPlaylists() {
+        ResolveLxSyncPaths();
+        if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
+        listPending=true;
+        lume::platform::windows::diag::Log("lx-lists","start");
+        if(!lxSync.Start(lxSyncScript,L"D:\\Music\\LX music",L"--list-playlists")) {
+            listPending=false;
+            musicLibraryCoordinator.Failure("unavailable");
+        }
+    }
+    void DrainLxSync() {
+        try {
+            ApplyLxSyncEvents();
+        } catch(const std::exception& error) {
+            lume::platform::windows::diag::Log("music","lx-sync error "+std::string(error.what()));
+            lxSyncActive=false;
+            lxSyncState=nlohmann::json{{"active",false},{"stage","download"},{"done",0},{"total",0}};
+            musicLibraryCoordinator.Failure("unavailable");
+        }
+    }
+    void ApplyLxSyncEvents() {
+        const auto events=lxSync.Drain();
+        if(!events.empty()) lume::platform::windows::diag::Log("lx-lists","drained "+std::to_string(events.size()));
+        for(const auto& event:events) {
+            // 本 fork：歌单列表。交给页面弹选择框，不进入同步计数。
+            if(!event.lists.empty()) {
+                lume::platform::windows::diag::Log("lx-lists","event received");
+                listPending=false;
+                try {
+                    auto parsed=nlohmann::json::parse(event.lists);
+                    // 脚本给的是 {"lists":[...]}；SetLists 会把它放进
+                    // state["lists"]，所以这里只取内层，避免多套一层。
+                    if(parsed.contains("lists")) parsed=parsed["lists"];
+                    musicLibraryCoordinator.SetLists(parsed);
+                } catch(...) {
+                    musicLibraryCoordinator.Failure("invalid-response");
+                }
+                continue;
+            }
+            if(event.finished) {
+                lxSyncActive=false;
+                lxSyncState=nlohmann::json{{"active",false},
+                    {"stage",event.stage.empty()?std::string("download"):event.stage},
+                    {"done",event.total},{"total",event.total}};
+                PublishSyncProgress();
+                if(event.failed) {musicLibraryCoordinator.Failure(event.error);continue;}
+                // 新文件已经落盘，导入和下载在同一轮里完成。
+                if(!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))
+                    musicLibraryCoordinator.Failure("busy");
+                continue;
+            }
+            lxSyncState=nlohmann::json{{"active",true},
+                {"stage",event.stage.empty()?std::string("download"):event.stage},
+                {"done",event.done},{"total",event.total}};
+            PublishSyncProgress();
+        }
+    }
     void RecordDiagnosticMessage(std::string_view bytes) {diagnosticOperations.Record(bytes);}
     void Post(const std::wstring& message){
         TraceState(message);
@@ -905,15 +1049,7 @@ struct DesktopApplication::State {
         const auto wide=Wide(message.dump(-1,' ',false,nlohmann::json::error_handler_t::replace));
         if(!wide.empty())window.Post(wide);
     }
-    // Report, copied text and self-check are collected here (module states
-    // belong to this thread) and built on one worker at a time.
-    enum class DiagnosticJob { Report, Copy, Check, StartupCheck };
-    struct DiagnosticJobResult {
-        DiagnosticJob kind=DiagnosticJob::Report;
-        DiagnosticReportResult report;
-        std::string text;
-        std::vector<SelfCheck> checks;
-    };
+    // Module snapshots are captured on the UI thread before entering the job session.
     DiagnosticReportInput DiagnosticInput(const std::string& note) {
         DiagnosticReportInput input;
         input.dataDirectory=std::filesystem::u8path(options.applicationSettings.dataDirectory);
@@ -928,23 +1064,10 @@ struct DesktopApplication::State {
     void CreateReport(const std::string& note){StartDiagnosticJob(DiagnosticJob::Report,note);}
     void StartDiagnosticJob(DiagnosticJob kind,const std::string& note) {
         const bool page=kind!=DiagnosticJob::StartupCheck;
-        if(reportRunning){if(page)PostReportState({{"status","working"},{"action",JobAction(kind)}});return;}
-        reportRunning=true;
+        if(diagnosticJobs.Running()){if(page)PostReportState({{"status","working"},{"action",JobAction(kind)}});return;}
         if(page)PostReportState({{"status","working"},{"action",JobAction(kind)}});
-        auto input=DiagnosticInput(note);
-        if(reportWorker.thread.joinable())reportWorker.thread.join();
-        try {
-            reportWorker.thread=std::thread([this,kind,input=std::move(input)]{
-                DiagnosticJobResult result;result.kind=kind;
-                try {
-                    if(kind==DiagnosticJob::Report)result.report=WriteDiagnosticReport(input);
-                    else if(kind==DiagnosticJob::Copy)result.text=DiagnosticText(input);
-                    else result.checks=RunSelfChecks(input.installDirectory);
-                } catch(...) {result.report.error="DIAGNOSTIC_JOB_FAILED";}
-                {std::lock_guard<std::mutex> lock(reportMutex);reportResult=std::move(result);}
-                Wake();
-            });
-        } catch(...) {reportRunning=false;if(page)PostReportState({{"status","failed"},{"action",JobAction(kind)},{"error","DIAGNOSTIC_REPORT_THREAD"}});}
+        if(diagnosticJobs.Start(kind,DiagnosticInput(note),thread)==DiagnosticJobSession::StartResult::ThreadFailed&&page)
+            PostReportState({{"status","failed"},{"action",JobAction(kind)},{"error","DIAGNOSTIC_REPORT_THREAD"}});
     }
     static const char* JobAction(DiagnosticJob kind) {
         return kind==DiagnosticJob::Copy?"copy":kind==DiagnosticJob::Report?"create":"self-check";
@@ -984,10 +1107,8 @@ struct DesktopApplication::State {
         diagnosticTray->ShowNotice(L"Lume 自检发现问题",Wide("“"+titles+"”可能无法正常工作。点击查看原因和解决办法。"));
     }
     void DrainReport() {
-        std::optional<DiagnosticJobResult> result;
-        {std::lock_guard<std::mutex> lock(reportMutex);result.swap(reportResult);}
+        const auto result=diagnosticJobs.Drain();
         if(!result)return;
-        reportRunning=false;
         switch(result->kind) {
         case DiagnosticJob::Report:
             if(!result->report.ok){PostReportState({{"status","failed"},{"action","create"},{"error",result->report.error}});return;}
@@ -1088,120 +1209,31 @@ struct DesktopApplication::State {
         const wchar_t* name=page==ManagerPage::TodayTodo?L"todayTodo":page==ManagerPage::Calendar?L"calendar":page==ManagerPage::Performance?L"performance":page==ManagerPage::Spectrum?L"spectrum":page==ManagerPage::Almanac?L"almanac":page==ManagerPage::Weather?L"weather":page==ManagerPage::Organizer?L"organizer":page==ManagerPage::Icons?L"icons":page==ManagerPage::Taskbar?L"taskbar":page==ManagerPage::MinimizeAnimation?L"minimize":page==ManagerPage::Music?L"music":page==ManagerPage::Dock?L"dock":L"clock";
         Post(std::wstring(L"{\"version\":1,\"type\":\"navigate\",\"page\":\"")+name+L"\"}");
     }
-    // One sample of the clipboard per wake. Cheap when nothing changed: the
-    // sequence number only moves when some application writes to it.
-    void DrainClipboard(){
-        const auto sequence = GetClipboardSequenceNumber();
-        if(sequence == clipboardSequence) return;
-        clipboardSequence = sequence;
-        if(!clipboardEnabled) return;
-        if(const auto entry = platform::windows::clipboard::Read()) {
-            clipboardHistory.Add(entry->text);
-        }
-        PushShelf();
+    void ApplyMusicComponentVisibility(){
+        const bool fullscreen=musicPage.DesktopFullscreen();
+        const auto apply=[&](const char* id,HWND target){
+            window_layer::SetMusicVisible(target,!fullscreen||musicPage.ComponentVisible(id));
+        };
+        apply("clock",clockRuntime.Handle());apply("calendar",calendar.Handle());
+        apply("weather",weather.Handle());apply("todayTodo",todayTodo.Handle());
+        apply("almanac",almanac.Handle());apply("performance",performance.Handle());
+        apply("spectrum",spectrum.Handle());apply("dynamicIsland",dynamicIsland.Handle());
+        apply("dock",dock.Handle());
+        for(const auto& collection:organizer.Snapshot().collections)apply("organizer",organizer.Handle(collection.id));
+        struct DockPolicy { bool visible; } dockPolicy{!fullscreen||musicPage.ComponentVisible("dock")};
+        EnumWindows([](HWND target,LPARAM data)->BOOL{
+            DWORD pid=0;GetWindowThreadProcessId(target,&pid);
+            if(pid==GetCurrentProcessId()&&lume::window_ids::IsClass(target,lume::window_ids::DockBarClass))
+                window_layer::SetMusicVisible(target,reinterpret_cast<DockPolicy*>(data)->visible);
+            return TRUE;
+        },reinterpret_cast<LPARAM>(&dockPolicy));
     }
-    // Hands the shelf page its rows. The window never reads the clipboard or the
-    // filesystem, so a repaint cannot block on another application.
-    void PushShelf(){
-        using namespace platform::windows;
-        std::vector<IslandClipRow> clips;
-        const auto rows = clipboardHistory.Rows();
-        clips.reserve(rows.size());
-        for(const auto& row:rows){
-            IslandClipRow view;
-            view.line = clipboard::ToLine(row.text, 46);
-            view.pinned = row.pinned;
-            view.canCopy = true;
-            view.when = AgeLabel(row.at);
-            clips.push_back(std::move(view));
-        }
-        std::vector<IslandFileRow> fileRows;
-        fileRows.reserve(droppedFiles.size());
-        for(std::size_t i=0;i<droppedFiles.size();++i){
-            IslandFileRow view;
-            view.id = static_cast<std::uint64_t>(i+1);
-            view.name = NameOfPath(droppedFiles[i]);
-            view.kind = KindOfPath(droppedFiles[i]);
-            // A cached icon is used when it is already there; the cache is asked
-            // for it asynchronously and pushes a repaint when it arrives.
-            if(shelfIcons)view.icon = shelfIcons->Find(lume::text::Wide(droppedFiles[i]));
-            fileRows.push_back(std::move(view));
-        }
-        dynamicIsland.SetShelf(std::move(clips),
-            clipboardHistory.Size()?std::wstring{}:L"\u590d\u5236\u6587\u5b57\u540e\u5728\u8fd9\u91cc\u627e\u56de",
-            std::move(fileRows), droppedFiles.empty()?L"\u8fd8\u6ca1\u6709\u62d6\u5165\u6587\u4ef6":std::wstring{});
-    }
-    // Asks the icon cache for the dropped files' icons. The cache extracts on its
-    // own worker and calls back on the UI thread through the shell's wake.
-    void RequestShelfIcons(){
-        if(droppedFiles.empty())return;
-        if(!shelfIcons){
-            // The extractor runs in a disposable helper process: a broken shell
-            // extension can hang that process, never this one.
-            auto extractor = std::make_shared<platform::windows::OrganizerIconExtractor>();
-            std::atomic_bool* cancelled = new std::atomic_bool(false);
-            shelfIcons = std::make_shared<platform::windows::OrganizerIconCache>(
-                [extractor, cancelled](const std::wstring& path, const std::atomic_bool& stop, unsigned size) {
-                    return extractor->Read(path, stop, size);
-                }, false);
-            iconCancel = std::shared_ptr<std::atomic_bool>(cancelled);
-        }
-        // Only what the page can actually show is asked for: extracting an icon
-        // for the hundredth file would cost without ever being seen. The set is
-        // stable, so a second drop reuses the queued work instead of restarting
-        // the worker on every event.
-        constexpr int MaxIcons = 8;
-        std::vector<std::wstring> paths;
-        paths.reserve(static_cast<std::size_t>(std::min<int>(MaxIcons, static_cast<int>(droppedFiles.size()))));
-        for(std::size_t i=0;i<droppedFiles.size()&&i<static_cast<std::size_t>(MaxIcons);++i){
-            const auto wide = lume::text::Wide(droppedFiles[i]);
-            // The cache only accepts absolute drive paths; anything else would
-            // make SetPaths reject the whole batch.
-            if(wide.size()>=3&&wide[1]==L':'&&(wide[2]==L'\\'||wide[2]==L'/'))paths.push_back(wide);
-        }
-        if(paths==requestedIcons)return;
-        requestedIcons=paths;
-        shelfIcons->SetPaths(paths,[this]{Wake();},48);
-    }
-    // Saves the history at the moment it changes, not only at exit: a crash or a
-    // forced stop must not lose what the user just pinned or removed.
-    void PersistClipboard(){
-        if(!clipboardPath.empty())clipboardHistory.Save(clipboardPath);
-    }
-    // The extension, upper-cased, for the label under a file's icon. An unknown
-    // or missing extension is left blank rather than shown as a guess.
-    static std::wstring KindOfPath(const std::string& path){
-        const auto wide = lume::text::Wide(path);
-        const auto dot = wide.find_last_of(L'.');
-        const auto slash = wide.find_last_of(L"\\/");
-        if(dot==std::wstring::npos||(slash!=std::wstring::npos&&dot<slash))return {};
-        auto ext = wide.substr(dot+1);
-        if(ext.size()>5)return {};
-        for(auto& ch:ext)ch=static_cast<wchar_t>(towupper(ch));
-        return ext;
-    }
-    // Just the file name: the row has one line, and the folder is the same for
-    // most drops. The full path stays in droppedFiles for opening.
-    static std::wstring NameOfPath(const std::string& path){
-        auto wide = lume::text::Wide(path);
-        const auto slash = wide.find_last_of(L"\\/");
-        return slash==std::wstring::npos ? wide : wide.substr(slash+1);
-    }
-    // "刚刚", "5 分钟前", ... kept short: the row has one line for the text.
-    static std::wstring AgeLabel(std::int64_t at){
-        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-        const auto minutes = (now - at) / 60000;
-        if(minutes < 1) return L"\u521a\u521a";
-        if(minutes < 60) return std::to_wstring(minutes) + L" \u5206\u949f";
-        const auto hours = minutes / 60;
-        if(hours < 24) return std::to_wstring(hours) + L" \u5c0f\u65f6";
-        return std::to_wstring(hours / 24) + L" \u5929";
-    }
-    void DrainMusic(){
-        DrainClipboard();
+    void DrainPendingWork(){
+        ApplyMusicComponentVisibility();
+        DrainMaterialCapturePermission();
         DrainReport();
-        DrainLxSync();
+        // 本 fork 新增：剪贴板采样。序号没变时直接返回，开销可忽略。
+        DrainClipboard();
         while(!musicCommands.empty()) {
             const auto command=musicCommands.front();musicCommands.pop_front();
             if(const auto state=music.HandlePage(command))Post(*state);
@@ -1211,177 +1243,26 @@ struct DesktopApplication::State {
             Post(*state);musicOnline.AccountsChanged();
         }
         if(const auto state=musicOnline.DrainNotification())Post(*state);
-        for(auto& result:musicLibrary.Drain()) {
-            if(!result.state.empty())PublishLibraryState(result.state);
-            else if(!result.error.empty())LibraryFailure(result.error);
-            if(result.restored&&!musicLibraryRestored) {
-                musicLibraryRestored=result.error.empty();
-                if(result.restoredQueue&&music.Snapshot().session==0)
-                    music.RestoreQueue(*result.restoredQueue,true);
-            }
-            if(!result.error.empty())continue;
-            if(result.action==MusicLibraryPlaybackAction::Play)
-                music.PlayTracks(std::move(result.playTracks),std::move(result.playId),true);
-            else if(result.action==MusicLibraryPlaybackAction::Enqueue||result.action==MusicLibraryPlaybackAction::InsertNext)
-                music.EnqueueTracks(std::move(result.playTracks),result.action==MusicLibraryPlaybackAction::InsertNext,true);
-        }
+        musicLibraryCoordinator.Process(musicLibrary.Drain());
+        // LX 歌单同步的事件在这里被取出；helper 进程是独立进程，不占用 UI 线程。
+        DrainLxSync();
         const auto snapshot=music.Snapshot();
         musicDesktop.Update(snapshot);
+        // 本 fork 新增：卡片与组件共用同一份快照，只有卡片开着时才真正发送。
         PushMusicPage(snapshot);
-        dynamic_island::Media islandMedia;
-        if(snapshot.current) {
-            islandMedia.session=snapshot.session;islandMedia.id=snapshot.current->id;
-            islandMedia.artwork=islandCovers.Resolve(*snapshot.current);
-            islandMedia.title=Wide(snapshot.current->title);islandMedia.artist=Wide(snapshot.current->artist);
-            islandMedia.available=snapshot.status!=music::PlaybackStatus::Error;
-            islandMedia.playing=snapshot.playing;islandMedia.position=snapshot.position;
-            islandMedia.duration=snapshot.current->duration;
-            islandMedia.energy=static_cast<float>(snapshot.analysis.energy);
-            if(dynamicIsland.Snapshot().enabled){
-                const auto lines=music.CurrentLyrics();
-                // Converted once per track and lyrics, not every frame.
-                const auto key=snapshot.current->id+"#"+std::to_string(lines.size())+"#"+(lines.empty()?std::string():lines.front().fullText);
-                if(key!=islandCuesKey){islandCuesKey=key;islandCues=LyricCuesOf(lines);}
-                islandMedia.lyrics=islandCues;
-            }
-            // The analysis bins are linear and cover the whole band up to
-            // Nyquist, so in ordinary music only the first handful carry
-            // anything and the rest sit on the noise floor. Spreading the bars
-            // over the bins that actually hold music, with a square-root lift,
-            // is what makes the row move with the song instead of with hiss.
-            constexpr std::size_t kIslandSpectrumBins = 8;
-            const auto bin = [&](std::size_t n) {
-                return std::min(n, music::kMusicAnalysisBins - 1);
-            };
-            for(std::size_t i=0;i<islandMedia.spectrum.size();++i) {
-                const double at = islandMedia.spectrum.size() > 1
-                    ? static_cast<double>(i) * static_cast<double>(kIslandSpectrumBins - 1) /
-                          static_cast<double>(islandMedia.spectrum.size() - 1)
-                    : 0.0;
-                const auto low = static_cast<std::size_t>(at);
-                const auto high = std::min(low + 1, kIslandSpectrumBins - 1);
-                const auto blend = static_cast<float>(at - static_cast<double>(low));
-                const auto value = [&](std::size_t n) { return static_cast<float>(snapshot.analysis.bins[bin(n)]); };
-                const float level = value(low) * (1.f - blend) + value(high) * blend;
-                islandMedia.spectrum[i] = std::min(1.f, std::sqrt(std::max(0.f, level) * 3.f));
-            }
+        dynamicIsland.Update(islandMediaAdapter.Project(snapshot,dynamicIsland.Snapshot().enabled));
+        musicLibraryCoordinator.SaveQueue(snapshot);
+        for(const auto& state:musicBackground.Drain()){
+            Post(state);
+            // Catalog requests are asynchronous; the desktop picker needs the
+            // completed reply as well as the initial busy acknowledgement.
+            if(musicPage.IsOpen())musicPage.Post(state);
         }
-        dynamicIsland.Update(std::move(islandMedia));
-        // The balance worker is polled here rather than on a timer of its own:
-        // DrainMusic already runs on every wake, and a finished fetch wakes the
-        // loop through the same call.
-        DrainQuota();
-        if(musicLibraryRestored&&!options.musicLibrary.root.empty())musicLibrary.SaveQueue(snapshot);
-        for(const auto& state:musicBackground.Drain())Post(state);
-    }
-    // Pushes a finished balance reading to the island and, when a key is stored,
-    // asks for a refresh so the page is never stale for long.
-    void DrainQuota(){
-        if(const auto reading=quota.Drain()){
-            dynamicIsland.SetQuota(std::move(*reading));
-            if(!exiting){Post(dynamicIsland.State());Post(QuotaStateMessage());}
-        }
-        // WorkBuddy hands over the whole slot list whenever anything changed, so
-        // the island and the settings page always show the same readings.
-        if(const auto accounts=workbuddy.Drain()){
-            PushWorkBuddy(*accounts);
-            if(!exiting)Post(WorkBuddyStateMessage(*accounts));
-        }
-        if(quota.HasKey() && !quota.Running()) quota.Refresh(false);
-        if(!workbuddy.Running()) workbuddy.Refresh(false);
-    }
-    // Splits every connected account into the two pages the island knows about
-    // and marks which of them join the wheel rotation. The count is not fixed:
-    // whatever is connected is listed.
-    std::wstring WorkBuddyStateMessage(const std::vector<WorkBuddyAccount>& accounts){
-        std::vector<WorkBuddySlotState> slots;
-        slots.reserve(accounts.size());
-        for(const auto& item:accounts){
-            WorkBuddySlotState slot;
-            slot.build=item.kind==platform::windows::quota::WorkBuddyKind::DesktopAi?"ai":"desktop";
-            slot.id=item.id;
-            slot.connected=item.connected;
-            slot.label=item.label;
-            slot.status=item.status;
-            slot.remaining=item.credits.ok?item.credits.remaining:0.0;
-            slot.plan=item.credits.plan;
-            slots.push_back(std::move(slot));
-        }
-        return EncodeWorkBuddyState(slots,
-            workbuddy.AnyConnected(platform::windows::quota::WorkBuddyKind::Desktop),
-            workbuddy.AnyConnected(platform::windows::quota::WorkBuddyKind::DesktopAi));
-    }
-    void PushWorkBuddy(const std::vector<WorkBuddyAccount>& accounts){
-        std::vector<IslandWorkBuddyAccount> desktop, ai;
-        for(const auto& item:accounts){
-            IslandWorkBuddyAccount view;
-            view.label=item.label.empty()?"WorkBuddy":item.label;
-            view.status=item.status;
-            view.credits=item.credits;
-            (item.kind==platform::windows::quota::WorkBuddyKind::DesktopAi?ai:desktop).push_back(std::move(view));
-        }
-        dynamicIsland.SetWorkBuddy(std::move(desktop),std::move(ai));
-        dynamicIsland.SetWorkBuddyAvailable(workbuddy.AnyConnected(platform::windows::quota::WorkBuddyKind::Desktop),
-            workbuddy.AnyConnected(platform::windows::quota::WorkBuddyKind::DesktopAi));
-    }
-    // The quota page's only writer. The key is saved encrypted and never echoed
-    // back to the page: the reply carries whether a key exists, nothing more.
-    void HandleQuotaCommand(const QuotaCommand& command){
-        if(exiting)return;
-        if(command.action=="set"){
-            if(!quota.SetKey(command.key))quotaError="save";
-            else quotaError.clear();
-        } else if(command.action=="clear"){
-            quota.ClearKey();
-            dynamicIsland.SetQuota({});
-            quotaError.clear();
-        } else if(command.action=="refresh"){
-            quotaError.clear();
-            quota.Refresh(true);
-        }
-        // A saved or cleared key changes the island's page list at once, without
-        // waiting for the next balance fetch to return.
-        dynamicIsland.SetQuota(quota.Reading());
-        Post(QuotaStateMessage());
-        Wake();
-    }
-    std::wstring QuotaStateMessage(){
-        const auto& reading=quota.Reading();
-        std::string amount,currency;
-        if(reading.ok&&!reading.entries.empty()){
-            amount=reading.entries.front().total;
-            currency=reading.entries.front().currency;
-        }
-        return EncodeQuotaState(quota.HasKey(),quota.Running(),reading.ok,reading.available,
-            quotaError.empty()?reading.error:quotaError,amount,currency);
-    }
-    // The WorkBuddy settings' only writer. Connecting starts the browser
-    // handshake for one build; the URL is opened here, on the UI thread, because
-    // ShellExecute needs no worker and the user should see the browser at once.
-    // Disconnecting names one account by the uid the API assigned, so every
-    // account added under a build is independent of the others.
-    void HandleWorkBuddyCommand(const WorkBuddyCommand& command){
-        if(exiting)return;
-        const auto kind=command.build=="ai"?platform::windows::quota::WorkBuddyKind::DesktopAi:
-            platform::windows::quota::WorkBuddyKind::Desktop;
-        if(command.action=="connect"){
-            if(const auto url=workbuddy.Begin(kind)){
-                const auto wide=std::wstring(url->begin(),url->end());
-                ShellExecuteW(nullptr,L"open",wide.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
-            }
-        } else if(command.action=="disconnect"){
-            workbuddy.Disconnect(kind,command.id);
-        } else if(command.action=="refresh"){
-            workbuddy.Refresh(true);
-        }
-        const auto accounts=workbuddy.Accounts();
-        PushWorkBuddy(accounts);
-        Post(WorkBuddyStateMessage(accounts));
-        Post(dynamicIsland.State());
-        Wake();
     }
     void PostCurrentState(){
         if(!ready||exiting)return;
+        dynamicIsland.RefreshControls();
+        Post(musicPage.ComponentState());
         Post(ui::ClockPageState(clock));
         Post(calendar.State());
         Post(performance.State());
@@ -1393,6 +1274,7 @@ struct DesktopApplication::State {
         if(options.radialVisible)Post(radial.State());
         Post(dock.State());
         Post(dynamicIsland.State());
+        Post(dynamicIsland.NotificationsState());
         Post(desktopIcons.State());
         Post(taskbar.State());
         if(options.minimizeVisible)Post(minimize.State());
@@ -1405,11 +1287,6 @@ struct DesktopApplication::State {
         Post(music.State());
         Post(musicAccounts.State());
         Post(musicDesktop.State());
-        Post(musicPage.State());
-        // The quota blocks report their own state rather than belonging to the
-        // island's preference record.
-        Post(QuotaStateMessage());
-        Post(WorkBuddyStateMessage(workbuddy.Accounts()));
         if(options.notesVisible)Post(notes.State());
         if(!options.musicLibrary.root.empty())musicLibrary.Page();
         if(!options.musicPreferencesPath.empty())Post(musicPreferences.State());
@@ -1422,10 +1299,10 @@ struct DesktopApplication::State {
         if(visible){window.Present();Navigate();}
         else {opening=true;Wake();}
     }
-    void CloseManager(){radial.CancelCapture();calendar.CancelEditor();window.RequestClose();}
+    void CloseManager(){materialPermission.Cancel();radial.CancelCapture();calendar.CancelEditor();window.RequestClose();}
     void Exit(){
         if(exiting)return;
-        exiting=true;updateNotifications.Shutdown();applicationSettings.SetUpdateObserver({});reminders.Shutdown();calendar.CancelEditor();
+        exiting=true;materialPermission.Cancel();updateNotifications.Shutdown();applicationSettings.SetUpdateObserver({});reminders.Shutdown();calendar.CancelEditor();
         // WM_QUIT also unwinds a native editor, which reposts it to the page loop.
         if(window.Handle())window.RequestClose();else {awaitingQuit=true;PostQuitMessage(0);}
         Wake();
@@ -1444,8 +1321,13 @@ struct DesktopApplication::State {
         if(!ok)Open(ManagerPage::Clock);
         Wake();
     }
-    void Dispatch(ui::PageCommand command){
+    void Dispatch(ui::PageCommand command,bool permissionChecked=false,HWND source=nullptr){
         if(exiting)return;
+        if(!permissionChecked&&materialPermission.Defer(command,source?source:window.Handle(),thread,options.verification,source))return;
+        if(source&&(command==ui::PageCommand::TodayTodoLiquidGlass||command==ui::PageCommand::TodayTodoFrostedGlass||command==ui::PageCommand::TodayTodoSolid)){
+            if(const auto message=todayTodo.HandleMaterialSelection(command,source)){Post(*message);Wake();}
+            return;
+        }
         if(command==ui::PageCommand::Ready){
             ready=true;PostCurrentState();
             if(!exiting)Navigate();
@@ -1470,13 +1352,7 @@ struct DesktopApplication::State {
         else if(const auto islandMessage=dynamicIsland.HandlePage(command)){Post(*islandMessage);Wake();}
         else if(const auto iconsMessage=desktopIcons.HandlePage(command)){Post(*iconsMessage);Wake();}
         else if(const auto next=ui::TaskbarPreferencesForPage(command,taskbar.Preferences())) {
-            taskbar.Apply(*next);
-            // The island owns the windows that have to step aside for the taskbar
-            // edge, and it has to learn the new demand before it repaints. A fully
-            // hidden taskbar is meant to stay hidden, so the edge does not apply.
-            dynamicIsland.SetRevealOnEdge(next->revealOnEdge &&
-                next->hideBehavior == taskbar::HideBehavior::AutoHide);
-            Post(taskbar.State());Wake();
+            taskbar.Apply(*next);Post(taskbar.State());Wake();
         }
         else if(const auto minimizePreferences=options.minimizeVisible?ui::MinimizePreferencesForPage(command,minimize.Preferences()):std::nullopt) {
             minimize.Apply(*minimizePreferences);Wake();
@@ -1486,104 +1362,19 @@ struct DesktopApplication::State {
         if(ran)return 1;
         ran=true;thread=GetCurrentThreadId();MSG queue{};PeekMessageW(&queue,nullptr,WM_USER,WM_USER,PM_NOREMOVE);
         const auto initialized=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(initialized))return 1;
-        // The wallpaper first: its player starts on its own thread and process,
-        // so after sign-in it appears while the widgets are still being built.
-        wallpaper.Restore();
-        clock.Restore();calendar.Restore();performance.Restore();spectrum.Restore();almanac.Restore();todayTodo.Restore();weather.Restore();organizer.Restore();desktopIcons.Restore();taskbar.Restore();
-        if(options.minimizeVisible)minimize.Restore();
-        if(options.radialVisible)radial.Restore();
-        dock.Restore();
-        dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");dynamicIsland.Restore();
-        // The shelf's history is per-user state, loaded before the first frame so
-        // the page opens onto what the user had last time.
-        if(!clipboardPath.empty())clipboardHistory.Load(clipboardPath);
-        // A tap re-copies the entry the row stands for; the host owns both the
-        // clipboard and the history, so the window only reports the row.
-        // A file dropped on the capsule is recorded here, not in the window: the
-        // window never reads the filesystem.
-        // A chip dragged away leaves through the shell's own drag machinery, so
-        // the target program receives an ordinary file drop. The original file is
-        // never moved: the helper offers copy and link only.
-        dynamicIsland.SetFileDragOut([this](int cell){
-            if(exiting||cell<0||cell>=static_cast<int>(droppedFiles.size()))return;
-            std::vector<std::wstring> paths{lume::text::Wide(droppedFiles[static_cast<std::size_t>(cell)])};
-            // The drag is modal: the island must hold its place until it returns.
-            dynamicIsland.SetShellDragging(true);
-            platform::windows::DragPathsOut(dynamicIsland.Handle(), paths);
-            dynamicIsland.SetShellDragging(false);
-            Wake();
-        });
-        dynamicIsland.SetFilesDropped([this](std::vector<std::string> paths){
-            if(exiting)return;
-            droppedFiles.insert(droppedFiles.end(),paths.begin(),paths.end());
-            RequestShelfIcons();
-            PushShelf();
-        });
-        dynamicIsland.SetShelfAction([this](int row,platform::windows::IslandShelfAction action){
-            using platform::windows::IslandShelfAction;
-            switch(action){
-            case IslandShelfAction::Copy: {
-                const auto rows=clipboardHistory.Rows();
-                if(row<0||row>=static_cast<int>(rows.size()))return;
-                platform::windows::clipboard::CopyToClipboard(rows[static_cast<std::size_t>(row)].text);
-                return;
-            }
-            case IslandShelfAction::Pin: {
-                const auto rows=clipboardHistory.Rows();
-                if(row<0||row>=static_cast<int>(rows.size()))return;
-                clipboardHistory.TogglePin(rows[static_cast<std::size_t>(row)].id);
-                PushShelf();PersistClipboard();
-                return;
-            }
-            case IslandShelfAction::Remove: {
-                const auto rows=clipboardHistory.Rows();
-                if(row<0||row>=static_cast<int>(rows.size()))return;
-                clipboardHistory.Remove(rows[static_cast<std::size_t>(row)].id);
-                PushShelf();PersistClipboard();
-                return;
-            }
-            case IslandShelfAction::OpenFile:
-                if(row>=0&&row<static_cast<int>(droppedFiles.size()))
-                    ShellExecuteW(nullptr,L"open",lume::text::Wide(droppedFiles[static_cast<std::size_t>(row)]).c_str(),
-                                  nullptr,nullptr,SW_SHOWNORMAL);
-                return;
-            case IslandShelfAction::RemoveFile:
-                if(row>=0&&row<static_cast<int>(droppedFiles.size())){
-                    droppedFiles.erase(droppedFiles.begin()+row);
-                    PushShelf();
-                }
-                return;
-            case IslandShelfAction::ClearAll:
-                clipboardHistory.Clear();
-                droppedFiles.clear();
-                PushShelf();PersistClipboard();
-                return;
-            }
-        });
-        PushShelf();
-        // Sampling on a timer rather than on a message: the shell owns no window
-        // to hear WM_CLIPBOARDUPDATE on, and the sequence number makes a tick
-        // that finds nothing changed almost free.
-        SetTimer(nullptr,lume::window_ids::ClipboardPollTimer,700,nullptr);
-        // The saved taskbar preference reaches the island before it can be toggled.
-        dynamicIsland.SetRevealOnEdge(taskbar.Preferences().revealOnEdge &&
-            taskbar.Preferences().hideBehavior == taskbar::HideBehavior::AutoHide);
-        musicBackground.Restore();
-        if(!options.musicLibrary.root.empty())musicLibrary.Restore();
-        // The music card's pin holds the island in place and keeps the card above
-        // other windows. The widget toggles its own state; this applies it.
-        musicDesktop.SetPinHandler([this](bool pinned){
-            if(exiting)return;
-            musicPinned=pinned;
-            dynamicIsland.SetPinned(pinned);
-            if(const auto handle=musicDesktop.Handle())
-                SetWindowPos(handle,pinned?HWND_TOPMOST:HWND_NOTOPMOST,0,0,0,0,
-                    SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-            Wake();
-        });
-        if(!options.musicDesktop.path.empty())musicDesktop.Restore();
-        if(options.notesVisible)notes.Restore();
-        applicationSettings.Restore();account.Restore();
+        // Display permissions must be ready before any restored widget can show.
+        lume::platform::windows::desktop_level::Watcher desktopLevel;
+        if(!options.verification)desktopLevel.Start(instance);
+        lume::platform::windows::window_layer::observer=[](HWND window, auto kind, bool hidden){
+            DWORD pid=0;const auto& state=lume::platform::windows::window_layer::context;
+            GetWindowThreadProcessId(state.foreground,&pid);
+            lume::platform::windows::diag::Log("window-policy", "role="+std::to_string(static_cast<int>(kind))+
+                (hidden?" suppressed":" restored")+" foregroundPid="+std::to_string(pid)+
+                " protectedDisplays="+std::to_string(state.allDisplays?-1:static_cast<int>(state.fullscreen.size()))+
+                " topmost="+std::to_string((GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0)+
+                " visible="+std::to_string(IsWindowVisible(window)!=FALSE));
+        };
+        lifecycle.Restore();
         // Capture initial state only when the diagnostics feature is enabled.
         if constexpr(diagnostics::FeatureEnabled)for(const auto& snapshot:{ui::ClockPageState(clock),calendar.State(),performance.State(),spectrum.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
@@ -1593,8 +1384,6 @@ struct DesktopApplication::State {
         reminders.UpdateAppearance(Appearance());remindersStarted=true;reminders.Start();
         // Restack desktop widgets when Explorer replaces the desktop host after
         // they were shown (late desktop at boot, wallpaper WorkerW, Explorer restart).
-        lume::platform::windows::desktop_level::Watcher desktopLevel;
-        if(!options.verification)desktopLevel.Start(instance);
         ApplicationTray tray;
         const bool trayAvailable=tray.Create(instance,[this](TrayAction action){Tray(action);},
             [this](const std::wstring& callback){if(!exiting){account.HandleCallback(callback);Open(ManagerPage::Account);}},
@@ -1612,6 +1401,7 @@ struct DesktopApplication::State {
         do {
             if(showManager) {
                 opening=false;visible=true;ready=false;dock.Refresh();
+                window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
                 result=window.Run(instance,[this](ui::PageCommand command){Dispatch(command);return std::wstring{};},options.verification,options.readyScript);
                 ui::MusicPageCommand closeMusic;
                 closeMusic.action=ui::MusicAction::Close;
@@ -1620,7 +1410,7 @@ struct DesktopApplication::State {
                 musicOnline.Cancel();
                 musicLibrary.SetVisible(false);
                 musicFonts.Cancel();musicBackground.CancelActive();musicBackground.SetVisible(false);
-                visible=false;ready=false;radial.CancelCapture();calendar.CancelEditor();dock.Refresh();
+                visible=false;ready=false;dynamicIsland.ReleasePreview();radial.CancelCapture();calendar.CancelEditor();dock.Refresh();
                 ui::WallpaperPageCommand releasePreview;releasePreview.action=ui::WallpaperAction::EndPreview;
                 wallpaper.HandlePage(releasePreview);
                 account.HandleWallpaper({ui::WallpaperAction::EndStats});
@@ -1630,26 +1420,45 @@ struct DesktopApplication::State {
             // Exit must let GetMessage consume the quit, including a native
             // editor's repost. PostQuitMessage is synthesized only after pending
             // messages, so a filtered PeekMessage is not a reliable drain.
-            // Dropped animation frames are traced beside diagnostics.json.
-            if(const auto slash=options.diagnosticsPath.find_last_of("\\/");slash!=std::string::npos)
-                lume::platform::windows::ui_stall::SetLogPath(lume::text::Wide(options.diagnosticsPath.substr(0,slash+1)+"launchpad-frames.log"));
-            while((!exiting||awaitingQuit)&&!opening&&(options.startHidden||clock.Running()||calendar.Running()||performance.Handle()||spectrum.Handle()||todayTodo.Handle()||almanac.Handle()||weather.Handle()||organizer.Handle()||radial.Running()||dock.Running()||dock.Snapshot().enabled||dynamicIsland.Running()||desktopIcons.Running()||desktopIcons.HasRecovery()||taskbar.HasWork()||
-                (taskbar.Preferences().enabled&&taskbar.Preferences().transparentTaskbar)||minimize.Running()||wallpaper.HasWork()||reminders.HasWork()||applicationSettings.HasWork()||account.HasWork()||music.HasWork()||musicAccounts.HasWork()||musicOnline.HasWork()||musicLibrary.HasWork()||musicDesktop.Running()||notes.Active()||musicBackground.HasWork()||updateNotifications.HasWork())&&trayAvailable){
-                MSG message{};const int got=GetMessageW(&message,nullptr,0,0);
-                if(got<=0){exiting=true;awaitingQuit=false;break;}
-                if(message.message==lume::window_ids::ShellWakeMessage){DrainMusic();continue;}
-                if(message.message==WM_TIMER&&message.wParam==lume::window_ids::ClipboardPollTimer){DrainClipboard();continue;}
+            // Opening and drag summaries share the bounded diagnostic frame log.
+            if(const auto directory=lume::platform::windows::diag::Directory();!directory.empty())
+                lume::platform::windows::ui_stall::SetLogPath((directory/L"launchpad-frames.log").wstring());
+            // 本 fork：剪贴板轮询。
+            //
+            // GetMessageW 在没有消息时会一直阻塞，而复制内容不会给壳层发
+            // 任何消息 —— 所以 DrainPendingWork（进而 DrainClipboard）永远
+            // 不会被调用，剪贴板历史就停在启动那一刻。
+            //
+            // 用 MsgWaitForMultipleObjects 带超时等待：超时到了就先跑一次
+            // DrainPendingWork（里面会采样剪贴板），再继续处理消息。
+            // 序号没变时 DrainClipboard 立刻返回，代价可以忽略。
+            while((!exiting||awaitingQuit)&&!opening&&(options.startHidden||lifecycle.HasWork())&&trayAvailable){
+                // 本 fork：剪贴板按时间间隔采样。
+                //
+                // 原来靠 MsgWaitForMultipleObjects 返回 WAIT_TIMEOUT 来触发，
+                // 但那个超时只在消息队列【空】满 500ms 时才发生。灵动岛每秒
+                // 都在发 WM_TIMER，队列从不空，于是超时分支永远走不到，
+                // 复制内容也就永远采不到 —— 实测只在启动时抓到过一次。
+                // 改成看时钟：距上次采样超过 400ms 就采一次，与消息无关。
+                DrainClipboard();
+                // 已被 WebView 看过但尚未取走的消息也要唤醒；仅有 SendMessage
+                // 到达时不再进入阻塞的 GetMessage，避免关闭管理页后漏处理计时器。
+                if (MsgWaitForMultipleObjectsEx(0, nullptr, 200, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_TIMEOUT) {
+                    continue;
+                }
+                MSG message{};
+                if(!PeekMessageW(&message,nullptr,0,0,PM_REMOVE))continue;
+                if(message.message==WM_QUIT){exiting=true;awaitingQuit=false;break;}
+                if(message.message==lume::window_ids::ShellWakeMessage){DrainPendingWork();continue;}
                 TranslateMessage(&message);lume::platform::windows::ui_stall::Run(message);
             }
             showManager=opening;
         }while(!exiting&&opening);
-        todos->SetChanged({});ShutdownApplicationServices();reminders.Shutdown();ShutdownWidgets();
-        if(!minimize.Shutdown())result=1;
-        if(!taskbar.Shutdown())result=1;
+        todos->SetChanged({});
+        if(!lifecycle.Shutdown())result=1;
         diagnosticTray=nullptr;thread=0;CoUninitialize();return result;
     }
-    HINSTANCE instance;
-    DesktopApplicationOptions options;
+    HINSTANCE instance;    DesktopApplicationOptions options;
     LocalSettingsFileStore files;
     diagnostics::Collector diagnostics;
     DiagnosticOperations diagnosticOperations{diagnostics};
@@ -1670,44 +1479,17 @@ struct DesktopApplication::State {
     DockSession dock;
     platform::windows::SystemMediaSession systemMedia;
     ExternalLyrics externalLyrics;
-    std::string islandCuesKey;
-    dynamic_island::LyricCues islandCues;
     std::string dockCoverKey;
     std::shared_ptr<const platform::windows::WidgetBitmap> dockCover;
     DynamicIslandSession dynamicIsland;
-    // The DeepSeek balance worker. It fetches on its own thread and hands the
-    // reading to DrainQuota(); the island never fetches.
-    QuotaSession quota;
-    // The four WorkBuddy slots. Like the DeepSeek worker it fetches on its own
-    // threads and hands readings to DrainQuota(); the island never fetches.
-    WorkBuddySession workbuddy;
-    // The clipboard is polled from the wake loop rather than through a window
-    // message: the shell owns no window of its own to receive one, and the
-    // sequence number is the cheapest way to notice a change.
-    // Resolved once at start-up so the file survives a restart.
-    std::filesystem::path clipboardPath;
-    platform::windows::clipboard::History clipboardHistory;
-    // Paths dropped on the island, most recent last. Only the paths are kept:
-    // the file itself is never copied or moved, so removing an entry cannot
-    // destroy anything.
-    std::vector<std::string> droppedFiles;
-    // The music card's pin: the island stays put and the card stays above other
-    // windows until it is turned off again.
-    bool musicPinned = false;
-    // File icons for the shelf, extracted off the UI thread: Shell extraction can
-    // take a moment on a slow disk and must never stall a repaint.
-    std::shared_ptr<platform::windows::OrganizerIconCache> shelfIcons;
-    // What the cache was last asked for, so a repeated drop does not rebuild it.
-    std::vector<std::wstring> requestedIcons;
-    // Kept so the extractor's cancellation flag outlives the cache.
-    std::shared_ptr<std::atomic_bool> iconCancel;
-    DWORD clipboardSequence = 0;
-    bool clipboardEnabled = true;
-    // A save failure the store reported; cleared on the next successful action.
-    std::string quotaError;
     lume::platform::windows::MusicCoverResolver islandCovers{[this]{Wake();}};
-    lume::platform::windows::CalendarTodoEditor islandEditor;
+    IslandMediaAdapter islandMediaAdapter{
+        [this](const music::Track& track){return islandCovers.Resolve(track);},
+        [this]{return music.CurrentLyrics();},LyricCuesOf};
+    lume::platform::windows::TodoSheetWindow islandEditor;
     IslandTodoAdapter islandTodos{todos};
+    // One protocol for every page that shows the shared to-do board.
+    TodoBoard todoBoard{todos.get(),[this](const std::string& id,calendar::Date day){OpenIslandTodoEditor(id,day);}};
     DesktopIconsSession desktopIcons;
     TaskbarSession taskbar;
     MinimizeAnimationSession minimize;
@@ -1720,29 +1502,65 @@ struct DesktopApplication::State {
     MusicOnlineSession musicOnline;
     MusicLibraryWorker musicLibrary;
     MusicDesktopSession musicDesktop;
-    MusicPageSession musicPage;
     NotesSession notes;
-    std::uint64_t musicLibraryRevision=0;
-    bool musicLibraryRestored=false;
-    // LX playlist sync: script path, destination directory and the last
-    // reported progress block. Nothing here comes from the page.
+    // 本 fork 新增：LX 歌单同步。独立 helper 进程拉取歌单，完成后导入曲库。
+    // 声明在协调器之前：协调器的导入端口捕获 this 并在命令到来时调用这些成员，
+    // 构造顺序保证 lxSync 先于任何命令就绪。
     lume::platform::windows::LxSyncRunner lxSync{[this]{Wake();}};
-    std::wstring lxSyncScript,lxSyncOutput;
+    std::wstring lxSyncScript, lxSyncOutput;
     bool lxSyncActive=false;
+    // 本 fork：当前这轮 helper 是不是「列出歌单」。
+    bool listPending=false;
     nlohmann::json lxSyncState={{"active",false},{"stage","download"},{"done",0},{"total",0}};
-    nlohmann::json musicLibraryState={{"version",1},{"type","music-library-state"},{"loaded",false},
-        {"error",""},{"total",0},{"offset",0},{"limit",100},{"tracks",nlohmann::json::array()}};
+    // 本 fork 新增：剪贴板历史。架子卡片读它，复制回填也走它。
+    lume::platform::windows::clipboard::History clipboardHistory;
+    unsigned long clipboardSequence=0;
+    bool clipboardEnabled=true;
+    // 本 fork：Load() 完成前不采样、不写盘；读失败时的重试计数。
+    bool clipboardHistoryReady=false;
+    int clipboardRetries=0;
+    unsigned long clipboardRetrySequence=0;
+    // 本 fork：音乐卡上的「钉住」。钉住后整个岛不再自动收起，方便一直看歌词。
+    bool islandPinned=false;
+    // 历史落盘位置，与其它音乐偏好同级；空表示不持久化。
+    std::filesystem::path clipboardPath;
+    std::unique_ptr<lume::platform::windows::clipboard::HistoryWriter> clipboardWriter;
+    MusicLibraryCoordinator musicLibraryCoordinator{
+        !options.musicLibrary.root.empty(),
+        {
+            [this](bool visible){musicLibrary.SetVisible(visible);},
+            [this](std::size_t offset,std::size_t limit){return musicLibrary.Page(offset,limit);},
+            // 本 fork：带搜索词的翻页。
+            [this](std::size_t offset,std::size_t limit,std::string query){return musicLibrary.Page(offset,limit,std::move(query));},
+            [this](std::string id){return musicLibrary.Remove(std::move(id));},
+            [this](std::string id,MusicLibraryPlaybackAction action){return musicLibrary.Play(std::move(id),action);},
+            [this](const music::MusicSnapshot& snapshot){return musicLibrary.SaveQueue(snapshot);}
+        },
+        {
+            [this]{return music.Snapshot().session;},
+            [this](const music::MusicSnapshot& snapshot){music.RestoreQueue(snapshot,true);},
+            [this](std::vector<music::Track> tracks,std::string id){music.PlayTracks(std::move(tracks),std::move(id),true);},
+            [this](std::vector<music::Track> tracks,bool insertNext){music.EnqueueTracks(std::move(tracks),insertNext,true);}
+        },[this](const std::wstring& state){Post(state);},
+        {
+            // 本 fork 新增的导入端口。顺序必须与 ImportPort 的字段一致：
+            // syncLx、listLists、syncLxList、importFolder、syncRunning。
+            [this]{StartLxSync();},
+            [this]{ListLxPlaylists();},
+            [this](const std::string& id){StartLxSync(id);},
+            [this]{ImportFolder();},
+            [this]{return lxSync.Running();}
+        }};
     MusicPreferencesSession musicPreferences;
     MusicFontAssetSession musicFonts;
+    // 本 fork 新增：桌面歌词大卡片。打开时不阻塞壳层，页面先空着再要快照。
+    // 声明在 musicPreferences/musicFonts 之后：卡片的消息分发会用到它们。
+    MusicPageSession musicPage;
+    std::string musicPageLyricsKey;
+    bool musicPageLyricsSent=false;
+    std::wstring musicPagePreferencesSent,musicPageBackgroundSent;
     UpdateNotificationSession updateNotifications;
     std::deque<ui::MusicPageCommand> musicCommands;
-    // The track whose lyrics the desktop card last received.
-    std::string musicPageLyricsKey;
-    // Whether the current track's lyrics actually reached the card.
-    bool musicPageLyricsSent=false;
-    // The last preferences and background states delivered to the card. Both are
-    // sent only when they change, so a per-frame resend cannot undo an edit.
-    std::wstring musicPagePreferencesSent,musicPageBackgroundSent;
     LocalReminderRuntime reminders;
     WebViewPageWindow window;
     std::optional<ManagerPage> navigation;
@@ -1752,14 +1570,15 @@ struct DesktopApplication::State {
     ULONGLONG dockNotRunningSince=0;
     bool radialShortcutSettings=false;
     DWORD thread=0;
+    MaterialCapturePermissionSession materialPermission;
+    // 本 fork：上次剪贴板采样时间。
+    unsigned long long lastClipboardPoll=0;
     bool visible=false,ready=false,opening=false,exiting=false,ran=false,awaitingQuit=false,remindersStarted=false;
     std::map<std::string,std::string> tracedStates;
-    std::mutex reportMutex;
-    std::optional<DiagnosticJobResult> reportResult;
-    bool reportRunning=false;
-    // Last member: joined first on destruction, while everything it uses lives.
-    struct Worker {std::thread thread;~Worker(){if(thread.joinable())thread.join();}} reportWorker;
+    DiagnosticJobSession diagnosticJobs;
+    DesktopServiceLifecycle lifecycle;
 };
+// 本 fork：剪贴板轮询的静态转发目标。同一时刻只有一个壳层实例。
 DesktopApplication::DesktopApplication(HINSTANCE instance,DesktopApplicationOptions options):state_(std::make_unique<State>(instance,std::move(options))){}
 DesktopApplication::~DesktopApplication()=default;
 int DesktopApplication::Run(){return state_->Run();}

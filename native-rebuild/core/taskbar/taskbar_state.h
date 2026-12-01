@@ -9,25 +9,24 @@ struct Preferences {
     bool enabled = false;
     bool transparentTaskbar = true;
     bool autoHideTaskbar = false;
-    // Explorer stops answering the taskbar edge whenever it believes a fullscreen
-    // application owns the screen, and Lume's own floating windows are enough to
-    // make it believe that. This keeps the edge working by having them step aside
-    // while the pointer is on it.
-    bool revealOnEdge = false;
     HideBehavior hideBehavior = HideBehavior::AutoHide;
 };
 inline bool operator==(const Preferences& a, const Preferences& b) {
     return a.enabled == b.enabled && a.transparentTaskbar == b.transparentTaskbar &&
-           a.autoHideTaskbar == b.autoHideTaskbar && a.hideBehavior == b.hideBehavior &&
-           a.revealOnEdge == b.revealOnEdge;
+           a.autoHideTaskbar == b.autoHideTaskbar && a.hideBehavior == b.hideBehavior;
 }
 enum class Mode { Unknown, Classic, Windows11X64, Windows11Arm64 };
 enum class Error {
     None, Load, Save, Busy, Unsupported, MissingPayload, PayloadIntegrity, Conflict,
     Discover, ReadAppearance, ApplyAppearance, ReadAutoHide, ApplyAutoHide,
     CoreStart, CoreExited, CoreStop, Cancelled, Recovery, Watch, SystemEffectsDisabled,
-    ReadVisibility, ApplyVisibility
+    ReadVisibility, ApplyVisibility, FrameworkInstall, CoreAccessDenied,
+    CoreRestartRequired, CoreAttachTimeout, CoreEffectUnconfirmed
 };
+inline bool RequiresExplicitRetry(Error error) {
+    return error == Error::FrameworkInstall || error == Error::CoreAccessDenied ||
+           error == Error::CoreRestartRequired;
+}
 const char* ErrorName(Error);
 const char* ModeName(Mode);
 struct Appearance {
@@ -57,6 +56,15 @@ struct Record {
 inline bool HasRecovery(const Record& record) {
     return record.ownsAutoHide || record.ownsCore || !record.appearances.empty() || !record.hiddenTaskbars.empty();
 }
+// A live core is not evidence that Explorer's XAML background was found or
+// changed. This evidence comes from the verified, current core's status channel.
+struct TransparencyStatus {
+    std::string effectStatus = "inactive";
+    std::string taskbarType = "unknown";
+    std::string stage;
+    std::int32_t hresult = 0;
+    std::uint32_t registeredTaskbars = 0, backgrounds = 0, appliedTaskbars = 0;
+};
 struct Status {
     Preferences preferences;
     Mode mode = Mode::Unknown;
@@ -66,5 +74,7 @@ struct Status {
     std::size_t taskbars = 0;
     // True while user preferences or an auto-hide demand need the worker.
     bool active = false;
+    // Hiding is applied independently of transparency, including Dock demand.
+    bool hideApplied = false, effectiveAutoHide = false, fullyHidden = false, autoHideDemand = false;
 };
 }  // namespace lume::taskbar

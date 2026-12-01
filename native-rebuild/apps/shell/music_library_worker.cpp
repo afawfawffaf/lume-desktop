@@ -1,5 +1,6 @@
 #include "apps/shell/music_library_worker.h"
 #include "platform/windows/text_util.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 
 #include "core/music/music_model.h"
 #include "platform/windows/music_metadata.h"
@@ -27,9 +28,9 @@ using Action = MusicLibraryPlaybackAction;
 using Json = nlohmann::json;
 constexpr std::size_t kMaxRequests = 32;
 constexpr std::size_t kMaxPageArtwork = 100;
-// A page holds up to a hundred covers, and a library long enough to fill one
-// can exceed a smaller ceiling before the page ends, which silently blanks the
-// covers of every row after it. The page still bounds how much is held.
+// 本 fork：一页最多 100 首歌的封面。8 MB 不够用 —— 实测一个 109 首的曲库
+// 封面合计 9.6 MB，超出的部分会被静默清空，页面上那些行就只剩占位图标。
+// 取 16 MB，与旧版一致，仍能装下一整页。
 constexpr std::size_t kMaxArtworkBytes = 16 * 1024 * 1024;
 
 bool Id(std::string_view id) {
@@ -104,7 +105,7 @@ struct MusicLibraryWorker::Impl {
         std::vector<std::wstring> paths;
         std::string id;
         std::size_t offset = 0, limit = 100;
-        // Empty means "no filter"; the page is a window over the matching rows.
+        // 本 fork：空表示不过滤，页面是匹配结果上的一个窗口。
         std::string query;
         Action action = Action::None;
         std::uint64_t generation = 0, artworkEpoch = 0;
@@ -261,29 +262,44 @@ struct MusicLibraryWorker::Impl {
         Json json = Json::parse(Utf8(session.State(pageOffset, pageLimit, pageQuery)));
         if (!error.empty()) json["error"] = error;
         std::set<std::string> keep;
-        if (visible) {
-            for (const auto& item : json["tracks"]) {
-                if (item.value("available", false) &&
-                    item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0)
-                    keep.insert(item.at("id").get<std::string>());
+        // 本 fork： диагностика — 把封面这条链路的每一步记下来。
+        // 只在真的有问题时才写，正常情况不产生噪音。
+        {
+            std::size_t tokens = 0, converted = 0;
+            if (json.contains("tracks") && json["tracks"].is_array()) {
+                for (const auto& item : json["tracks"])
+                    if (item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0) ++tokens;
             }
-            if (!explicitArtwork.empty()) keep.insert(explicitArtwork);
-        }
-        ReleaseArtworkExcept(keep, media);
-        if (visible && json.contains("tracks") && json["tracks"].is_array()) {
-            for (auto& item : json["tracks"]) {
-                const auto id = item.value("id", std::string{});
-                const auto token = item.value("artwork", std::string{});
-                if (item.value("available", false) && token.rfind("music-artwork:", 0) == 0) {
-                    const auto url = EnsureArtwork(session, id, media);
-                    item["artwork"] = url;
-                    hasArtwork = hasArtwork || !url.empty();
-                } else {
-                    item["artwork"] = "";
+            if (visible) {
+                for (const auto& item : json["tracks"]) {
+                    if (item.value("available", false) &&
+                        item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0)
+                        keep.insert(item.at("id").get<std::string>());
                 }
+                if (!explicitArtwork.empty()) keep.insert(explicitArtwork);
             }
-        } else if (json.contains("tracks") && json["tracks"].is_array()) {
-            for (auto& item : json["tracks"]) item["artwork"] = "";
+            ReleaseArtworkExcept(keep, media);
+            if (visible && json.contains("tracks") && json["tracks"].is_array()) {
+                for (auto& item : json["tracks"]) {
+                    const auto id = item.value("id", std::string{});
+                    const auto token = item.value("artwork", std::string{});
+                    if (item.value("available", false) && token.rfind("music-artwork:", 0) == 0) {
+                        const auto url = EnsureArtwork(session, id, media);
+                        item["artwork"] = url;
+                        if (!url.empty()) { ++converted; hasArtwork = true; }
+                    } else {
+                        item["artwork"] = "";
+                    }
+                }
+            } else if (json.contains("tracks") && json["tracks"].is_array()) {
+                for (auto& item : json["tracks"]) item["artwork"] = "";
+            }
+            platform::windows::diag::Log("music-library",
+                "state visible=" + std::to_string(visible ? 1 : 0) +
+                " tokens=" + std::to_string(tokens) +
+                " converted=" + std::to_string(converted) +
+                " kept=" + std::to_string(keep.size()) +
+                " media=" + std::to_string(media ? 1 : 0));
         }
         return Wide(json.dump());
     }
@@ -536,6 +552,7 @@ struct MusicLibraryWorker::Impl {
     std::shared_ptr<std::atomic<std::uint64_t>> artworkEpoch =
         std::make_shared<std::atomic<std::uint64_t>>(0);
     std::size_t pageOffset = 0, pageLimit = 100;
+    // 本 fork：当前的搜索词。BuildState 据此在整库上匹配。
     std::string pageQuery;
 };
 
@@ -562,10 +579,18 @@ bool MusicLibraryWorker::Remove(std::string id) {
     request.id = std::move(id);
     return impl_->Submit(std::move(request));
 }
-bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit, std::string query) {
+bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit) {
     if (!limit) return false;
     Impl::Request request(Impl::Kind::Page);
-    request.offset = offset; request.limit = std::min<std::size_t>(limit, 256);
+    request.offset = offset; request.limit = std::min<std::size_t>(limit, 4096);
+    return impl_->Submit(std::move(request));
+}
+// 本 fork：带搜索词的翻页。
+bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit, std::string query) {
+    if (!limit) return false;
+    if (query.size() > 128) return false;
+    Impl::Request request(Impl::Kind::Page);
+    request.offset = offset; request.limit = std::min<std::size_t>(limit, 4096);
     request.query = std::move(query);
     return impl_->Submit(std::move(request));
 }

@@ -17,16 +17,12 @@ struct MusicDesktopState {
     std::wstring title, artist, album;
     music::PlaybackStatus status = music::PlaybackStatus::Empty;
     double position = 0, duration = 0;
-    // Volume travels in the same snapshot as position: the widget draws it and
-    // reports changes back through the shared music command queue.
-    double volume = 1.0;
-    bool muted = false;
-    bool playing = false, canToggle = false, canSkip = false, canSeek = false, canVolume = false;
+    bool playing = false, canToggle = false, canSkip = false, canSeek = false;
 };
 
 MusicDesktopState ProjectMusicDesktopState(const music::MusicSnapshot&);
 std::optional<ui::MusicPageCommand> MusicDesktopCommand(
-    const MusicDesktopState&, ui::MusicAction, double position = 0, double volume = -1);
+    const MusicDesktopState&, ui::MusicAction, double position = 0);
 
 // Resolves a track's cover (online URL or embedded local artwork) into a
 // data URL on a background worker, for surfaces that only draw data URLs.
@@ -48,9 +44,9 @@ class MusicDesktopControls final {
 public:
     using CommandHandler = std::function<void(const ui::MusicPageCommand&)>;
     using WidgetHandler = std::function<void(WidgetAction, const widget::Preferences&)>;
+    using MaterialHandler = std::function<void(bool frosted, HWND source)>;
     using WakeHandler = std::function<void()>;
-    // Asks the parent to open its own detail surface (the desktop music card).
-    // The widget only reports the gesture; it never owns or shows that surface.
+    // 本 fork 新增：双击封面打开桌面歌词大卡片。gesture 不是播放命令。
     using ExpandHandler = std::function<void()>;
     static constexpr widget::Limits Limits{320, 152, 320, 152, 720, 720};
 
@@ -65,10 +61,10 @@ public:
     MusicDesktopControls& operator=(const MusicDesktopControls&) = delete;
 
     void Update(const music::MusicSnapshot&);
-    // Repaints without changing anything else. Used when the parent toggles a
-    // state the widget draws (the pin) but the widget did not originate.
-    void Refresh();
     bool Configure(const widget::Preferences&);
+    // Explicit native material choices are intents before local application.
+    // Clearing the handler restores standalone/isolated controls behavior.
+    void SetMaterialSelectionHandler(MaterialHandler);
     bool Show();
     void Hide(); // Releases widget/material/decoded cover, not playback or SMTC.
     bool Visible() const;

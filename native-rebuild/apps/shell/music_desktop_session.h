@@ -2,6 +2,7 @@
 
 #include "core/settings/file_store.h"
 #include "core/ui/music_page_protocol.h"
+#include "apps/shell/native_material_request.h"
 
 #include <windows.h>
 
@@ -34,20 +35,8 @@ public:
 
     // UI-thread only; parent owns the COM apartment and ordinary message pump.
     // Callbacks may Update/Shutdown, but must defer destruction of this object.
-    // `expand` reports a double-click on the widget cover so the parent can open
-    // its own desktop music card; the widget never opens a window itself.
     MusicDesktopSession(HINSTANCE, MusicDesktopSessionOptions, CommandHandler,
                         std::function<void()> openSettings, std::function<void()> expand = {});
-    // Reports the widget's pin, already toggled inside the widget: the parent
-    // only applies the effect (island held, card in front).
-    void SetPinHandler(std::function<void(bool)> handler);
-    bool Pinned() const;
-    // Toggles the pin and returns the new state. Exposed for callers that are not
-    // the widget (a menu, a test); the widget itself reports through the handler.
-    bool Pin();
-    // The widget's HWND, or null while it is hidden. Used by the parent to
-    // change its z-order when the pin is toggled.
-    HWND Handle() const;
     ~MusicDesktopSession();
     MusicDesktopSession(const MusicDesktopSession&) = delete;
     MusicDesktopSession& operator=(const MusicDesktopSession&) = delete;
@@ -56,6 +45,8 @@ public:
     // independently of desktop widget visibility or the manager window lifetime.
     // False reports load/runtime/SMTC failure; State describes partial success.
     bool Restore();
+    void SetMaterialSelectionHandler(NativeMaterialSelectionHandler);
+    std::optional<std::wstring> HandleMaterialSelection(const NativeMaterialRequest&);
     void Update(const music::MusicSnapshot&);
     // Strict version 1, scope "music-desktop", snapshot or setEnabled + bool value.
     // Invalid/unrelated messages return nullopt without side effects.

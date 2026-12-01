@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [ValidateSet('32','64','Both')][string]$Architecture = 'Both',
     [switch]$IncludeVerification

@@ -64,6 +64,8 @@ def load_config(path=None):
         return {}
 done = 0
 total = 0
+# 本 fork：失败的曲目名，随 LVEND 一起报回，便于定位哪几首取不到地址。
+failed_titles = []
 
 
 def emit(prefix, payload):
@@ -190,6 +192,26 @@ def download(url, dest):
                 break
             f.write(chunk)
     os.replace(tmp, dest)
+
+
+def audio_seconds(path):
+    """用 ffprobe 取真实时长（秒）。取不到返回 0。
+
+    解析站第一次请求有概率返回十几秒的广告音频而不是正片 —— 用户那边
+    也是第二次点才听到正片。所以下完要核一次时长，太短就当失败重来。
+    """
+    try:
+        out = subprocess.run(
+            ['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+             '-of', 'default=nw=1:nk=1', path],
+            capture_output=True, text=True, timeout=30)
+        return float((out.stdout or '0').strip() or 0)
+    except Exception:
+        return 0.0
+
+
+# 比这个还短的，几乎一定是广告或试听片段。正片一般两分钟以上。
+AD_SECONDS = 45.0
 
 
 def ext_of(url):
@@ -480,6 +502,41 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
                         except Exception:
                             pass
                     result = 'fail'
+                # 解析站第一次请求常常给一段广告／试听。下完量一下时长，
+                # 太短就丢掉重新解析 —— 用户那边也是再点一次才听到正片，
+                # 这里相当于替他把「再点一次」做了，最多换三次。
+                if result == 'ok':
+                    for retry in range(3):
+                        seconds = audio_seconds(audio)
+                        if seconds <= 0 or seconds >= AD_SECONDS:
+                            break
+                        try:
+                            os.remove(audio)
+                        except Exception:
+                            pass
+                        time.sleep(2.0 + retry * 2.0)
+                        fresh = None
+                        try:
+                            fresh = resolve(src, candidates[0][1], candidates[0][0])
+                        except Exception:
+                            fresh = None
+                        if not fresh or '/None' in fresh:
+                            result = 'fail'
+                            break
+                        audio = os.path.join(out_dir, base + ext_of(fresh))
+                        try:
+                            download(fresh, audio)
+                        except Exception:
+                            result = 'fail'
+                            break
+                    else:
+                        # 三次都还是短片段：留不下正片，算失败，别把广告当歌存着。
+                        if result == 'ok' and 0 < audio_seconds(audio) < AD_SECONDS:
+                            try:
+                                os.remove(audio)
+                            except Exception:
+                                pass
+                            result = 'fail'
     else:
         result = 'skip'
 
@@ -513,6 +570,9 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
     with lock:
         done += 1
         counters[result] = counters.get(result, 0) + 1
+        # 失败的行记下名字，便于知道是哪几首歌取不到地址。
+        if result == 'fail':
+            failed_titles.append('%s - %s' % (title or '', singer or ''))
         progress('download')
     return result
 
@@ -536,7 +596,33 @@ def main():
     ap.add_argument('--no-convert', action='store_true')
     ap.add_argument('--resolver', default='',
                     help='解析站模板，含 {src} {id} {level}；留空则用配置文件里的')
+    # 列出 LX 里的歌单，供界面选择。此时不做任何下载，也不要求配好解析站。
+    ap.add_argument('--list-playlists', action='store_true',
+                    help='只列出 LX 里的歌单（JSON），不下载')
     args = ap.parse_args()
+
+    if args.list_playlists:
+        try:
+            conn = open_db()
+        except Exception as error:
+            emit('LVLISTS', {'error': str(error), 'lists': []})
+            return 1
+        try:
+            rows = conn.execute(
+                """select l.id, l.name, count(m.id) as songs
+                   from my_list l
+                   left join my_list_music_info m on m.listId = l.id
+                   group by l.id
+                   having songs > 0
+                   order by songs desc""").fetchall()
+        except Exception as error:
+            emit('LVLISTS', {'error': str(error), 'lists': []})
+            return 1
+        finally:
+            conn.close()
+        emit('LVLISTS', {'lists': [
+            {'id': r['id'], 'name': r['name'], 'songs': r['songs']} for r in rows]})
+        return 0
 
     global total, RESOLVER
     # The resolution service is not an official channel: it can change or vanish,
@@ -619,7 +705,7 @@ def main():
                 converted += 1
             emit('LVP', {'stage': 'convert', 'done': index + 1, 'total': len(pending)})
 
-    emit('LVEND', {'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
+    emit('LVEND', {'failed': failed_titles[:20], 'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
                    'skip': counters.get('skip', 0), 'noid': counters.get('noid', 0),
                    'converted': converted, 'total': total})
     return 0

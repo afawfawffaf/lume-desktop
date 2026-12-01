@@ -10,6 +10,7 @@ public:
     ~NativeClockRuntime() override { Shutdown(); }
     bool Apply(bool enabled, clock::Style style, const clock::Appearance& appearance) override;
     bool IsRunning() const override;
+    HWND Handle() const { return surface_?surface_->Handle():nullptr; }
     void Center() override;
     void Shutdown() override;
 private:

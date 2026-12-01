@@ -28,6 +28,11 @@ const char* ErrorName(Error error) {
         case Error::SystemEffectsDisabled: return "system-effects-disabled";
         case Error::ReadVisibility: return "read-visibility";
         case Error::ApplyVisibility: return "apply-visibility";
+        case Error::FrameworkInstall: return "framework-install";
+        case Error::CoreAccessDenied: return "core-access-denied";
+        case Error::CoreRestartRequired: return "core-restart-required";
+        case Error::CoreAttachTimeout: return "core-attach-timeout";
+        case Error::CoreEffectUnconfirmed: return "core-effect-unconfirmed";
     }
     return "unknown";
 }
@@ -76,7 +81,6 @@ bool Encode(const Record& r, std::string& out) {
     const auto text = Json{{"version", 2}, {"enabled", r.preferences.enabled},
         {"transparentTaskbar", r.preferences.transparentTaskbar}, {"autoHideTaskbar", r.preferences.autoHideTaskbar},
         {"hideBehavior", r.preferences.hideBehavior == HideBehavior::FullyHidden ? "fully-hidden" : "auto-hide"},
-        {"revealOnEdge", r.preferences.revealOnEdge},
         {"hiddenTaskbars", std::move(hidden)},
         {"ownsAutoHide", r.ownsAutoHide}, {"originalAutoHide", r.originalAutoHide},
         {"ownsCore", r.ownsCore}, {"appearances", std::move(appearances)}}.dump();
@@ -98,9 +102,7 @@ bool Decode(std::string_view text, Record& out) {
     if (duplicate || data.is_discarded() || !data.is_object() ||
         !data.contains("version") || !data["version"].is_number_unsigned()) return false;
     const bool legacy = data["version"] == 1;
-    // Version 2 gained revealOnEdge after it shipped, so a journal written before
-    // that carries 10 keys and simply keeps the default for the new flag.
-    if (!(legacy ? data.size() == 8 : data["version"] == 2 && (data.size() == 10 || data.size() == 11))) return false;
+    if (!(legacy ? data.size() == 8 : data["version"] == 2 && data.size() == 10)) return false;
     Record r;
     if (!legacy) {
         const auto behavior = data.find("hideBehavior");
@@ -139,10 +141,6 @@ bool Decode(std::string_view text, Record& out) {
         !boolean("ownsAutoHide", r.ownsAutoHide) ||
         !boolean("originalAutoHide", r.originalAutoHide) ||
         !boolean("ownsCore", r.ownsCore)) return false;
-    if (const auto it = data.find("revealOnEdge"); it != data.end()) {
-        if (!it->is_boolean()) return false;
-        r.preferences.revealOnEdge = it->get<bool>();
-    }
     const auto list = data.find("appearances");
     if (list == data.end() || !list->is_array() || list->size() > MaxTaskbars) return false;
     for (const auto& row : *list) {

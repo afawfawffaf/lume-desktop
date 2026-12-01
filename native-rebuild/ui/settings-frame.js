@@ -1,9 +1,26 @@
-import {escapeHTML as h,back} from './dom.js';
+import {escapeHTML as h} from './dom.js';
 import {t} from './localization.js';
+import {lumeIcon} from './lume-icons.js';
 
-// Shared original DesktopWidgetDetails / ModDetailsFrame layout. No service ownership.
-export function settingsFrame({title,description,tab,body,status='',error=false,scope='',backLabel=t('返回组件列表','Back to widgets')}) {
-  return `<div class="settings" data-settings-scope="${h(scope)}"><div class="settings-card"><div class="settings-head">${back(backLabel)}<div><h3>${h(title)}</h3><p>${h(description)}</p></div></div><div class="settings-tabs" role="tablist">${['settings','details'].map((key,index)=>`<button role="tab" aria-selected="${tab===key}" data-tab="${key}">${index?t('详情','Details'):t('设置','Settings')}</button>`).join('')}</div><div class="settings-body" role="region" aria-label="${h(title)}${tab==='settings'?t('设置',' settings'):t('详情',' details')}">${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
+// All component settings use the island's sidebar frame; services and commands
+// remain owned by each component. Unfinished island pages stay out of navigation.
+export function settingsFrame({title,description,tab,body,status='',error=false,scope='',backLabel=t('返回组件列表','Back to widgets'),variant='',extraPages=[],navigationPages,pageTitle}) {
+  const island=variant==='island';
+  // Music, quick launch and clock are hidden for now;
+  // their routes still render a placeholder if reached directly.
+  const pages=navigationPages??(island?[
+    ['home',t('首页','Home')],['todo',t('待办','To-do')],['notifications',t('通知','Notifications')],['settings',t('设置','Settings')],['details',t('详情','Details')]
+  ]:[...extraPages,['settings',t('设置','Settings')],['details',t('详情','Details')]]);
+  const navigation=`<aside class="settings-side-nav" aria-label="${h(title)}">
+    <button type="button" class="settings-side-nav__back lume-icon-button" data-action="back" aria-label="${h(backLabel)}" title="${h(backLabel)}">${lumeIcon('back')}</button>
+    <nav class="settings-side-nav__links" role="tablist" aria-label="${h(title)}">
+      ${pages.map(([key,label,icon=key])=>
+        `<button type="button" role="tab" aria-label="${h(label)}" title="${h(label)}" aria-selected="${tab===key}" data-tab="${key}">${lumeIcon(icon,{selected:tab===key})}</button>`).join('')}
+    </nav>
+  </aside>`;
+  const regionLabel=navigationPages?` ${pages.find(([key])=>key===tab)?.[1]||''}`:tab==='settings'?t('设置',' settings'):tab==='home'?t('主页',' home'):tab==='todo'?t('待办',' to-dos'):tab==='notifications'?t('通知',' notifications'):t('详情',' details');
+  const heading=pageTitle!==undefined||['settings','details'].includes(tab)?`<h1 class="settings-component-title">${h(pageTitle??title)}</h1>`:'';
+  return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
 }
 
 export function settingsSelect(id,label,value,options,disabled=false) {

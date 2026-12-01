@@ -3,7 +3,6 @@
 #include <windows.h>
 #include "../lume_window_ids.h"
 #include <algorithm>
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -20,14 +19,7 @@ public:
   WakeSignal(const WakeSignal&) = delete;
   WakeSignal& operator=(const WakeSignal&) = delete;
   HANDLE Handle() const { return event_; }
-  void Notify() const { ++notifications_; SetEvent(event_); }
-  // Window events mean the desktop changed shape; capture frames only mean the
-  // pixels moved. The worker needs to tell them apart to pace its scene passes.
-  void NotifyWindow() const { ++notifications_; ++windowNotifications_; SetEvent(event_); }
-  unsigned long long WindowNotifications() const { return windowNotifications_.load(); }
-private:
-  mutable std::atomic<unsigned long long> notifications_{0};
-  mutable std::atomic<unsigned long long> windowNotifications_{0};
+  void Notify() const { SetEvent(event_); }
 };
 
 // A layer owns its subscription. A capture callback owns only this fanout, so
@@ -82,7 +74,7 @@ class WindowEvents {
     const bool desktopIconEvent = object == OBJID_CLIENT && IsDesktopIconWindow(window);
     if (!wholeWindowEvent && !desktopIconEvent) return;
     if (window && GetPropW(window, lume::window_ids::GlassSurfaceOwnerProp)) return;
-    current_->signal_->NotifyWindow();
+    current_->signal_->Notify();
   }
 public:
   explicit WindowEvents(std::shared_ptr<WakeSignal> signal) : signal_(std::move(signal)) {

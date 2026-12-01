@@ -44,7 +44,7 @@ test("local music files use WebView additional objects and the music dropzone co
   assert.deepEqual(messages[0], ["v1|music|dropFiles", files]);
   assert.equal(bridge.send("window", "dropzone-music"), true);
   assert.deepEqual(messages[1], "v1|window|dropzone-music");
-  assert.equal(bridge.musicDropFiles(Array.from({length: 257}, () => files[0])), false);
+  assert.equal(bridge.musicDropFiles(Array.from({length: 33}, () => files[0])), false);
 });
 
 test("music drop only accepts files inside the enabled local zone", () => {
@@ -81,8 +81,8 @@ test("music drop only accepts files inside the enabled local zone", () => {
   handlers.get("drop")(event());
   assert.equal(received.length, 1);
   enabled = true;
-  handlers.get("drop")(event(true, Array.from({length: 257}, () => files[0])));
-  assert.match(errors.at(-1), /256/);
+  handlers.get("drop")(event(true, Array.from({length: 33}, () => files[0])));
+  assert.match(errors.at(-1), /32/);
   unmount();
   assert.equal(handlers.size, 0);
 });

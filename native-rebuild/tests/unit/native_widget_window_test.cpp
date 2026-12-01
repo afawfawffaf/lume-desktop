@@ -6,10 +6,12 @@
 #include <iostream>
 #include <mutex>
 #include <vector>
+#include <thread>
 #include "widget_presentation_capture.h"
 #include "platform/windows/widget_ui/widget_snap_protocol.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "widget_snap_message_probe.h"
+#include "material_release_wait.h"
 using namespace lume::platform::windows;
 void Expect(bool ok,const char* text){if(!ok){std::cerr<<text<<'\n';std::exit(1);}}
 namespace {
@@ -449,6 +451,7 @@ int DesktopLevelRegression(){
         0,0,1,1,nullptr,nullptr,type.hInstance,nullptr);
     Expect(host&&CreateWindowExW(0,L"SHELLDLL_DefView",L"",WS_CHILD,0,0,1,1,host,nullptr,type.hInstance,nullptr),
         "create stand-in desktop host");
+    ShowWindow(host,SW_SHOWNOACTIVATE);
     Expect(desktop_level::Host()==host,"stand-in is the topmost desktop host");
     const lume::widget::Limits limits{340,216,320,204,720,720};
     NativeWidgetWindow widget(GetModuleHandleW(nullptr),L"Desktop level",limits,{});
@@ -467,10 +470,11 @@ int DesktopLevelRegression(){
     const bool keptAboveGlass=Below(glass,widget.Handle());
     DestroyWindow(glass);
     if(!keptAboveGlass){std::cerr<<"FAIL: restack keeps a widget above its own glass surface\n";widget.Stop();DestroyWindow(host);return 1;}
-    SetWindowPos(host,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    SetWindowPos(host,GetWindow(widget.Handle(),GW_HWNDPREV),0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     Expect(Below(widget.Handle(),host),"fixture stacks a new host above the widget");
     desktop_level::Watcher watcher;
     Expect(watcher.Start(GetModuleHandleW(nullptr)),"desktop level watcher starts");
+    desktop_level::Watcher::ForegroundChanged(host);
     MSG message{};
     for(const auto deadline=GetTickCount64()+1000;GetTickCount64()<deadline&&!Below(host,widget.Handle());){
         while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE))DispatchMessageW(&message);
@@ -575,7 +579,7 @@ int DeselectRegression(){
     auto pump=[&](unsigned ms){for(const auto end=GetTickCount64()+ms;GetTickCount64()<end;){while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE))DispatchMessageW(&message);Sleep(10);}};
     pump(200);
     desktop_level::Select(widget.Handle());pump(100);
-    Expect(Below(work,widget.Handle()),"a clicked widget is lifted above the application");
+    Expect(Below(widget.Handle(),work),"a clicked widget stays below the application");
     ShowWindow(other,SW_SHOW);SetForegroundWindow(other);pump(600);
     // Without foreground rights in a test session, deliver the change the hook would see.
     if(GetForegroundWindow()!=other){desktop_level::Watcher::ForegroundChanged(other);pump(300);}
@@ -643,11 +647,14 @@ int SplitHitRegression(){
         "create split stand-in host");
     const lume::widget::Limits limits{400,200,200,60,800,400};
     WidgetWindowPorts ports;ports.glass=false;ports.hoverPane=false;ports.bottom=true;ports.showCloseButton=false;
+    std::vector<bool> visibility;
+    ports.contentVisibilityChanged=[&](bool value){visibility.push_back(value);};
     ports.draw=[](WidgetCanvas& canvas,float w,float h){canvas.Rounded({0,0,w,h},0,0xff3366,1);};
     ports.hitShape=[](float w,float h){return std::vector<WidgetRect>{{20,h-30,w-40,20}};};
     NativeWidgetWindow widget(GetModuleHandleW(nullptr),L"Split hit",limits,ports);
     auto preferences=lume::widget::Defaults(limits);preferences.placed=true;preferences.x=160;preferences.y=180;
     Expect(widget.Configure(preferences)&&widget.Start(),"split widget starts");
+    Expect(!visibility.empty()&&visibility.back()&&widget.ContentVisible(),"initial visible content starts its sampler");
     MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE))DispatchMessageW(&message);
     HWND display=nullptr;
     for(HWND w=FindWindowExW(nullptr,nullptr,L"LumeWidgetDisplaySurface",nullptr);w;w=FindWindowExW(nullptr,w,L"LumeWidgetDisplaySurface",nullptr))
@@ -666,8 +673,19 @@ int SplitHitRegression(){
     const bool followed=matches();
     desktop_level::Place(widget.Handle(),false);
     const bool paired=GetWindow(widget.Handle(),GW_HWNDNEXT)==display;
+    window_layer::Context policy;policy.foreignForeground=true;GetWindowRect(widget.Handle(),&policy.foregroundBounds);
+    const auto pumpVisibility=[] {MSG message{};const auto id=window_layer::ContentVisibilityMessage();while(PeekMessageW(&message,nullptr,id,id,PM_REMOVE))DispatchMessageW(&message);};
+    window_layer::contextReader=[&]{return policy;};window_layer::Start();pumpVisibility();
+    Expect(!widget.ContentVisible()&&!visibility.back()&&IsWindowVisible(widget.Handle()),
+           "full foreground coverage suspends content while preserving the desktop HWND");
+    const auto coveredEvents=visibility.size();window_layer::Update(policy);pumpVisibility();
+    Expect(visibility.size()==coveredEvents,"unchanged coverage does not repeatedly notify the sampler");
+    ++policy.foregroundBounds.left;window_layer::Update(policy);pumpVisibility();
+    Expect(widget.ContentVisible()&&visibility.back(),"partial uncover resumes without a sampler update message");
+    policy.foregroundBounds={};window_layer::Stop();window_layer::contextReader={};pumpVisibility();
     ShowWindow(widget.Handle(),SW_HIDE);
     const bool hidden=!IsWindowVisible(display);
+    Expect(!widget.ContentVisible()&&!visibility.back(),"explicit hide suspends content synchronously");
     widget.Stop();DestroyWindow(host);
     if(!shown)std::cerr<<"FAIL: the display window shows directly below its widget\n";
     if(!through)std::cerr<<"FAIL: drawn content outside the hit shape lets clicks through\n";
@@ -694,13 +712,13 @@ int PlacementRefusalRegression(){
     const bool placed=desktop_level::RequestPlacement(widget,unusable,flags,host);
     const bool fellBack=placed&&IsWindowVisible(widget);
     ShowWindow(widget,SW_HIDE);
-    // With no usable anchor at all it must still appear, not stay hidden.
+    // With no safe anchor, stay hidden instead of jumping above an application.
     const bool ordered=desktop_level::RequestPlacement(widget,unusable,flags,nullptr);
-    const bool shownAnyway=!ordered&&IsWindowVisible(widget);
+    const bool safelyHidden=!ordered&&!IsWindowVisible(widget);
     DestroyWindow(widget);DestroyWindow(host);
     if(!fellBack)std::cerr<<"FAIL: a refused anchor keeps a desktop widget hidden\n";
-    if(!shownAnyway)std::cerr<<"FAIL: placement never shows a widget when no anchor is usable\n";
-    return fellBack&&shownAnyway?0:1;
+    if(!safelyHidden)std::cerr<<"FAIL: placement exposes a widget without a safe anchor\n";
+    return fellBack&&safelyHidden?0:1;
 }
 int main(int argc,char** argv){
     const auto initialAwareness=GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext());
@@ -712,8 +730,25 @@ int main(int argc,char** argv){
             <<" after="<<GetAwarenessFromDpiAwarenessContext(GetThreadDpiAwarenessContext())<<'\n';
     Expect(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"COM");
     if(argc==2&&std::string(argv[1])=="--desktop-level"){
-        const int result=DesktopLevelRegression()|PlacementRefusalRegression()|GlassPairRegression()|ManagerCeilingRegression()|DeselectRegression()|
-            BandRegression()|SplitHitRegression();CoUninitialize();
+        const auto name=L"LumeWidgetLayerTest-"+std::to_wstring(GetCurrentProcessId());
+        HDESK desktop=CreateDesktopW(name.c_str(),nullptr,nullptr,0,GENERIC_ALL,nullptr);Expect(desktop!=nullptr,"isolated layer desktop");
+        int result=1;std::thread run([&]{Expect(SetThreadDesktop(desktop)!=FALSE,"bind isolated layer desktop");
+            CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+            window_layer::contextReader=[] { return window_layer::Context{}; };
+            const auto scenario=[](const char* name,auto test){
+                std::cerr<<"layer phase="<<name<<" begin\n";
+                const int code=test();std::cerr<<"layer phase="<<name<<" result="<<code<<'\n';return code;
+            };
+            result=scenario("desktop",DesktopLevelRegression);
+            result|=scenario("placement-refusal",PlacementRefusalRegression);
+            result|=scenario("glass-pair",GlassPairRegression);
+            result|=scenario("manager-ceiling",ManagerCeilingRegression);
+            result|=scenario("deselect",DeselectRegression);
+            result|=scenario("bands",BandRegression);
+            result|=scenario("split-hit",SplitHitRegression);
+            window_layer::contextReader={};std::cerr<<"layer phase=com-shutdown begin\n";CoUninitialize();
+            std::cerr<<"layer phase=com-shutdown complete\n";});
+        run.join();CloseDesktop(desktop);CoUninitialize();
         if(!result)std::cout<<"desktop level regression passed\n";
         return result;
     }
@@ -758,7 +793,8 @@ int main(int argc,char** argv){
             ++panelRequests;return std::vector<LumeMaterialPanel>{{20,40,100,40,8},{20,90,100,40,8}};
         };
         NativeWidgetWindow first(GetModuleHandleW(nullptr),L"Performance verification",limits,ports);
-        ports.showCloseButton=false;
+        ports.event={};
+        ports.menu=[](HWND,POINT,const auto&){return 1u;};
         ports.materialBottomInset=[](float,float){return 36u;};
         NativeWidgetWindow second(GetModuleHandleW(nullptr),L"Shared material verification",limits,ports);
         Expect(!first.Handle()&&stats().users==0,"no resources before enable");
@@ -782,12 +818,14 @@ int main(int argc,char** argv){
                "feature context menu and editor commands are routed");
         Expect(geometryEvents>0,"feature observes actual geometry changes");
         auto withoutClose=second.Bounds();withoutClose.locked=true;
-        Expect(second.Configure(withoutClose),"configure feature with its own close interaction");
+        Expect(second.Configure(withoutClose),"configure default card without close chrome");
         const int closeX=MulDiv(withoutClose.width-16,static_cast<int>(GetDpiForWindow(second.Handle())),96);
         const int closeY=MulDiv(12,static_cast<int>(GetDpiForWindow(second.Handle())),96);
         SendMessageW(second.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(closeX,closeY));
         SendMessageW(second.Handle(),WM_LBUTTONUP,0,MAKELPARAM(closeX,closeY));
         Expect(actions==0,"hidden shared close button has no leftover active hitbox");
+        SendMessageW(second.Handle(),WM_CONTEXTMENU,0,MAKELPARAM(500,100));
+        Expect(actions==1,"default card still closes through its context menu");
         Expect(first.Bounds().width==340&&first.Bounds().height==216,"original DIP dimensions");
         Expect(widget_snap::Compatible(first.Handle())&&widget_snap::Compatible(second.Handle()),
                "all shared widgets participate in the shared snap protocol");
@@ -811,11 +849,15 @@ int main(int argc,char** argv){
         SendMessageW(first.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(40,50));
         Expect(dragCount==1,"locked window cannot start dragging");
         SetWindowLongPtrW(first.Handle(),GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(originalProcedure));
-        SendMessageW(first.Handle(),WM_CLOSE,0,0);Expect(actions==1,"close dispatches persistence action");
+        SendMessageW(first.Handle(),WM_CLOSE,0,0);Expect(actions==2,"close dispatches persistence action");
         first.Stop();Expect(!first.Handle()&&stats().users==1,"closing one does not close the other");
         Expect(second.Paint(),"remaining widget still draws");
-        second.Stop();shared=stats();
-        Expect(shared.users==0&&shared.devices==0&&shared.captures==0,"last lease releases shared resources");
+        second.Stop();
+        shared=stats();
+        Expect(material_test::Released(statistics,shared,[](DWORD delay){
+            const auto end=GetTickCount64()+delay;
+            do{MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}Sleep(1);}while(GetTickCount64()<end);
+        }),"last lease asynchronously releases shared resources");
         for(int i=0;i<3;++i){Expect(first.Start(),"restart");first.Stop();}
         Expect(stats().users==0,"repeated lifecycle releases leases");
     }

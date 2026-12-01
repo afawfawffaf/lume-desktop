@@ -2,7 +2,6 @@
 #include "core/wallpaper/catalog.h"
 
 #include <stdexcept>
-#include "core/ui/utf8_convert.h"
 
 namespace lume::ui {
 using Json = nlohmann::json;
@@ -88,7 +87,7 @@ Json EncodeMusicBackgroundMessage(const MusicBackgroundMessage& message) {
 
 std::wstring EncodeMusicBackgroundPageState(const MusicBackgroundMessage& message) {
     const auto text = EncodeMusicBackgroundMessage(message).dump(-1, ' ', true);
-    return lume::ui::ToWide(text);
+    return std::wstring(text.begin(), text.end());
 }
 
 std::wstring EncodeMusicBackgroundCatalog(const MusicBackgroundCatalogMessage& message) {

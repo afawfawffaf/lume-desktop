@@ -5,7 +5,7 @@ import {createMusicProviderAccount} from './music-provider-account.js';
 import {createMusicOnline,musicOnlineError} from './music-online.js';
 import {createMusicLibrary} from './music-library.js';
 import {createMusicDesktop} from './music-desktop.js';
-import {createMusicPage} from './music-page-settings.js';
+import {createMusicComponentControls,musicComponentControls} from './music-component-controls.js';
 import {createMusicFontQuery} from './music-font-query.js';
 import {createMusicFontAssetQuery} from './music-font-asset-query.js';
 import {createMusicFontAssets} from './music-font-assets.js';
@@ -13,9 +13,9 @@ import {musicCommand} from './music-runtime-state.js';
 
 export function createMusicRuntime({
   bridge, content, showNotice, translate, getDefaultBackground, syncDesktopControls,
-  initialDesktopState, initialPageState, viewState, onExitFullscreen, onImmersiveChange,
+  initialDesktopState,initialViewState, onExitFullscreen, onImmersiveChange,
 } = {}) {
-  let musicViewState=viewState||null, musicViewOpen=false, musicView=null, musicNativeVisible=null;
+  let musicViewState=initialViewState?{...initialViewState}:null, musicViewOpen=false, musicView=null, musicNativeVisible=null;
   // The view validates commands against the newest host snapshot. Each new
   // queue bumps the session, so a mount-time snapshot would reject every
   // later toggle/seek/next as "unavailable" while playback continues.
@@ -57,35 +57,16 @@ export function createMusicRuntime({
     send:(action,fields)=>bridge.musicOnline(action,fields),
     cache:true,
     onChange:()=>refreshMusicLibrary(),
-    onError:error=>showNotice?.(musicOnlineError(error)),
+    // 本 fork：在线模块的错误不再弹提示。用户只用 LX 同步下来的本地曲库，
+    // 未登录时任何在线请求都会失败，弹出“音乐平台返回的数据无法读取”
+    // 只会干扰本地操作 —— 本地页的搜索早就改走本地了。
+    onError:()=>{},
   });
   const musicLibrary=createMusicLibrary({
     send:(action,fields)=>bridge.musicLibrary(action,fields),
-    onChange:()=>{announceSync();refreshMusicLibrary();},
+    onChange:()=>refreshMusicLibrary(),
     onError:()=>showNotice?.('本地曲库操作失败，请检查文件是否可用后重试'),
   });
-  // The sync runs for minutes behind a hidden child process, so its progress is
-  // the only feedback the page gets: one notice line, replaced in place.
-  let syncNotice='',syncWasActive=false;
-  function announceSync() {
-    const sync=musicLibrary.state.sync;
-    if(sync&&sync.active){
-      syncWasActive=true;
-      const text=sync.stage==='convert'
-        ? `正在整理音质 ${sync.done}/${sync.total}`
-        : `正在同步 LX 歌单 ${sync.done}/${sync.total}`;
-      if(text===syncNotice)return;
-      syncNotice=text;
-      showNotice?.(text,{top:true});
-      return;
-    }
-    // The finishing state arrives several times; only the first one after a run
-    // may speak, or the trailing snapshots would clear the message they follow.
-    if(!syncWasActive)return;
-    syncWasActive=false;
-    syncNotice='';
-    showNotice?.('LX 歌单同步完成',{autoDismiss:true,top:true});
-  }
   const musicDesktop=createMusicDesktop({
     send:(action,fields)=>bridge.musicDesktop(action,fields),
     onChange:value=>{syncDesktopControls?.(value);musicView?.updateDesktopControls?.();},
@@ -93,12 +74,8 @@ export function createMusicRuntime({
       ? '系统媒体控制暂不可用，应用内播放不受影响' : '桌面音乐组件操作失败，请重试'),
   });
   if(initialDesktopState?.type==='music-desktop-state')musicDesktop.receive(initialDesktopState);
-  const musicPage=createMusicPage({
-    send:(action,fields)=>bridge.musicPage(action,fields),
-    onChange:()=>musicView?.updateDesktopControls?.(),
-    onError:()=>showNotice?.('桌面音乐卡片设置保存失败，请重试'),
-  });
-  if(initialPageState?.type==='music-page-state')musicPage.receive(initialPageState);
+  const componentControls=createMusicComponentControls({send:(action,fields)=>bridge.musicComponents?.(action,fields),
+    onChange:()=>musicView?.updateDesktopControls?.()});
   const musicPreferences=createMusicPreferences({
     send:(action,fields)=>bridge.musicPreferences(action,fields),
     onChange:value=>musicView?.updatePreferences(value),
@@ -121,10 +98,13 @@ export function createMusicRuntime({
   function musicLibraryView() {
     const local=musicLibrary.state;
     return {...musicOnline.snapshot(),localTracks:local.tracks,localTotal:local.total,
-      localOffset:local.offset,localLimit:local.limit,
-      localMore:local.offset+local.tracks.length<local.total,
-      localError:local.error,localLoading:local.pending,localFolderImport:true,
-      localSyncLx:true,localSyncing:!!(local.sync&&local.sync.active)};
+      localOffset:local.offset,localMore:local.offset+local.tracks.length<local.total,
+      localError:local.error,localLoading:local.pending,
+      // 本 fork：同步状态与歌单列表随数据一起送。
+      // updateLibrary 读的是这个对象，不是 pageLibrary()，
+      // 少了这两个字段页面就看不到同步进度，也弹不出歌单选择框。
+      localSyncing:local.sync?.active===true,
+      lxLists:local.lists??null};
   }
   function refreshMusicLibrary(){musicView?.updateLibrary(musicLibraryView());}
   function sendMusic(action,fields={},musicState) {
@@ -144,8 +124,8 @@ export function createMusicRuntime({
     musicOnline.setVisible(true);
     musicLibrary.setVisible(true);
     musicLibrary.load();
-    if(musicDesktop.state.pending===false)musicDesktop.load();
-    if(musicPage.state.pending===false)musicPage.load();
+    if(!musicDesktop.state.pending)musicDesktop.load();
+    componentControls.load();
   }
   function close(musicState) {
     const captured=musicView?.captureView();
@@ -168,7 +148,8 @@ export function createMusicRuntime({
     if(musicView)musicView.update(musicState,{syncClock:false});
     else musicView=mountMusicView(content,{
       snapshot:musicState,providerAccount:musicProviderAccount,library:musicLibraryView(),
-      online:musicOnline,localLibrary:musicLibrary,desktopControls:musicDesktop,desktopCard:musicPage,
+      online:musicOnline,localLibrary:musicLibrary,desktopControls:musicDesktop,
+      getComponentControls:()=>musicComponentControls(componentControls.state),onComponentToggle:id=>componentControls.toggle(id),
       onDesktopBack:()=>closeAndNavigate?.(),onExitFullscreen,onImmersiveChange,
       queryFonts:queryAvailableMusicFonts,getFontLabel:family=>musicFontAssets.labelFor(family),
       ensureFont:ensureMusicFont,onFontUpload:uploadMusicFont,queryBackgrounds:queryMusicBackgrounds,
@@ -184,6 +165,7 @@ export function createMusicRuntime({
   }
   let closeAndNavigate=null;
   return {
+    setViewState(next){musicViewState={...next};musicView?.navigate(musicViewState);},
     setCloseAndNavigate(callback){closeAndNavigate=callback;},
     render,
     close,
@@ -204,24 +186,21 @@ export function createMusicRuntime({
       if(message.type==='music-online-state')return musicOnline.receive(message);
       if(message.type==='music-library-state')return musicLibrary.receive(message);
       if(message.type==='music-desktop-state')return musicDesktop.receive(message);
-      if(message.type==='music-page-state')return musicPage.receive(message);
+      if(message.type==='music-components-state')return componentControls.receive(message);
       if(['music-fonts-state','music-font-assets-state','music-background-catalog'].includes(message.type))return true;
       return false;
     },
     updateMusicState(next){latestMusicState=next;musicView?.update(next);},
     updateDefaultBackground(media){musicView?.updateDefaultBackground?.(media);},
     desktopState(){return musicDesktop.state;},
+    updateComponentControls(){musicView?.updateDesktopControls?.();},
     setDesktopEnabled(value){return musicDesktop.setEnabled(value);},
-    pageState(){return musicPage.state;},
-    setPageSize(width,height){return musicPage.setSize(width,height);},
-    resetPage(){return musicPage.reset();},
     dispose() {
       close();
       musicProviderAccount.dispose();
       musicOnline.dispose();
       musicLibrary.dispose();
       musicDesktop.dispose();
-      musicPage.dispose();
       musicBackground.dispose();
       musicFontAssetQuery.dispose();
       musicFontAssets.dispose();

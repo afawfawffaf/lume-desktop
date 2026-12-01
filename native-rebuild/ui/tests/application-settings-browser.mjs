@@ -16,10 +16,14 @@ assert.ok(output.startsWith(artifacts+path.sep),'测试产物仅写项目 build-
 fs.mkdirSync(output,{recursive:true});
 function installNativeFixture(initialSettings={}) {
   const listeners=new Set(),commands=[];
+  const settingsOverrides=initialSettings;
   let settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',balancedMode:true,autostart:false,
-    busy:false,error:'',update:{status:'idle',version:'',progress:0},...initialSettings};
+    busy:false,error:'',update:{status:'idle',version:'',progress:0},...settingsOverrides};
   let account={version:1,type:'account-state',revision:1,status:'signed-in',busy:false,error:'',
     profile:{id:'test-user',displayName:'测试用户',avatarUrl:'',vip:true,vipExpiresAt:'2030-01-01T00:00:00Z'}};
+  let island={version:1,type:'dynamicIsland-state',enabled:false,running:false,locked:true,
+    expanded:false,focusing:false,finished:false,remaining:0,hideFullscreen:true,topmost:false,hover:false,autoHide:true,
+    size:'standard',material:'none',shape:'capsule',leftWidget:0,rightWidget:0,loadStatus:'loaded',error:'',result:'snapshot',saved:false};
   const wallpaper={version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',
     playerAvailable:true,catalogStatus:'ready',catalogError:'',likedIds:[],catalog:[],library:[],displays:[],
     download:{id:'',status:'idle',received:0,total:0,error:''},pauseFullscreen:false};
@@ -36,7 +40,17 @@ function installNativeFixture(initialSettings={}) {
     removeEventListener(type,listener) {if(type==='message')listeners.delete(listener);},
     postMessage(command) {
       commands.push(command);
-      if(command==='v1|ready')queueMicrotask(()=>{receive(settings);receive(account);receive(wallpaper);});
+      if(command?.scope==='app-settings'&&command.action==='previewInterfaceScale'&&window.harness.simulateScale)
+        document.documentElement.style.zoom=String(command.value/75);
+      if(command==='v1|ready')queueMicrotask(()=>{receive(settings);receive(account);receive(wallpaper);receive(island);});
+      if(typeof command==='string'&&command.startsWith('v1|dynamicIsland|')){
+        const [, ,action,value]=command.split('|');
+        if(['topmost','hideFullscreen','autoHide'].includes(action)){
+          const previous=island[action];island={...island,[action]:value==='true',saved:true,result:'applied',error:''};
+          if(window.harness.rejectIslandSave){island={...island,[action]:previous,saved:false,error:'save'};window.harness.rejectIslandSave=false;}
+          queueMicrotask(()=>receive(island));
+        }
+      }
       if(command?.scope==='app-settings' && command.action==='snapshot')queueMicrotask(()=>receive(settings));
       if(command?.scope==='account' && command.action==='snapshot')queueMicrotask(()=>receive(account));
       if(command?.scope==='diagnostics') {
@@ -50,7 +64,7 @@ const server=http.createServer((req,res)=>{
   const route=new URL(req.url,'http://localhost').pathname;
   const file=path.resolve(ui,'.'+(route==='/'?'/index.html':route));
   if(!file.startsWith(ui+path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {res.writeHead(404).end();return;}
-  res.setHeader('Content-Type',({'.css':'text/css','.js':'text/javascript','.html':'text/html;charset=utf-8',
+  res.setHeader('Content-Type',({'.css':'text/css','.js':'text/javascript','.html':'text/html;charset=utf-8','.svg':'image/svg+xml','.png':'image/png',
     '.webp':'image/webp','.ttf':'font/ttf','.otf':'font/otf'})[path.extname(file)] || 'application/octet-stream');
   res.end(fs.readFileSync(file));
 });
@@ -97,9 +111,10 @@ try {
     await page.evaluate(()=>harness.accountSnapshot({status:'signed-in',error:'',
       profile:{id:'test-user',displayName:'测试用户',avatarUrl:'',vip:true,vipExpiresAt:'2030-01-01T00:00:00Z'}}));
     assert.deepEqual(await page.locator('link[rel="stylesheet"]').evaluateAll(links=>links.map(link=>link.getAttribute('href'))),
-      ['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','application-settings.css','music.css']);
+      ['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css',
+        'island-notifications.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css']);
     await page.locator('[data-titlebar-settings]').click();
-    for(const section of ['general','user','autostart',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'about']) {
+    for(const section of ['general','user','autostart',...(DIAGNOSTICS_ENABLED?['diagnostics']:[]),'support','about']) {
       await page.locator(`button[data-settings-section="${section}"]`).click();
       const geometry=await page.evaluate(section=>{
         const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
@@ -268,9 +283,94 @@ try {
   assert.match(await restored.locator('[data-settings-message]').textContent(),/wallpaper.*policy/i);
   await restored.screenshot({path:path.join(output,'960-en-restored-error.png')});
   await restored.close();
+  const scalePage=await browser.newPage({viewport:{width:1536,height:864}});
+  scalePage.on('pageerror',e=>errors.push(e.message));
+  await scalePage.addInitScript(installNativeFixture,{interfaceScale:75});
+  await scalePage.goto(`http://127.0.0.1:${server.address().port}/`);
+  await scalePage.locator('[data-titlebar-settings]').click();
+  const slider=scalePage.locator('#application-interface-scale');
+  const number=scalePage.locator('#application-interface-scale-number');
+  await slider.waitFor({state:'visible'});
+  await scalePage.waitForFunction(()=>document.querySelector('#application-interface-scale').getAttribute('aria-disabled')==='false');
+  assert.deepEqual(await slider.evaluate(node=>[node.min,node.max,node.step,node.value]),['50','75','1','75']);
+  assert.equal(await scalePage.evaluate(()=>document.querySelector('[data-setting="language"]').closest('.application-settings__field')
+    .nextElementSibling.hasAttribute('data-interface-scale-control')),true,'scale control immediately follows language');
+  await number.fill('49');await number.press('Enter');
+  assert.equal(await number.inputValue(),'75','invalid numeric input restores the confirmed scale');
+  await scalePage.evaluate(()=>{harness.simulateScale=true;harness.commands.length=0;});
+  const track=await slider.boundingBox();
+  const left=track.x+8,right=track.x+track.width-8,y=track.y+track.height/2;
+  await scalePage.mouse.move(right,y);await scalePage.mouse.down();
+  await scalePage.mouse.move(left+(right-left)*.56,y,{steps:8});
+  await scalePage.waitForTimeout(80);
+  assert.equal(await slider.inputValue(),'64','pointer mapping stays stable after the control itself shrinks');
+  assert.equal(await scalePage.evaluate(()=>harness.commands.filter(c=>c?.action==='interfaceScale').length),0,
+    'drag preview does not persist on every frame');
+  await scalePage.mouse.move(left,y,{steps:10});await scalePage.mouse.up();
+  await scalePage.waitForTimeout(80);
+  const scaleCommands=await scalePage.evaluate(()=>harness.commands.filter(c=>c?.scope==='app-settings'));
+  assert.deepEqual(scaleCommands.filter(c=>c.action==='interfaceScale').map(c=>c.value),[50],
+    'one completed drag persists only its final value');
+  assert.ok(scaleCommands.filter(c=>c.action==='previewInterfaceScale').length>1,'drag previews update the whole interface');
+  await scalePage.evaluate(()=>{harness.settingsSnapshot({interfaceScale:75,error:'preferences-save'});document.documentElement.style.zoom='1';});
+  assert.equal(await slider.inputValue(),'75','failed save restores the confirmed scale and thumb');
+  await scalePage.evaluate(()=>{harness.settingsSnapshot({interfaceScale:75,error:''});document.activeElement?.blur();});
+  await scalePage.evaluate(()=>{const field=document.querySelector('#application-interface-scale-number');field.value='60';
+    field.dispatchEvent(new Event('input',{bubbles:true}));});
+  await scalePage.waitForTimeout(35);
+  assert.equal(await slider.inputValue(),'60','valid numeric input previews the shared interface scale');
+  await number.press('Escape');
+  assert.equal(await slider.inputValue(),'75','Escape restores the saved scale without a write');
+  await scalePage.waitForTimeout(30);
+  assert.equal(await scalePage.evaluate(()=>harness.commands.filter(c=>c?.action==='interfaceScale').length),1);
+  await number.blur();
+  await scalePage.screenshot({path:path.join(output,'interface-scale-general-75.png')});
+  await scalePage.close();
+  for(const width of [1536,680]){
+    const islandPage=await browser.newPage({viewport:{width,height:864}});
+    islandPage.on('pageerror',e=>errors.push(e.message));
+    await islandPage.addInitScript(installNativeFixture);
+    await islandPage.goto(`http://127.0.0.1:${server.address().port}/`);
+    await islandPage.waitForFunction(()=>harness.commands.includes('v1|ready'));
+    await islandPage.evaluate(()=>harness.receive({version:1,type:'navigate',page:'dynamicIsland'}));
+    await islandPage.locator('[data-island-styles]').waitFor();
+    assert.equal(await islandPage.locator('[data-island-compact-widget],[data-island-native-preview]').count(),0);
+    assert.equal(await islandPage.locator('[data-island-style-widget]').count(),5);
+    await islandPage.locator('[data-island-style-widget="system"]').click();
+    assert.equal(await islandPage.locator('[data-island-style-card]').count(),1);
+    await islandPage.locator('[data-island-style-widget="clock"]').click();
+    assert.equal(await islandPage.locator('[data-island-clock-style]').count(),6);
+    assert.deepEqual(await islandPage.evaluate(()=>harness.commands.filter(command=>typeof command==='string'&&command.startsWith('v1|dynamicIsland|preview|'))),[]);
+    await islandPage.screenshot({path:path.join(output,`island-styles-${width}.png`)});
+    await islandPage.locator('[data-tab="settings"]').click();
+    const layer=islandPage.locator('#dynamicIsland-layer');
+    await layer.click();
+    await islandPage.locator('[data-select-owner="dynamicIsland-layer"][data-select-value="above"]').click();
+    await islandPage.waitForFunction(()=>document.querySelector('#dynamicIsland-layer')?.textContent.includes('应用上方'));
+    const hide=islandPage.locator('[data-action="dynamicIsland-hideFullscreen"]');
+    await hide.click();await islandPage.waitForFunction(()=>document.querySelector('[data-action="dynamicIsland-hideFullscreen"]').getAttribute('aria-checked')==='false');
+    await hide.click();await islandPage.waitForFunction(()=>document.querySelector('[data-action="dynamicIsland-hideFullscreen"]').getAttribute('aria-checked')==='true');
+    const idle=islandPage.locator('[data-action="dynamicIsland-autoHide"]');
+    assert.equal(await idle.getAttribute('aria-label'),'空闲时隐藏');
+    await idle.click();await islandPage.waitForFunction(()=>document.querySelector('[data-action="dynamicIsland-autoHide"]').getAttribute('aria-checked')==='false');
+    await idle.click();await islandPage.waitForFunction(()=>document.querySelector('[data-action="dynamicIsland-autoHide"]').getAttribute('aria-checked')==='true');
+    await islandPage.evaluate(()=>{harness.rejectIslandSave=true;});
+    await layer.click();await islandPage.locator('[data-select-owner="dynamicIsland-layer"][data-select-value="desktop"]').click();
+    await islandPage.waitForFunction(()=>document.querySelector('[data-settings-scope="dynamicIsland"] .status')?.textContent.includes('失败'));
+    assert.match(await layer.textContent(),/应用上方/,'failed save retains the confirmed layer');
+    const commands=await islandPage.evaluate(()=>harness.commands.filter(c=>typeof c==='string'&&/dynamicIsland\|(topmost|hideFullscreen|autoHide)\|/.test(c)));
+    assert.deepEqual(commands,['v1|dynamicIsland|topmost|true','v1|dynamicIsland|hideFullscreen|false','v1|dynamicIsland|hideFullscreen|true',
+      'v1|dynamicIsland|autoHide|false','v1|dynamicIsland|autoHide|true','v1|dynamicIsland|topmost|false']);
+    assert.equal(await islandPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await layer.click();await islandPage.locator('[data-select-owner="dynamicIsland-layer"][data-select-value="above"]').click();
+    await islandPage.waitForFunction(()=>document.querySelector('[data-settings-scope="dynamicIsland"] .status')?.hidden===true);
+    await islandPage.evaluate(()=>document.activeElement?.blur());
+    await islandPage.screenshot({path:path.join(output,`island-layer-options-${width}.png`)});
+    await islandPage.close();
+  }
   assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(output,'layout.json'),JSON.stringify({entry:'index.html + app.js',results,errors,remoteRequests},null,2));
-  console.log(`实际 app.js Edge 验证通过：${results.length} 组四栏几何，完整 index/CSP/6 个样式表，5 个视口，中英切换，VIP 位图、草稿/焦点/滚动、返回、键盘菜单、注销及不兼容更新。`);
+  console.log(`实际 app.js Edge 验证通过：${results.length} 组四栏几何，完整 index/CSP/11 个样式表，5 个视口，中英切换；缩放真实拖动、单次提交、范围校验、数字预览、Escape 及失败回退通过。`);
 } finally {
   await browser?.close();
   await new Promise(resolve=>server.close(resolve));

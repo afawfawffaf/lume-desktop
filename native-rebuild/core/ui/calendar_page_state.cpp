@@ -1,5 +1,4 @@
 #include "core/ui/calendar_page_state.h"
-#include "core/ui/utf8_convert.h"
 namespace lume::ui {
 std::optional<calendar::Action> CalendarActionForPage(PageCommand command) {
     using A = calendar::ActionType;
@@ -22,7 +21,7 @@ std::wstring CalendarPageState(const calendar::CalendarController& controller,
     const auto boolean = [](bool value) { return value ? L"true" : L"false"; };
     const auto rgba = [](calendar::Rgba value,calendar::Rgba fallback) {
         const auto color=calendar::FormatRgba(calendar::ValidRgba(value)?value:fallback);
-        return lume::ui::ToWide(color);
+        return std::wstring(color.begin(),color.end());
     };
     const wchar_t* error=L"";
     switch (controller.Error()) {

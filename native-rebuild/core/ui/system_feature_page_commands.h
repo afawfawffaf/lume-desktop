@@ -14,12 +14,8 @@ inline std::optional<taskbar::Preferences> TaskbarPreferencesForPage(
         case PageCommand::TaskbarTransparentOff:next.transparentTaskbar=false;break;
         case PageCommand::TaskbarAutoHideOn:next.autoHideTaskbar=true;break;
         case PageCommand::TaskbarAutoHideOff:next.autoHideTaskbar=false;break;
-        // A fully hidden taskbar must stay hidden at the edge too, so switching to
-        // it clears the reveal preference instead of leaving a dead flag behind.
-        case PageCommand::TaskbarHideFully:next.hideBehavior=taskbar::HideBehavior::FullyHidden;next.revealOnEdge=false;break;
+        case PageCommand::TaskbarHideFully:next.hideBehavior=taskbar::HideBehavior::FullyHidden;break;
         case PageCommand::TaskbarHideAuto:next.hideBehavior=taskbar::HideBehavior::AutoHide;break;
-        case PageCommand::TaskbarRevealOn:next.revealOnEdge=true;break;
-        case PageCommand::TaskbarRevealOff:next.revealOnEdge=false;break;
         case PageCommand::TaskbarReset:{
             const bool enabled=next.enabled;next={};next.enabled=enabled;break;
         }

@@ -4,11 +4,13 @@ import {createMusicFontAssets, createMusicFontGate} from './music-font-assets.js
 import {musicPreferenceSnapshot, DEFAULT_MUSIC_PREFERENCES} from './music-preference-values.js';
 import {mountMusicCardMenu} from './music-page-menu.js';
 import {mountMusicBackground} from './music-background-view.js';
+import {createMusicBackground,createMusicBackgroundCatalogQuery} from './music-background.js';
+import {createMusicWallpaperGallery} from './music-wallpaper-gallery.js';
 
 // The desktop card is a second, independent view of the same native playback.
 // It never owns state: every frame it shows is a message from the shell. The
 // card is a lyric surface only -- the same stage the immersive player draws, on
-// a transparent glass pane, with no chrome but the close button.
+// a transparent glass pane, with controls in the context menu.
 const webview = globalThis.chrome?.webview;
 const root = document.getElementById('music-page');
 
@@ -22,11 +24,11 @@ const state = {
   backgroundRevision: 0,
   // The card draws the same background media the main window selected.
   background: null,
+  fullscreen: false,
   receivedAt: performance.now(),
   material: 'fallback',
 };
 let preferenceRequest = 0;
-let backgroundRequest = 0;
 let saveTimer = null;
 let backgroundRenderer = null;
 let backgroundCanvas = null;
@@ -36,6 +38,16 @@ const send = message => {
     webview?.postMessage(message);
   } catch {}
 };
+const backgroundSubscribers=new Set();
+const backgroundBridge={
+  subscribe(listener){backgroundSubscribers.add(listener);return ()=>backgroundSubscribers.delete(listener);},
+  musicBackground(action,fields){send({version:1,scope:'music-background',action,...fields});return !!webview;},
+};
+const backgroundControls=createMusicBackground({send:backgroundBridge.musicBackground});
+const backgroundGallery=createMusicWallpaperGallery({document,
+  query:createMusicBackgroundCatalogQuery(backgroundBridge),
+  onSelect:id=>backgroundControls.select(id),
+});
 
 const windowAction = (action, edge) => {
   if (!action) return;
@@ -91,6 +103,9 @@ function draw(syncClock = false) {
     playing: snapshot.playing === true,
     visible,
     analysis: snapshot.analysis || null,
+    backgroundScene: backgroundRenderer?.getScene?.() || null,
+    externalBackground: !state.fullscreen && Boolean(state.background?.url),
+    desktopSurface: true,
     // The font gate resolves the family and returns the record the stage draws
     // with; every other field is carried through unchanged.
     preferences: gate.preferences(preferences, {visible: true}),
@@ -148,6 +163,7 @@ const CURSORS = {
   n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', '': 'grab',
 };
 root.addEventListener('pointermove', event => {
+  if(state.fullscreen){root.style.cursor='default';return;}
   const edge = edgeAt(event.clientX, event.clientY);
   const cursor = CURSORS[edge] || 'grab';
   // grab while idle, grabbing while a native move is in flight.
@@ -162,6 +178,7 @@ const cancelPress = () => {
 };
 
 root.addEventListener('pointerdown', event => {
+  if(state.fullscreen)return;
   if (event.button !== 0 || event.target.closest('button, input')) return;
   // An edge press is a resize, never a move and never a double-click.
   const edge = edgeAt(event.clientX, event.clientY);
@@ -212,16 +229,11 @@ for (const name of ['pointerup', 'pointercancel']) {
 // so the card never re-implements any of it and a clear background is simply a
 // removed canvas.
 //
-// The canvas is created whenever the rain-window effect could need it: that
-// effect paints through the background scene, so it has to exist even when the
-// user has not chosen a background of their own. Without media the compositor
-// draws the bundled default, which is exactly what the main window shows.
-const RAIN_SCENE = 'rain-window';
-
+// No selection means a transparent window onto the real desktop; never inject
+// the player's default wallpaper in this surface.
 function drawBackground() {
-  const media = state.background;
-  const sceneWanted = (state.preferences.effectMode || 'none') === RAIN_SCENE;
-  if (!media?.url && !sceneWanted) {
+  const media = state.fullscreen ? null : state.background;
+  if (!media?.url) {
     backgroundRenderer?.dispose?.();
     backgroundRenderer = null;
     backgroundCanvas?.remove();
@@ -242,7 +254,7 @@ function drawBackground() {
   const visible = document.visibilityState !== 'hidden';
   if (!backgroundRenderer) {
     backgroundRenderer = mountMusicBackground(backgroundCanvas, {
-      media: media || null, visible, onError: () => {},
+      media: media || null, visible, onReady: () => draw(false), onError: () => {},
     });
   } else {
     backgroundRenderer.update({media: media || null, visible});
@@ -262,14 +274,13 @@ const menu = mountMusicCardMenu(root, {
     schedulePreferenceSave();
   },
   onBackground(action) {
-    state.backgroundRevision = state.backgroundRevision || 0;
-    send({
-      version: 1, scope: 'music-background', action,
-      request: ++backgroundRequest, revision: state.backgroundRevision,
-    });
+    if(action==='local')backgroundGallery.open();
+    else if(action==='choose')backgroundControls.choose();
+    else if(action==='clear')backgroundControls.clear();
   },
   onCommand(name) {
     if (name === 'close') windowAction('close');
+    else if (name === 'desktop-fullscreen' || name === 'restore-card') windowAction(name);
     else if (name === 'settings') send({version: 1, type: 'music-page-window', action: 'settings'});
   },
 });
@@ -292,7 +303,15 @@ function schedulePreferenceSave() {
 
 function applyState(message) {
   if (!message || message.version !== 1) return;
-  if (message.type === 'music-state') {
+  backgroundSubscribers.forEach(listener=>listener(message));
+  if (message.type === 'music-page-window-state') {
+    if(typeof message.fullscreen!=='boolean')return;
+    state.fullscreen=message.fullscreen;
+    root.classList.toggle('is-desktop-fullscreen',state.fullscreen);
+    root.style.cursor=state.fullscreen?'default':'grab';
+    menu.setFullscreen(state.fullscreen);
+    drawBackground();draw(false);
+  } else if (message.type === 'music-state') {
     state.snapshot = message;
     state.receivedAt = performance.now();
     draw(true);
@@ -312,11 +331,13 @@ function applyState(message) {
     drawBackground();
     draw(false);
   } else if (message.type === 'music-background-state') {
+    backgroundControls.receive(message);
     if (!Number.isSafeInteger(message.revision)) return;
     state.backgroundRevision = message.revision;
     state.background = message.media || null;
     menu.setBackground(state.background);
     drawBackground();
+    draw(false);
   } else if (message.type === 'music-page-material') {
     state.material = message.status || 'fallback';
     root.dataset.musicPageMaterial = state.material;
@@ -330,10 +351,15 @@ webview?.addEventListener?.('message', event => {
 });
 
 document.addEventListener('visibilitychange', () => draw(false));
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&state.fullscreen&&!menu.open&&!document.querySelector('dialog[open]')){
+    event.preventDefault();windowAction('restore-card');
+  }
+});
 
 // Ask once for the current frame; the shell answers with a snapshot, lyrics and
 // the saved preferences at the same revision as the main window.
 send({version: 1, scope: 'music', action: 'snapshot'});
 send({version: 1, scope: 'music-preferences', action: 'snapshot'});
-send({version: 1, scope: 'music-background', action: 'snapshot'});
+backgroundControls.load();
 send({version: 1, type: 'music-page-window', action: 'ready'});

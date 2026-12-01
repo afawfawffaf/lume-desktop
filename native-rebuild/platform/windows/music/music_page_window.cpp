@@ -9,6 +9,7 @@
 #include "platform/windows/webview_com_support.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "platform/windows/widget_ui/widget_snap_controller.h"
+#include "platform/windows/dock/dock_desktop_layer.h"
 #include "vendor/nlohmann/json.hpp"
 #include <WebView2.h>
 #include <algorithm>
@@ -27,6 +28,8 @@ namespace {
 constexpr wchar_t kClass[] = L"LumeMusicPageWindow";
 constexpr wchar_t kPageUrl[] = L"https://lume.local/music-page.html";
 constexpr UINT kDeliver = WM_APP + 0x6e6;
+constexpr int kDesktopFullscreen = 0x10000, kRestoreCard = 0x10001;
+constexpr UINT_PTR kDockExclusionTimer = 0x6e7;
 constexpr float kCornerRadius = 22.f;
 constexpr wchar_t kWebView3Id[] = L"{A0D6DF20-3B92-416D-AA0C-437A9C727857}";
 constexpr wchar_t kController2Id[] = L"{c979903e-d4ca-4228-92eb-47ee3fa96eab}";
@@ -191,6 +194,10 @@ int WindowAction(const std::wstring &json) {
                 return HTCAPTION;
             if (action == "settings")
                 return HTHELP;
+            if (action == "desktop-fullscreen")
+                return kDesktopFullscreen;
+            if (action == "restore-card")
+                return kRestoreCard;
         }
         if (message.size() == 4 && action == "resize" && message.contains("edge") && message.at("edge").is_string()) {
             const auto edge = message.at("edge").get<std::string>();
@@ -233,9 +240,14 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
     bool moveAnchored = false;
     bool ready = false, closing = false, readyDelivered = false;
     bool transparentHost = false, transparentView = false;
+    bool desktopFullscreen = false;
+    RECT dockExclusion{};
+    widget::Preferences cardBounds{};
     std::filesystem::path profile;
 
     widget::Preferences Bounds() const {
+        // Fullscreen is temporary presentation, never the saved card geometry.
+        if (desktopFullscreen) return cardBounds;
         auto result = widget::Defaults(widget::Limits{kDefaultWidth, kDefaultHeight, kMinWidth, kMinHeight, kMaxWidth, kMaxHeight, false});
         RECT rect{};
         if (hwnd && GetWindowRect(hwnd, &rect)) {
@@ -249,16 +261,117 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
         return result;
     }
 
+    void PostWindowState() {
+        if (ready && view && !closing)
+            view->PostWebMessageAsJson(desktopFullscreen
+                ? L"{\"version\":1,\"type\":\"music-page-window-state\",\"fullscreen\":true}"
+                : L"{\"version\":1,\"type\":\"music-page-window-state\",\"fullscreen\":false}");
+    }
+
+    bool FitDesktop() {
+        MONITORINFO monitor{sizeof(monitor)};
+        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
+        const auto& r = monitor.rcMonitor;
+        return SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top,
+                            SWP_NOACTIVATE|SWP_NOZORDER) != FALSE;
+    }
+
+    void UpdateDockExclusion() {
+        if(!hwnd)return;
+        if(!desktopFullscreen){
+            KillTimer(hwnd,kDockExclusionTimer);dockExclusion={};
+            SetWindowRgn(hwnd,nullptr,TRUE);return;
+        }
+        RECT window{};GetWindowRect(hwnd,&window);
+        struct Find { RECT screen,cut{}; } found{window};
+        EnumWindows([](HWND candidate,LPARAM value)->BOOL{
+            DWORD pid=0;GetWindowThreadProcessId(candidate,&pid);
+            if(pid!=GetCurrentProcessId()||!IsWindowVisible(candidate)||IsIconic(candidate)||
+               !lume::window_ids::IsClass(candidate,lume::window_ids::DockIconsClass))return TRUE;
+            auto& result=*reinterpret_cast<Find*>(value);RECT bounds{},intersection{};
+            if(GetWindowRect(candidate,&bounds)&&IntersectRect(&intersection,&bounds,&result.screen)){
+                UnionRect(&result.cut,&result.cut,&intersection);
+            }
+            return TRUE;
+        },reinterpret_cast<LPARAM>(&found));
+        OffsetRect(&found.cut,-window.left,-window.top);
+        if(EqualRect(&dockExclusion,&found.cut))return;
+        dockExclusion=found.cut;
+        const HRGN region=CreateRectRgn(0,0,window.right-window.left,window.bottom-window.top);
+        if(!IsRectEmpty(&dockExclusion)){
+            const HRGN cut=CreateRectRgnIndirect(&dockExclusion);
+            CombineRgn(region,region,cut,RGN_DIFF);DeleteObject(cut);
+        }
+        // WebView2 has child HWNDs which bypass the parent's hit-test. A real
+        // region prevents those children from intercepting clicks over Dock.
+        if(!SetWindowRgn(hwnd,region,TRUE))DeleteObject(region);
+    }
+
+    void UpdateDock() {
+        if (!hwnd) return;
+        if (desktopFullscreen)
+            SetPropW(hwnd,lume::window_ids::DesktopLyricsProp,reinterpret_cast<HANDLE>(1));
+        else RemovePropW(hwnd,lume::window_ids::DesktopLyricsProp);
+        EnumWindows([](HWND window,LPARAM)->BOOL{
+            DWORD pid=0;GetWindowThreadProcessId(window,&pid);
+            if(pid==GetCurrentProcessId()&&lume::window_ids::IsClass(window,lume::window_ids::DockIconsClass))
+                PostMessageW(window,DockDesktopLayer::Message,0,0);
+            return TRUE;
+        },0);
+    }
+
+    bool SetDesktopFullscreen(bool enabled) {
+        if (!hwnd || closing) return false;
+        if (desktopFullscreen == enabled) { PostWindowState(); return true; }
+        const auto saved = enabled ? Bounds() : cardBounds;
+        if (enabled) {
+            cardBounds = saved;
+            desktopFullscreen = true;
+            if (!FitDesktop()) { desktopFullscreen = false; return false; }
+            // Keep the lyric surface below other widgets and normal applications.
+            SetPropW(hwnd, lume::window_ids::DesktopBottomProp, reinterpret_cast<HANDLE>(1));
+            RemovePropW(hwnd, widget_snap::Capability);
+        } else {
+            desktopFullscreen = false;
+            RemovePropW(hwnd, lume::window_ids::DesktopBottomProp);
+            SetPropW(hwnd, widget_snap::Capability, reinterpret_cast<HANDLE>(1));
+            MONITORINFO monitor{sizeof(monitor)};
+            POINT origin{saved.x,saved.y};
+            GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTONEAREST), &monitor);
+            const auto dpi = static_cast<int>(GetDpiForWindow(hwnd));
+            const auto& area = monitor.rcWork;
+            const int w = std::min(MulDiv(saved.width,dpi?dpi:96,96),static_cast<int>(area.right-area.left));
+            const int h = std::min(MulDiv(saved.height,dpi?dpi:96,96),static_cast<int>(area.bottom-area.top));
+            SetWindowPos(hwnd,nullptr,std::clamp(saved.x,static_cast<int>(area.left),static_cast<int>(area.right)-w),
+                         std::clamp(saved.y,static_cast<int>(area.top),static_cast<int>(area.bottom)-h),w,h,
+                         SWP_NOACTIVATE|SWP_NOZORDER);
+        }
+        const auto dpi = static_cast<float>(GetDpiForWindow(hwnd));
+        ConfigureRoundedWindow(hwnd, desktopFullscreen ? 0.f : kCornerRadius*dpi/96.f, true);
+        snap.Clear(); moveAnchored=false;
+        UpdateDock(); DesktopLevel(hwnd); Layout(); UpdateMaterial();
+        dockExclusion={};UpdateDockExclusion();
+        if(desktopFullscreen)SetTimer(hwnd,kDockExclusionTimer,200,nullptr);
+        PostWindowState();
+        return true;
+    }
+
     void UpdateMaterial() {
         if (!hwnd || closing || !transparentHost || !transparentView)
             return;
+        if(desktopFullscreen){
+            // The WebView host already supports alpha. Its zero-opacity glass
+            // companion is unnecessary fullscreen and can intercept another
+            // thread's input despite HTTRANSPARENT, particularly above Dock.
+            material.Detach();PostMaterialStatus();return;
+        }
         LumeMaterialParameters p{};
         p.size = sizeof(p);
         p.owner = hwnd;
         p.frosted = 1;
         p.opticalProfile = 1;
         p.lightForeground = 1;
-        p.cornerRadius = kCornerRadius;
+        p.cornerRadius = desktopFullscreen ? 0.f : kCornerRadius;
         // The card is a lyric surface over the desktop, not a pane in front of it:
         // with the glass at zero opacity the wallpaper behind shows through
         // unchanged, which is what "blend into the wallpaper" means. The material
@@ -528,6 +641,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
             // PostWebMessageAsJson is accepted, so the shell can push its frame.
             if (!readyDelivered) {
                 readyDelivered = true;
+                PostWindowState();
                 if (onReady) {
                     const auto callback = onReady;
                     try { callback(); } catch (...) {}
@@ -537,6 +651,8 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
             if (action) {
                 if (action == HTCLOSE)
                     PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                else if (action == kDesktopFullscreen || action == kRestoreCard)
+                    SetDesktopFullscreen(action == kDesktopFullscreen);
                 else if (action == HTHELP) {
                     // The page asked for the manager's settings page. The window
                     // has no navigation of its own, so the shell gets the message
@@ -545,7 +661,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                         const auto handler = onMessage;
                         try { handler(message); } catch (...) {}
                     }
-                } else {
+                } else if (!desktopFullscreen) {
                     POINT point{};
                     // The page's pointer event has already been released by the
                     // time this arrives; only start a native move/resize while
@@ -590,6 +706,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
             desktop_level::Changing(lparam);
             return 0;
         case WM_NCHITTEST: {
+            if (self->desktopFullscreen) return HTCLIENT;
             POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(hwnd, &point);
             RECT client{};
@@ -651,7 +768,11 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                 self->controller->put_IsVisible(wparam != SIZE_MINIMIZED);
             self->Layout();
             self->UpdateMaterial();
+            if(self->desktopFullscreen){self->dockExclusion={};self->UpdateDockExclusion();}
             return 0;
+        case WM_TIMER:
+            if(wparam==kDockExclusionTimer){self->UpdateDockExclusion();return 0;}
+            return DefWindowProcW(hwnd,message,wparam,lparam);
         case WM_MOVE:
             if (self->controller)
                 self->controller->NotifyParentWindowPositionChanged();
@@ -659,9 +780,18 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
             return 0;
         case WM_DISPLAYCHANGE:
         case WM_SETTINGCHANGE:
+            if (self->desktopFullscreen) self->FitDesktop();
             self->UpdateMaterial();
             return 0;
         case WM_GETMINMAXINFO: {
+            if (self->desktopFullscreen) {
+                MONITORINFO monitor{sizeof(monitor)};
+                GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&monitor);
+                auto* info=reinterpret_cast<MINMAXINFO*>(lparam);
+                info->ptMaxTrackSize={monitor.rcMonitor.right-monitor.rcMonitor.left,
+                                      monitor.rcMonitor.bottom-monitor.rcMonitor.top};
+                return 0;
+            }
             const auto dpi = GetDpiForWindow(hwnd);
             auto *info = reinterpret_cast<MINMAXINFO *>(lparam);
             info->ptMinTrackSize = {MulDiv(kMinWidth, static_cast<int>(dpi ? dpi : 96), 96),
@@ -672,9 +802,10 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
         }
         case WM_DPICHANGED: {
             const auto *rect = reinterpret_cast<RECT *>(lparam);
-            SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top,
+            if(self->desktopFullscreen) self->FitDesktop();
+            else SetWindowPos(hwnd, nullptr, rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
-            ConfigureRoundedWindow(hwnd, kCornerRadius * static_cast<float>(HIWORD(wparam)) / 96.f, true);
+            ConfigureRoundedWindow(hwnd, self->desktopFullscreen?0.f:kCornerRadius * static_cast<float>(HIWORD(wparam)) / 96.f, true);
             if (self->moveAnchored) {
                 self->moveAnchored = GetWindowRect(hwnd, &self->moveOrigin) && GetCursorPos(&self->moveCursor);
                 self->snap.Clear();
@@ -697,10 +828,13 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY: {
+            KillTimer(hwnd,kDockExclusionTimer);
             const auto bounds = self->Bounds();
             self->Release();
             RemovePropW(hwnd, widget_snap::Capability);
             RemovePropW(hwnd, lume::window_ids::DesktopWidgetProp);
+            RemovePropW(hwnd, lume::window_ids::DesktopBottomProp);
+            self->desktopFullscreen=false;self->UpdateDock();
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             self->hwnd = nullptr;
             if (self->boundsChanged) {
@@ -876,6 +1010,8 @@ bool MusicPageWindow::IsOpen() const { return state_ && state_->hwnd; }
 bool MusicPageWindow::Ready() const { return state_ && state_->ready; }
 HWND MusicPageWindow::Handle() const { return state_ ? state_->hwnd : nullptr; }
 widget::Preferences MusicPageWindow::Bounds() const { return state_ ? state_->Bounds() : widget::Preferences{}; }
+bool MusicPageWindow::SetDesktopFullscreen(bool enabled) { return state_ && state_->SetDesktopFullscreen(enabled); }
+bool MusicPageWindow::DesktopFullscreen() const { return state_ && state_->desktopFullscreen; }
 
 void MusicPageWindow::Configure(const widget::Preferences &value) {
     if (!state_)
@@ -883,6 +1019,7 @@ void MusicPageWindow::Configure(const widget::Preferences &value) {
     const widget::Limits limits{kDefaultWidth, kDefaultHeight, kMinWidth, kMinHeight, kMaxWidth, kMaxHeight, false};
     if (!widget::Valid(value, limits) || !state_->hwnd)
         return;
+    if (state_->desktopFullscreen) { state_->cardBounds=value; return; }
     const auto dpi = static_cast<int>(GetDpiForWindow(state_->hwnd));
     SetWindowPos(state_->hwnd, nullptr, value.x, value.y, MulDiv(value.width, dpi, 96), MulDiv(value.height, dpi, 96),
                  SWP_NOZORDER | SWP_NOACTIVATE | (value.placed ? 0 : SWP_NOMOVE));

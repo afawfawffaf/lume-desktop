@@ -5,14 +5,20 @@
 #include "platform/windows/dock/launchpad_window.h"
 #include "platform/windows/dock/dock_sources.h"
 #include "platform/windows/organizer/organizer_text.h"
+#include "platform/windows/ui_stall_trace.h"
+#include "platform/windows/widget_ui/desktop_level.h"
+#include "vendor/nlohmann/json.hpp"
 #include <windowsx.h>
 #include <objbase.h>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 namespace {
 using lume::shell::DockSession;
@@ -52,16 +58,38 @@ HWND Find(const wchar_t* name, HWND owner = nullptr) {
     }, reinterpret_cast<LPARAM>(&search));
     return search.result;
 }
-enum class Action { Cancel, Settings, UnpinAfterRefresh, DisableWhileOpen, NewCollection, Rename, Delete };
-struct Drive { DockSession* session; Action action; unsigned opened = 0; };
+enum class Action { Cancel, Settings, UnpinAfterRefresh, DisableWhileOpen, NewCollection, Rename, Delete, PinLume, MaterialLiquid };
+struct Drive { DockSession* session; Action action; unsigned opened = 0; HWND rootMenu = nullptr; };
 Drive* drive = nullptr;
 void CALLBACK MenuTimer(HWND, UINT, UINT_PTR timer, DWORD) {
+    if (drive->action == Action::MaterialLiquid) {
+        if (!drive->rootMenu) {
+            const HWND root = Find(L"LumeWidgetMenuWindow");
+            if (!root) return;
+            drive->rootMenu = root;
+            ++drive->opened;
+            PostMessageW(root, WM_KEYDOWN, VK_HOME, 0);
+            // New collection, system icon and the optional control-center item
+            // precede Material. Its submenu has its own modal message loop.
+            const int beforeMaterial = lume::dock::SystemTrayAvailable ? 3 : 2;
+            for (int i = 0; i < beforeMaterial; ++i) PostMessageW(root, WM_KEYDOWN, VK_DOWN, 0);
+            PostMessageW(root, WM_KEYDOWN, VK_RIGHT, 0);
+            return;
+        }
+        const HWND child = Find(L"LumeWidgetMenuWindow", drive->rootMenu);
+        if (!child) return;
+        KillTimer(nullptr, timer);
+        PostMessageW(child, WM_KEYDOWN, VK_HOME, 0); // Liquid is first in Dock's material submenu.
+        PostMessageW(child, WM_KEYDOWN, VK_RETURN, 0);
+        return;
+    }
     const HWND menu = Find(L"LumeWidgetMenuWindow");
     if (!menu) return;
     KillTimer(nullptr, timer);
     ++drive->opened;
     switch (drive->action) {
     case Action::NewCollection:
+    case Action::PinLume:
     case Action::Rename:
     case Action::Delete:
         PostMessageW(menu, WM_KEYDOWN, VK_HOME, 0);
@@ -72,14 +100,16 @@ void CALLBACK MenuTimer(HWND, UINT, UINT_PTR timer, DWORD) {
         // A settings/heartbeat update dispatches inside the modal message loop
         // and replaces the session's items vector before the command returns.
         Check(drive->session->HandlePage(PageCommand::DockReflectionOn).has_value(), "refresh during menu");
-        PostMessageW(menu, WM_KEYDOWN, VK_HOME, 0);
+        PostMessageW(menu, WM_KEYDOWN, VK_END, 0);
+        PostMessageW(menu, WM_KEYDOWN, VK_UP, 0);  // 移除图标, immediately above 关闭 Dock
         PostMessageW(menu, WM_KEYDOWN, VK_RETURN, 0);
         break;
     case Action::Settings:
-        PostMessageW(menu, WM_KEYDOWN, VK_HOME, 0);
-        PostMessageW(menu, WM_KEYDOWN, VK_DOWN, 0);  // past 添加系统图标
-        PostMessageW(menu, WM_KEYDOWN, VK_DOWN, 0);
-        PostMessageW(menu, WM_KEYDOWN, VK_DOWN, 0);
+        // The leading actions include an optional control-center entry. The
+        // final three actions are always Settings, Reset and Close Dock.
+        PostMessageW(menu, WM_KEYDOWN, VK_END, 0);
+        PostMessageW(menu, WM_KEYDOWN, VK_UP, 0);
+        PostMessageW(menu, WM_KEYDOWN, VK_UP, 0);
         PostMessageW(menu, WM_KEYDOWN, VK_RETURN, 0);
         break;
     case Action::DisableWhileOpen:
@@ -126,6 +156,82 @@ LPARAM PanelAt(HWND window, float x, float y) {
     const auto dpi = GetDpiForWindow(window);
     return MAKELPARAM(static_cast<int>(std::lround(x * dpi / 96)), static_cast<int>(std::lround(y * dpi / 96)));
 }
+void RunningAreaScenario() {
+    using namespace lume;
+    const auto on = ui::ParsePageCommand(L"v1|dock|showRunning|true");
+    const auto off = ui::ParsePageCommand(L"v1|dock|showRunning|false");
+    Check(on == PageCommand::DockShowRunningOn && off == PageCommand::DockShowRunningOff,
+          "running-area commands map exact boolean values to typed intents");
+    for (const auto* invalid : {L"v1|dock|showRunning|1", L"v1|dock|showRunning|False",
+                               L"v1|dock|showRunning|true|extra", L"v1|dock|showRunning"}) {
+        Check(ui::ParsePageCommand(invalid) == PageCommand::Invalid, "invalid running-area command is rejected");
+    }
+    Files files;
+    dock::Preferences prefs;
+    prefs.enabled = prefs.transparent = true;
+    prefs.controlCenter = prefs.lumeVisible = true;
+    prefs.pinned = {"C:\\LumeContextFixture\\running-area-first.exe", "C:\\LumeContextFixture\\running-area-second.exe"};
+    Check(dock::Encode(prefs, files.values["running-area.json"]), "encode running-area fixture");
+    auto legacy = nlohmann::json::parse(files.values["running-area.json"]);
+    legacy.erase("showRunning");
+    files.values["running-area.json"] = legacy.dump();
+    unsigned managerActivations = 0;
+    DockSession session(GetModuleHandleW(nullptr), {"running-area.json", true}, {},
+                        [&] { ++managerActivations; }, {}, [] { return true; }, &files);
+    Check(session.Snapshot().showRunning, "old configuration without showRunning defaults to enabled");
+    Check(session.Restore() && session.Running(), "restore running-area session");
+    const auto initial = nlohmann::json::parse(session.State());
+    Check(initial.value("showRunning", false), "native snapshot publishes the default running-area state");
+    const auto reply = session.HandlePage(off);
+    Check(reply.has_value(), "running-area switch is accepted by the real session");
+    const auto disabled = nlohmann::json::parse(*reply);
+    Check(disabled.value("saved", false) && !disabled.value("showRunning", true) &&
+          !session.Snapshot().showRunning && session.Running(), "turning off saves and retains the Dock runtime");
+    Check(!nlohmann::json::parse(files.values["running-area.json"]).value("showRunning", true),
+          "running-area setting is written to preferences");
+    wchar_t module[32768]{}; GetModuleFileNameW(nullptr, module, 32768);
+    const auto lumePath = platform::windows::OrganizerUtf8(module);
+    const std::vector<dock::RunningApp> apps{{"C:\\LumeContextFixture\\other-running.exe", "Other running app"}};
+    const auto hidden = dock::DockItemsFor(session.Snapshot(), prefs.pinned, apps,
+        platform::windows::dock_sources::PathKey, lumePath, true);
+    Check(std::none_of(hidden.begin(), hidden.end(), [](const auto& item) {
+        return item.kind == dock::Kind::Running || item.kind == dock::Kind::Window;
+    }) && std::count_if(hidden.begin(), hidden.end(), [](const auto& item) {
+        return item.kind == dock::Kind::Separator;
+    }) == 1, "disabled running area removes running items and retains only the control-center separator");
+    Check(std::count_if(hidden.begin(), hidden.end(), [](const auto& item) { return item.kind == dock::Kind::Pinned; }) == 2 &&
+          std::count_if(hidden.begin(), hidden.end(), [](const auto& item) { return item.kind == dock::Kind::Lume; }) == 1 &&
+          hidden.front().kind == dock::Kind::Launchpad && hidden.back().kind == dock::Kind::SystemTray,
+          "fixed applications, fixed Lume, launchpad and control center stay visible");
+    Check(disabled.value("visibleItems", std::size_t{0}) == hidden.size() &&
+          initial.value("visibleItems", std::size_t{0}) > hidden.size(),
+          "real Dock item projection removes the manager running entry immediately");
+
+    const auto stored = files.values["running-area.json"];
+    files.failWrites = true;
+    const auto failed = session.HandlePage(on);
+    Check(failed.has_value() && !nlohmann::json::parse(*failed).value("saved", true) &&
+          !nlohmann::json::parse(*failed).value("showRunning", true) && !session.Snapshot().showRunning &&
+          files.values["running-area.json"] == stored, "failed running-area save restores the prior state and file");
+    Check(nlohmann::json::parse(session.State()).value("visibleItems", std::size_t{0}) == hidden.size(),
+          "failed save also restores the actual visible item projection");
+    files.failWrites = false;
+    session.Refresh();
+    Check(!session.Snapshot().showRunning && session.Snapshot().pinned == prefs.pinned,
+          "background refresh preserves the disabled section and pinned order");
+    session.Shutdown();
+    DockSession reopened(GetModuleHandleW(nullptr), {"running-area.json", true}, {}, {}, {}, [] { return true; }, &files);
+    Check(!reopened.Snapshot().showRunning && reopened.Restore() && reopened.Running(),
+          "disabled running area survives session destruction and reopening");
+    const auto reset = reopened.HandlePage(PageCommand::DockReset);
+    Check(reset.has_value() && nlohmann::json::parse(*reset).value("saved", false) &&
+          reopened.Snapshot().showRunning && reopened.Snapshot().pinned == prefs.pinned && reopened.Snapshot().controlCenter,
+          "restore defaults enables the running area and preserves fixed apps and control center");
+    Check(nlohmann::json::parse(files.values["running-area.json"]).value("showRunning", false),
+          "restore defaults persists the enabled running area");
+    Check(managerActivations == 0, "configuration changes never launch or activate an application");
+    reopened.Shutdown();
+}
 void Scenario() {
     Check(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)), "initialize COM");
     {
@@ -147,6 +253,26 @@ void Scenario() {
         }
         RightClick(session, 2, 50, Action::Settings);
         Check(settings == 1 && session.Running(), "background menu routes to settings without exiting");
+        {
+            unsigned requests = 0;
+            PageCommand selected = PageCommand::Invalid;
+            HWND source = nullptr;
+            const auto before = session.Snapshot();
+            const auto stored = files.values["dock.json"];
+            session.SetMaterialSelectionHandler([&](PageCommand command, HWND owner) {
+                ++requests; selected = command; source = owner;
+            });
+            RightClick(session, 2, 50, Action::MaterialLiquid);
+            Check(requests == 1 && selected == PageCommand::DockLiquidGlass && source == session.Handle(),
+                  "real Dock material submenu sends one typed intent with its source window");
+            Check(session.Snapshot().frosted == before.frosted && session.Snapshot().transparent == before.transparent &&
+                  files.values["dock.json"] == stored, "material intent waits for host replay without applying or saving preferences");
+            Check(session.HandlePage(selected).has_value() && !session.Snapshot().frosted &&
+                  !session.Snapshot().transparent && requests == 1, "host material replay applies once without requesting recursively");
+            session.SetMaterialSelectionHandler({});
+            Check(session.HandlePage(PageCommand::DockNoMaterial).has_value() && session.Snapshot().transparent,
+                  "clearing the host material port preserves isolated session handling");
+        }
         for(const auto& value:{std::pair{L"v1|dock|launchpadScale|83",83},std::pair{L"v1|dock|launchpadIconScale|50",50}}){
             const auto command=lume::ui::ParsePageCommand(value.first);
             Check(command!=PageCommand::Invalid&&session.HandlePage(command).has_value(),"launchpad size applies through session");
@@ -231,6 +357,62 @@ void Scenario() {
         Check(!restarted.Running() && !restarted.Snapshot().enabled, "closing owner unwinds modal menu safely");
         restarted.Shutdown();
     }
+    {
+        Files files;
+        lume::dock::Preferences prefs;
+        prefs.enabled = prefs.transparent = true;
+        prefs.lumeVisible = false;
+        prefs.pinned = {"C:\\LumeContextFixture\\application.exe"};
+        prefs.lumePosition = 1;
+        Check(lume::dock::Encode(prefs, files.values["self.json"]), "encode hidden Lume fixture");
+        bool managerOpen = false;
+        unsigned activations = 0;
+        DockSession session(GetModuleHandleW(nullptr), {"self.json", true}, {}, [&] { ++activations; }, {},
+                            [&] { return managerOpen; }, &files);
+        Check(session.Restore(), "restore Dock with hidden Lume pin");
+        wchar_t module[32768]{};
+        GetModuleFileNameW(nullptr, module, 32768);
+        const auto path = lume::platform::windows::OrganizerUtf8(module);
+        const auto currentItems = [&] {
+            return lume::dock::DockItemsFor(session.Snapshot(), prefs.pinned, {},
+                lume::platform::windows::dock_sources::PathKey, path, managerOpen);
+        };
+        const auto checkWidth = [&] {
+            Pump(400);
+            RECT bounds{};
+            Check(GetWindowRect(Find(L"LumeNativeDesktopDockBar"), &bounds), "read real Dock bar bounds");
+            const auto expected = DockWindow::Width(currentItems()) * GetDpiForWindow(session.Handle()) / 96.f;
+            Check(std::abs(bounds.right - bounds.left - expected) <= 2, "real Dock follows manager visibility");
+        };
+        checkWidth();
+        managerOpen = true;
+        session.Refresh();
+        checkWidth();
+        const auto items = currentItems();
+        // The control center remains the final item. Locate the running Lume
+        // entry by identity so this tests its real activation and pin actions.
+        const auto self = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+            return item.kind == lume::dock::Kind::Running &&
+                lume::platform::windows::dock_sources::PathKey(item.path) ==
+                lume::platform::windows::dock_sources::PathKey(path);
+        });
+        Check(self != items.end(), "open manager supplies a running Lume entry with its pin hidden");
+        const auto slot = DockWindow::Slot(items, static_cast<std::size_t>(std::distance(items.begin(), self)));
+        const auto point = At(session, slot.x + slot.width / 2, 50);
+        SendMessageW(session.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, point);
+        SendMessageW(session.Handle(), WM_LBUTTONUP, 0, point);
+        Check(activations == 1, "running Lume activates the existing manager callback");
+        RightClick(session, slot.x + slot.width / 2, 50, Action::PinLume);
+        Check(session.Snapshot().lumeVisible && session.Snapshot().lumePosition == 1 &&
+              session.Snapshot().pinned == prefs.pinned, "pinning running Lume restores its saved slot without a duplicate executable");
+        checkWidth();
+        managerOpen = false;
+        session.Refresh();
+        checkWidth();
+        Check(activations == 1 && session.Running(), "closing manager retains the resident Dock and fixed Lume pin");
+        session.Shutdown();
+    }
+    RunningAreaScenario();
     CoUninitialize();
 }
 LRESULT CALLBACK PreviewBackground(HWND window, UINT message, WPARAM w, LPARAM l) {
@@ -350,7 +532,7 @@ void DragGhostProbe() {
     const RECT anchor{0, 1200, 900, 1300};
     std::vector<lume::dock::Entry> entries;
     std::map<std::string, std::shared_ptr<const WidgetBitmap>> icons;
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 92; ++i) {
         const auto path = "C:\\DragGhostFixture\\item" + std::to_string(i) + ".exe";
         entries.push_back({path, lume::platform::windows::OrganizerUtf8(L"Item" + std::to_wstring(i + 1)), true});
         WidgetCanvas icon;
@@ -362,16 +544,29 @@ void DragGhostProbe() {
     }
     unsigned drops = 0, leaves = 0;
     std::string dropped;
+    std::vector<std::string> arranged;
     LaunchpadPorts ports;
     ports.entries = [&] { return entries; };
     ports.icon = [&](const std::string& path) { return icons.at(path); };
     ports.dragOutside = [](POINT) { return true; };
     ports.dropOutside = [&](const lume::dock::Entry& entry, POINT) { dropped = entry.path; ++drops; return true; };
     ports.leaveOutside = [&] { ++leaves; };
+    ports.arrange = [&](std::vector<std::string> order) { arranged = std::move(order); };
     LaunchpadWindow pad(GetModuleHandleW(nullptr), std::move(ports));
     Check(pad.Show(anchor, false), "show the launchpad with fixture entries");
     Pump(200);
     pad.Settle();
+    wchar_t temp[MAX_PATH]{};
+    Check(GetTempPathW(MAX_PATH, temp) != 0, "locate isolated trace folder");
+    const auto traceFolder = std::filesystem::path(temp) / (L"lume-drag-diagnostics-" + std::to_wstring(GetCurrentProcessId()));
+    std::filesystem::create_directories(traceFolder);
+    const auto traceFile = traceFolder / L"launchpad-frames.log";
+    const auto priorLog = ui_stall::logPath;
+    ui_stall::SetLogPath(traceFile.wstring());
+    const auto readTrace = [&] {
+        std::ifstream file(traceFile, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    };
     RECT client{};
     GetClientRect(pad.Handle(), &client);
     const auto dpi = GetDpiForWindow(pad.Handle()) / 96.f;
@@ -381,10 +576,17 @@ void DragGhostProbe() {
     SendMessageW(pad.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, press);
     SendMessageW(pad.Handle(), WM_MOUSEMOVE, MK_LBUTTON,
                  MAKELPARAM(GET_X_LPARAM(press) + 20, GET_Y_LPARAM(press) + 20));
+    const auto target = LaunchpadWindow::Cell(layout, 2);
+    SendMessageW(pad.Handle(), WM_MOUSEMOVE, MK_LBUTTON,
+                 PanelAt(pad.Handle(), target.x + target.width / 2, target.y + target.height / 2));
+    Pump(45);
+    Check(!std::filesystem::exists(traceFile), "pointer and frame messages perform no diagnostic disk writes during a drag");
     const HWND ghost = Find(L"LumeLaunchpadDragIcon");
     Check(ghost != nullptr, "a drag creates the pointer window");
     Check(IsWindowVisible(ghost) != FALSE, "the pointer window is visible during the drag");
-    Check((GetWindowLongW(ghost, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0, "the pointer window stays above the Dock");
+    Check(!(GetWindowLongW(ghost,GWL_EXSTYLE)&WS_EX_TOPMOST)&&
+          lume::platform::windows::desktop_level::Above(ghost,pad.Handle()),
+          "the pointer window stays above its launchpad within the non-topmost application band");
     RECT startGhost{};
     GetWindowRect(ghost, &startGhost);
     // Far outside the client area: the icon must follow the pointer there.
@@ -398,15 +600,59 @@ void DragGhostProbe() {
     Check(ghostRect.right > frame.right, "the dragged icon is drawn outside the panel");
     // The icon keeps its grab offset, so compare the window's own movement with
     // the pointer's movement instead of centring it under the cursor.
-    Check(std::abs((ghostRect.left - startGhost.left) - (outsideX - (GET_X_LPARAM(press) + 20))) <= 2 &&
-          std::abs((ghostRect.top - startGhost.top) - (outsideY - (GET_Y_LPARAM(press) + 20))) <= 2,
+    const auto lastInside = PanelAt(pad.Handle(), target.x + target.width / 2, target.y + target.height / 2);
+    Check(std::abs((ghostRect.left - startGhost.left) - (outsideX - GET_X_LPARAM(lastInside))) <= 2 &&
+          std::abs((ghostRect.top - startGhost.top) - (outsideY - GET_Y_LPARAM(lastInside))) <= 2,
           "the dragged icon follows the pointer");
     Check(leaves == 0, "the panel keeps the drop while the pointer is outside");
     SendMessageW(pad.Handle(), WM_LBUTTONUP, 0, MAKELPARAM(outsideX, outsideY));
     Check(drops == 1 && dropped == entries[0].path, "releasing over the Dock hands the item to it");
     Check(IsWindowVisible(ghost) == FALSE, "the pointer window disappears after the drop");
+    const auto trace = readTrace();
+    Check(trace.find("launchpad-drag") != std::string::npos && trace.find("outcome=dock-drop") != std::string::npos &&
+          trace.find("items=92 ") != std::string::npos && trace.find("pointer_moves=3 ") != std::string::npos &&
+          trace.find("pointer_releases=1 ") != std::string::npos && trace.find("ghost=1 ") != std::string::npos,
+          "real 92-item drag emits one complete gesture summary");
+    const auto metric = [&](const char* key) {
+        const auto offset = trace.find(std::string(key) + "=");
+        Check(offset != std::string::npos, key);
+        return std::stod(trace.substr(offset + std::strlen(key) + 1));
+    };
+    Check(metric("frames") > 0 && metric("paints") > 0 && metric("drop_changes") > 0 &&
+          metric("preview_source_items") >= 92 && metric("preview_ms") > 0 &&
+          metric("paint_max_ms") > 0 && metric("ghost_moves") >= 3,
+          "summary measures actual animation, painting, preview copies and pointer movement");
+    Check(trace.find("DragGhostFixture") == std::string::npos && trace.find("Item1") == std::string::npos &&
+          std::count(trace.begin(), trace.end(), '\n') == 1, "gesture log contains no item paths/names and only one summary");
+    const auto beginAgain = [&] {
+        SendMessageW(pad.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, press);
+        SendMessageW(pad.Handle(), WM_MOUSEMOVE, MK_LBUTTON,
+                     MAKELPARAM(GET_X_LPARAM(press) + 20, GET_Y_LPARAM(press) + 20));
+    };
+    beginAgain();
+    SendMessageW(pad.Handle(), WM_MOUSEMOVE, MK_LBUTTON, lastInside);
+    Pump(30);
+    SendMessageW(pad.Handle(), WM_LBUTTONUP, 0, lastInside);
+    Check(arranged.size() == entries.size() && arranged[2] == entries[0].path &&
+          readTrace().find("drag=2 outcome=commit") != std::string::npos,
+          "diagnostics preserves the committed reorder and includes its release timing");
+    beginAgain();
+    ReleaseCapture();
+    Check(readTrace().find("drag=3 outcome=capture-lost") != std::string::npos, "capture loss retains cancelled drag data");
+    beginAgain();
+    pad.Hide();
+    Check(readTrace().find("drag=4 outcome=hidden") != std::string::npos, "hiding the panel retains an interrupted drag");
+    Check(pad.Show(anchor, false), "reopen after cancelled drag");
+    pad.Settle();
+    beginAgain();
     pad.Stop();
+    const auto allTraces = readTrace();
+    Check(allTraces.find("drag=5 outcome=stopped") != std::string::npos, "panel teardown retains an interrupted drag");
+    Check(std::count(allTraces.begin(), allTraces.end(), '\n') == 5, "each completed or cancelled gesture writes exactly one line");
     Check(Find(L"LumeLaunchpadDragIcon") == nullptr, "stopping the panel destroys the pointer window");
+    ui_stall::SetLogPath(priorLog);
+    if (GetEnvironmentVariableW(L"LUME_KEEP_DRAG_TRACE", nullptr, 0)) std::printf("%s", allTraces.c_str());
+    std::filesystem::remove_all(traceFolder);
     CoUninitialize();
 }
 }  // namespace
@@ -414,6 +660,11 @@ int wmain(int argc, wchar_t** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc > 1 && wcscmp(argv[1], L"--preview") == 0) { PopupProbe(true); return 0; }
+    if (argc > 1 && wcscmp(argv[1], L"--drag-diagnostics-scenario") == 0) {
+        DragGhostProbe();
+        std::puts("PASS isolated launchpad drag diagnostics and unchanged pointer behavior");
+        return 0;
+    }
     if (argc > 1 && wcscmp(argv[1], L"--scenario") == 0) {
         Scenario(); PopupProbe(false); DragGhostProbe();
         std::puts("PASS Dock collection lifecycle, transactional dragging, popup paging and launch, menu crash regressions and the launchpad drag pointer window");
@@ -423,7 +674,8 @@ int wmain(int argc, wchar_t** argv) {
     HDESK desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     Check(desktop != nullptr, "create isolated desktop");
     wchar_t executable[32768]{}; GetModuleFileNameW(nullptr, executable, 32768);
-    auto command = std::wstring(L"\"") + executable + L"\" --scenario";
+    const bool diagnosticOnly = argc > 1 && wcscmp(argv[1], L"--drag-diagnostics") == 0;
+    auto command = std::wstring(L"\"") + executable + (diagnosticOnly ? L"\" --drag-diagnostics-scenario" : L"\" --scenario");
     auto location = std::wstring(L"WinSta0\\") + name;
     STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.lpDesktop = location.data();
     startup.dwFlags = STARTF_USESTDHANDLES;

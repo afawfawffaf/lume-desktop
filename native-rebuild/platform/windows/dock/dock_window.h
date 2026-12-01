@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,15 @@ struct DockAppearance {
     int position = dock::DefaultPosition;
     int bottomOffset = dock::DefaultBottomOffset;
     int iconSpacing = dock::DefaultIconSpacing;
+};
+struct DockSystemTrayStatus {
+    std::wstring time;
+    std::wstring date;
+    std::wstring battery;
+    std::wstring network;
+    std::wstring volume;
+    std::wstring input;
+    std::wstring bluetooth;
 };
 struct DockWindowPorts {
     std::function<std::shared_ptr<const WidgetBitmap>(const dock::Item&)> icon;
@@ -39,13 +49,16 @@ struct DockWindowPorts {
     std::function<bool(const std::vector<std::string>& paths, const dock::Item&)> dropOnto;
     // A Dock icon dragged onto such an item (the Recycle Bin): removes the
     // icon from the Dock. Never touches the program or file itself.
-    // Also called when a pinned icon or Lume is dragged out of the Dock and released.
+    // Also called on drag-out: pinned/Lume items are removed, running items close.
     std::function<void(const dock::Item& dragged)> discard;
     // A minimized window whose program is playing music shows the cover
     // instead of the window; null otherwise.
     std::function<std::shared_ptr<const WidgetBitmap>(const dock::Item&)> cover = {};
     // Shared table of icon positions for the minimize animation; tests use their own.
     std::wstring slotsName = {};
+    std::function<std::vector<dock::ProgramWindow>(const dock::Item&)> windowsFor;
+    std::function<void(std::uint64_t handle)> focusWindow;
+    std::function<DockSystemTrayStatus()> systemTray;
 };
 // The Dock: a glass bar at desktop level, positioned in the primary work
 // area (bottom-centre by default), with a transparent icon layer above it so icons can magnify past the
@@ -58,7 +71,7 @@ public:
     // (BarHeight = IconSize + 2 * IconBottom) and Padding on each side.
     static constexpr float BarHeight = 100, Headroom = 72, IconSize = 58, Gap = 10, Padding = 24,
                            CornerRadius = 34, BottomMargin = 10, IconBottom = 21, MaxScale = 1.5f,
-                           ExtraWidth = 200;
+                           ExtraWidth = 200, SystemTrayWidth = IconSize;  // control center: an icon tile
     // Magnification reaches two icons on each side and none beyond.
     static constexpr float Reach = 2.8f;
     static constexpr std::size_t None = static_cast<std::size_t>(-1);
@@ -69,6 +82,8 @@ public:
     bool Show(std::vector<dock::Item>, const DockAppearance&);
     void Stop();
     bool Paint();
+    // Coalesce asynchronous icon completions into one queued redraw.
+    void RequestPaint();
     HWND Handle() const;       // icon layer (input)
     HWND BarHandle() const;    // glass bar
     bool Visible() const;
@@ -107,6 +122,12 @@ public:
     bool Removing() const;
     // Testing: the window drawn as a live thumbnail for items[index], if any.
     bool HasThumbnail(std::size_t index) const;
+    // Testing: retained minimize snapshots, including entries without pixels.
+    std::size_t CachedSnapshotCount() const;
+    bool HasCachedSnapshot(std::uint64_t window) const;
+    // The displayed snapshot can lag the session during a drag. Resolve actions
+    // by this item's identity, never by an index into a newer session snapshot.
+    std::optional<dock::Item> ItemAt(std::size_t index) const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

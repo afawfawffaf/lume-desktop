@@ -221,7 +221,7 @@ export function mountGallery(host,initialState) {
   }
   function applyVisibility() {
     const now=win.performance.now(),next=state.visible&&!doc.hidden;
-    background.update(state.backgroundScene,next);
+    background.update(state.backgroundScene,next,state.desktopSurface===true);
     root.hidden=!state.visible;
     disc.style.animationPlayState=next&&state.playing&&!media?.matches?'running':'paused';
     if(next===visible)return;
@@ -296,7 +296,7 @@ export function mountGallery(host,initialState) {
     const previous=state;
     state={lines:Array.isArray(next.lines)?next.lines:EMPTY_LINES,activeLineIndex:Number.isInteger(next.activeLineIndex)?next.activeLineIndex:-1,
       currentTime:Number.isFinite(next.currentTime)?next.currentTime:0,playing:next.playing===true,visible:next.visible===true,current:next.current??null,
-      backgroundScene:next.backgroundScene};
+      backgroundScene:next.backgroundScene,desktopSurface:next.desktopSurface===true};
     if(previous&&sameLyrics(previous.lines,state.lines))state.lines=previous.lines;
     if(previous&&(previous.current?.title!==state.current?.title||previous.current?.artist!==state.current?.artist))resetBrowsing();
     if(!previous||previous.lines!==state.lines) {

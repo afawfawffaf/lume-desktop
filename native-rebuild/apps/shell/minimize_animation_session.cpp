@@ -1,7 +1,6 @@
 #include "apps/shell/minimize_animation_session.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "vendor/nlohmann/json.hpp"
-#include "core/ui/utf8_convert.h"
 
 namespace lume::shell {
 using namespace platform::windows;
@@ -52,7 +51,7 @@ struct MinimizeAnimationSession::Impl {
             {"loadStatus",load},{"error",reportedError},{"systemError",snapshot.systemError},
             {"result",applied?"applied":"snapshot"},{"saved",saved}
         }.dump();
-        return lume::ui::ToWide(json);
+        return std::wstring(json.begin(),json.end());
     }
     bool Restore() {
         if (stopped) return false;

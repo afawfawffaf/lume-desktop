@@ -21,6 +21,9 @@ struct LxSyncEvent {
     std::int64_t skip = 0;
     std::int64_t converted = 0;
     std::string error;
+    // 本 fork：--list-playlists 的输出原样带回来（JSON 文本），
+    // 由宿主解析后交给页面。其它事件里为空。
+    std::string lists;
 };
 
 // Runs the LX export helper as a hidden child process and reports its
@@ -36,6 +39,10 @@ public:
     // Returns false when the interpreter, the script or the child process is
     // unavailable; the caller reports the failure and leaves the library alone.
     bool Start(const std::wstring& script, const std::wstring& outputDirectory);
+    // 本 fork：带额外参数的启动。用于「列出歌单」和「按选定歌单同步」。
+    // arguments 是已经拼好的命令行片段（不含脚本与 --out）。
+    bool Start(const std::wstring& script, const std::wstring& outputDirectory,
+               const std::wstring& arguments);
     bool Running() const;
     std::deque<LxSyncEvent> Drain();
     void Stop();

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <windows.h>
 
 using namespace lume::platform::windows::clipboard;
 
@@ -127,6 +128,25 @@ int main() {
         Expect(cut.size() <= 11, "超长文本未截断");
         Expect(cut.back() == static_cast<wchar_t>(0x2026), "截断应带省略号");
         Expect(ToLine("", 40).empty(), "空文本应得到空行");
+    }
+    {
+        const auto path=std::filesystem::temp_directory_path()/
+            ("lume-deferred-history-"+std::to_string(GetCurrentProcessId())+".txt");
+        std::error_code ignored;std::filesystem::remove(path,ignored);
+        History history;
+        {
+            HistoryWriter writer(history,path);
+            for(int i=0;i<10;++i){history.Add("burst-"+std::to_string(i));writer.Schedule();}
+            Expect(!std::filesystem::exists(path),"连续操作应等待合并后再写盘");
+            Expect(writer.Flush(),"退出前必须写入最后一次修改");
+            History loaded;Expect(loaded.Load(path)&&loaded.Size()==10,"后台写入保存完整突发记录");
+            history.Clear();writer.Schedule();
+        }
+        std::ifstream empty(path);std::string header,record;
+        Expect(static_cast<bool>(std::getline(empty,header))&&!std::getline(empty,record),"析构前写入清空结果");
+        empty.close();std::filesystem::remove(path,ignored);
+        HistoryWriter unwritable(history,path/"missing"/"history.txt");
+        unwritable.Schedule();Expect(!unwritable.Flush(),"写入失败应返回错误而不是等待不结束");
     }
     std::cout << "clipboard: history, persistence and line rules passed\n";
     return 0;

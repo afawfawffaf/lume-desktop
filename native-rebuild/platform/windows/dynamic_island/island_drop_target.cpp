@@ -29,8 +29,9 @@ std::vector<std::string> PathsOf(IDataObject* object) {
     for (UINT i = 0; i < count; ++i) {
         const auto needed = DragQueryFileW(drop, i, nullptr, 0);
         if (!needed) continue;
-        std::wstring wide(static_cast<std::size_t>(needed), L'\0');
+        std::wstring wide(static_cast<std::size_t>(needed) + 1, L'\0');
         if (!DragQueryFileW(drop, i, wide.data(), needed + 1)) continue;
+        wide.resize(needed);
         // The path is handed on as UTF-8: the rest of the shell works in it.
         const auto bytes = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
                                                nullptr, 0, nullptr, nullptr);
@@ -51,8 +52,13 @@ struct IslandDropTarget::Impl final : IDropTarget {
     Hover hover;
     OnDrop onDrop;
     bool registered = false;
+    bool oleInitialized = false;
     // A drag must be accepted here before WM_DROPFILES-style deltas arrive.
     bool accepted = false;
+    DWORD allowedEffects = DROPEFFECT_NONE;
+    DWORD Effect() const {
+        return accepted && (allowedEffects & DROPEFFECT_COPY) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    }
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
         if (!out) return E_POINTER;
@@ -88,14 +94,15 @@ struct IslandDropTarget::Impl final : IDropTarget {
     }
 
     HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* object, DWORD, POINTL point, DWORD* effect) override {
-        accepted = Carries(object);
-        if (effect) *effect = accepted ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        allowedEffects = effect ? *effect : DROPEFFECT_NONE;
+        accepted = Carries(object) && (allowedEffects & DROPEFFECT_COPY) != 0;
+        if (effect) *effect = Effect();
         if (accepted) Report({point.x, point.y}, true, PathsOf(object).size());
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL point, DWORD* effect) override {
-        if (effect) *effect = accepted ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        if (effect) *effect = Effect();
         // Only the position changes here: the count was resolved on enter and
         // reading the data object on every move would be wasteful.
         if (accepted && hover) {
@@ -127,21 +134,21 @@ struct IslandDropTarget::Impl final : IDropTarget {
     }
 };
 
-IslandDropTarget::IslandDropTarget() : impl_(std::make_unique<Impl>()) {}
-IslandDropTarget::~IslandDropTarget() { Detach(); }
+IslandDropTarget::IslandDropTarget() : impl_(new Impl()) {}
+IslandDropTarget::~IslandDropTarget() { Detach(); impl_->Release(); }
 
 bool IslandDropTarget::Attach(HWND hwnd, Hover hover, OnDrop onDrop) {
     Detach();
     if (!hwnd) return false;
+    // COM 公寓初始化不等于 OLE 初始化；注册拖放需要单独持有这一份租约。
+    if (FAILED(OleInitialize(nullptr))) return false;
+    impl_->oleInitialized = true;
     impl_->hwnd = hwnd;
     impl_->hover = std::move(hover);
     impl_->onDrop = std::move(onDrop);
-    // A second reference keeps the object alive while OLE holds it; the island's
-    // own reference is released in Detach.
-    impl_->AddRef();
-    if (FAILED(RegisterDragDrop(hwnd, impl_.get()))) {
-        impl_->Release();
-        impl_->hwnd = nullptr;
+    // RegisterDragDrop 自己持有 COM 引用，窗口和调用方各自释放自己的引用。
+    if (FAILED(RegisterDragDrop(hwnd, impl_))) {
+        Detach();
         return false;
     }
     impl_->registered = true;
@@ -149,13 +156,17 @@ bool IslandDropTarget::Attach(HWND hwnd, Hover hover, OnDrop onDrop) {
 }
 
 void IslandDropTarget::Detach() {
-    if (!impl_ || !impl_->registered) return;
-    RevokeDragDrop(impl_->hwnd);
+    if (!impl_) return;
+    if (impl_->registered) RevokeDragDrop(impl_->hwnd);
     impl_->registered = false;
     impl_->hwnd = nullptr;
     impl_->hover = nullptr;
     impl_->onDrop = nullptr;
-    impl_->Release();
+    impl_->accepted = false;
+    if (impl_->oleInitialized) {
+        impl_->oleInitialized = false;
+        OleUninitialize();
+    }
 }
 
 }  // namespace lume::platform::windows

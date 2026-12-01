@@ -10,15 +10,10 @@
 #include "apps/shell/music_online_session.h"
 #include "apps/shell/music_library_worker.h"
 #include "apps/shell/music_desktop_session.h"
-#include "apps/shell/music_page_session.h"
-#include "platform/windows/music/music_page_window.h"
 #include "apps/shell/music_font_asset_session.h"
 #include "apps/shell/radial_session.h"
 #include "apps/shell/dock_session.h"
 #include "apps/shell/dynamic_island_session.h"
-#include "apps/shell/quota_session.h"
-#include "apps/shell/quota_protocol.h"
-#include "apps/shell/workbuddy_session.h"
 #include "platform/windows/dynamic_island/system_media_session.h"
 #include "platform/windows/application_tray.h"
 #include "platform/windows/desktop_icons/desktop_icons_runtime.h"
@@ -59,7 +54,7 @@ struct DesktopApplicationOptions {
     MusicOnlineOptions musicOnline;
     MusicLibraryWorkerOptions musicLibrary;
     MusicDesktopSessionOptions musicDesktop;
-    // The desktop music card's own geometry file (music-page.json).
+    // 本 fork 新增：桌面歌词大卡片的配置文件（music-page.json）。
     std::string musicPagePath;
     MusicFontAssetSessionOptions musicFonts;
     // The local notes document and the desktop note widget preferences.

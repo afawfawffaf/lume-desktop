@@ -44,3 +44,19 @@ test('the stage host accepts every listed style, including the newer renderers',
   const host=readFileSync(fileURLToPath(new URL('../music-visualizers/reference-host.js',import.meta.url)),'utf8');
   assert.match(host,/musicPreferenceSnapshot as preferenceSnapshot\} from '\.\.\/music-preference-values\.js'/);
 });
+
+test('background replacement redraws a paused stage while retaining lyrics and rejecting malformed deltas',async()=>{
+  const {createStateReducer}=await import('../music-visualizers/reference-next/src/protocol.js');
+  const reducer=createStateReducer(lines=>lines);
+  const initial=reducer.update({lines:[{fullText:'背景切换'}],playing:false});
+  const selected=reducer.update({externalBackground:true});
+  assert.equal(selected.structural,true);
+  assert.equal(selected.state.externalBackground,true);
+  assert.equal(selected.state.lines,initial.state.lines);
+  assert.equal(reducer.update({currentTime:3}).structural,false);
+  assert.throws(()=>reducer.update({externalBackground:'true',currentTime:4}),/Invalid external background/);
+  assert.equal(reducer.state.currentTime,3);
+  const cleared=reducer.update({externalBackground:false});
+  assert.equal(cleared.structural,true);
+  assert.equal(cleared.state.externalBackground,false);
+});

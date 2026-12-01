@@ -11,10 +11,8 @@ std::vector<platform::windows::IslandTodo> IslandTodoAdapter::ForDay(calendar::D
     if(!todos_)return rows;
     platform::windows::CalendarTodoView view;
     const auto& time=todos_->Time();
-    auto end=todo::LocalDateTime{day,23,59,59,999};
-    const auto until=time.FromLocal(end);
-    const auto now=WindowsLocalTime::NowMillis();
-    view.Update(todos_->Read(),&time,now,until.value_or(now));
+    view.Update(todos_->Read(),&time);
+    view.PrepareDays({day});
     for(const auto index:view.ForDay(day)){
         const auto& task=view.Snapshot().tasks[index];
         platform::windows::IslandTodo row;row.id=task.id;row.title=platform::windows::TodoWide(task.title);
@@ -82,6 +80,10 @@ dynamic_island::Weather IslandWeather(const platform::windows::WeatherReading& r
     next.temperature=static_cast<int>(std::floor(snapshot.temperature+.5));
     next.code=snapshot.weatherCode;
     next.isDay=snapshot.isDay;
+    next.humidity=snapshot.humidity;next.windSpeed=snapshot.windSpeed;
+    next.windDirection=snapshot.windDirection;next.pressure=snapshot.pressure;next.visibility=snapshot.visibility;
+    next.uv=snapshot.uv;next.precipitation=snapshot.precipitation;next.apparentTemperature=snapshot.apparentTemperature;
+    next.sunrise=platform::windows::WeatherText(snapshot.sunrise);next.sunset=platform::windows::WeatherText(snapshot.sunset);
     if(!snapshot.forecast.empty()){
         next.hasRange=true;
         next.high=static_cast<int>(std::floor(snapshot.forecast.front().high+.5));

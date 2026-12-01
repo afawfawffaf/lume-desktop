@@ -22,12 +22,8 @@ using Json = nlohmann::json;
 
 constexpr std::size_t kMaxImportPaths = 256;
 constexpr std::size_t kMaxScanFiles = 1024;
-constexpr std::size_t kMaxScanEntries = 16384;
-constexpr std::size_t kMaxArtworkFiles = 256;
-constexpr std::uint64_t kMaxArtworkDiskBytes = 64ull * 1024 * 1024;
 
-// ASCII only: track text arrives as UTF-8, and folding it byte-wise would split
-// a multi-byte sequence and match the wrong half of a character.
+// 本 fork：搜索用的折叠与匹配。只折叠 ASCII 大小写，与页面侧的行为一致。
 std::string Folded(std::string_view value) {
     std::string out;
     out.reserve(value.size());
@@ -42,6 +38,9 @@ bool Matches(const music::Track& track, std::string_view needle) {
         Folded(track.artist).find(needle) != std::string::npos ||
         Folded(track.album).find(needle) != std::string::npos;
 }
+constexpr std::size_t kMaxScanEntries = 16384;
+constexpr std::size_t kMaxArtworkFiles = 256;
+constexpr std::uint64_t kMaxArtworkDiskBytes = 64ull * 1024 * 1024;
 
 struct Handle {
     HANDLE value = INVALID_HANDLE_VALUE;
@@ -208,7 +207,6 @@ struct MusicLibrarySession::Impl {
         loaded = true;
         error.clear();
         TrimArtwork();
-        SweepArtwork();
         return true;
     }
 
@@ -230,7 +228,6 @@ struct MusicLibrarySession::Impl {
         indexBytes = bytes;
         indexExists = true;
         error.clear();
-        SweepArtwork();
         return true;
     }
 
@@ -265,25 +262,6 @@ struct MusicLibrarySession::Impl {
         return remaining + reserveFiles <= kMaxArtworkFiles && total + reserveBytes <= kMaxArtworkDiskBytes;
     }
 
-    // Artwork is addressed by the track id plus the file's size and timestamp, so
-    // a deleted track — or one whose file was rewritten — leaves a picture no
-    // state can reach again. Those are unreachable rather than merely stale, so
-    // the age-based trim above never reclaimed them.
-    void SweepArtwork() {
-        std::set<std::wstring> wanted;
-        for (const auto& entry : library.Entries())
-            wanted.insert(ArtworkPath(options.root, entry).filename().wstring());
-        std::error_code ec;
-        std::size_t seen = 0;
-        for (fs::directory_iterator it(options.root / "artwork", ec), end; !ec && it != end; it.increment(ec)) {
-            const auto name = it->path().filename().wstring();
-            if (!CacheName(name)) continue;
-            if (++seen > kMaxScanEntries) return;
-            if (wanted.count(name)) continue;
-            DeleteFileW(it->path().c_str());
-        }
-    }
-
     bool CacheArtwork(const music::LibraryEntry& entry, const std::string& png) {
         Handle lock;
         return Png(png) && png.size() <= music::kMaxMusicArtworkBytes && Lock(options.root, lock) &&
@@ -314,14 +292,6 @@ struct MusicLibrarySession::Impl {
             auto file = music::InspectLocalMusicFile(path.wstring());
             if (!file.error.empty()) { fail(input, file.error); return; }
             if (!visited.insert(file.identity).second) { ++result.unchanged; return; }
-            // A rewritten file keeps its path but gets a new file identity, so a
-            // re-download would otherwise leave the previous copy behind as a
-            // dead row pointing at the same path.
-            for (const auto& candidate : next.Entries()) {
-                if (candidate.identity == file.identity || candidate.track.source != file.track.source) continue;
-                if (next.Remove(candidate.track.id)) ++result.updated;
-                break;
-            }
             const auto* existing = next.FindIdentity(file.identity);
             music::LibraryEntry entry;
             entry.track = file.track;
@@ -442,20 +412,19 @@ struct MusicLibrarySession::Impl {
         return metadata.artworkPng;
     }
 
-    std::wstring State(std::size_t offset, std::size_t limit, std::string_view query) const {
+    std::wstring State(std::size_t offset, std::size_t limit, std::string_view query = {}) const {
         Json tracks = Json::array();
         const auto& entries = library.Entries();
-        limit = std::min<std::size_t>(limit, 256);
-        // A page is only a window; matching happens against the whole library so a
-        // query can find a track that lives past the current window.
+        // 本 fork：一次可以取更多，页面要显示全部歌曲。
+        limit = std::min<std::size_t>(limit, 4096);
+        // 本 fork：一页只是窗口，匹配在整库上做，所以查询能找到当前页之外的曲目。
         std::vector<const music::LibraryEntry*> matched;
         const auto needle = Folded(query);
         matched.reserve(entries.size());
         for (const auto& entry : entries) {
             if (needle.empty() || Matches(entry.track, needle)) matched.push_back(&entry);
         }
-        const auto begin = std::min(offset, matched.size());
-        const auto end = begin + std::min(limit, matched.size() - begin);
+        const auto begin = std::min(offset, matched.size()), end = begin + std::min(limit, matched.size() - begin);
         for (auto i = begin; i < end; ++i) {
             const auto& entry = *matched[i];
             const auto& track = entry.track;
@@ -517,8 +486,7 @@ bool MusicLibrarySession::SaveQueue(const music::MusicSnapshot& snapshot) {
 std::optional<music::MusicSnapshot> MusicLibrarySession::RestoredQueue() {
     try { return impl_->RestoredQueue(); } catch (...) { impl_->error = "queue-unreadable"; return {}; }
 }
-std::wstring MusicLibrarySession::State(std::size_t offset, std::size_t limit,
-    std::string_view query) const {
+std::wstring MusicLibrarySession::State(std::size_t offset, std::size_t limit, std::string_view query) const {
     return impl_->State(offset, limit, query);
 }
 std::optional<std::string> MusicLibrarySession::Artwork(std::string_view id) {

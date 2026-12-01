@@ -15,6 +15,7 @@ if(!process.argv[2])throw new Error('Usage: node tools/extract-music-modes-next.
 const upstream=path.resolve(process.argv[2]);
 const output=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../music-visualizers/reference-next');
 const require=createRequire(path.join(upstream,'package.json'));
+const dependencyRoot=path.dirname(path.dirname(require.resolve('react/package.json')));
 let esbuild;
 try{esbuild=require('esbuild');}catch{
   if(!process.env.LUME_ESBUILD)throw new Error('Set LUME_ESBUILD to esbuild/lib/main.js');
@@ -70,6 +71,7 @@ export const loadTemperaLayerImageBlobs = async () => new Map();`);
 virtual.set('next:i18n',`const i18n = {language: 'zh-CN', t: key => key, on() {}, off() {}, use() { return i18n; }, init() {}};
 export default i18n;`);
 virtual.set('reference:defaults',`
+export {DEFAULT_TEMPERA_TUNING} from '${slash(upstreamFile('src/types.ts'))}';
 import {buildTimedWords} from 'next:parser';
 import {annotateLyricLines} from '${slash(upstreamFile('src/utils/lyrics/renderHints.ts'))}';
 export function prepareLines(lines) {
@@ -115,6 +117,7 @@ virtual.set('reference:modes',`export const loaders={${Object.entries(modes).map
   `${JSON.stringify(name)}:()=>import(${JSON.stringify(slash(visualizer(file)))})`).join(',')}};`);
 
 const adaptations=[
+  'Desktop cards retain all Tempera blocks, inversion, transitions and postprocessing; only background block opacity is reduced and vignette preserves input alpha.',
   'VisualizerShell resolves to the reference stage Shell: original classes, ref, opacity and font stack; the Folia app background, stage layers, player chrome and hotspots are not part of the stage.',
   'LiquidGlass and topVisual compositor imports resolve to no-op registration bridges; renderer canvases and effects are retained.',
   'react-i18next and src/i18n/config resolve to a key-returning translator; on-stage text uses the reference stage labels.',
@@ -142,6 +145,15 @@ let globImports=[];
 
 // Small source edits, each checked to apply exactly once.
 const patches={
+  'src/components/visualizer/tempera/temperaSceneBuilder.ts':[
+    ['alpha: 0.35 });','alpha: 0.35 * ((tuning as typeof tuning & {backgroundOpacity?: number}).backgroundOpacity ?? 1) });'],
+    ['        blocks.container.visible = tuning.showBlocks;',
+     '        blocks.container.visible = tuning.showBlocks;\n        blocks.container.alpha = (tuning as typeof tuning & {backgroundOpacity?: number}).backgroundOpacity ?? 1;'],
+  ],
+  'src/components/visualizer/sonnet/sonnetPrintFilters.ts':[
+    ['finalColor = mix(color, vec4(0.0, 0.0, 0.0, 1.0), vignette);',
+     'finalColor = vec4(color.rgb * (1.0 - vignette), color.a);'],
+  ],
   // Lume shows no upcoming-line strip under any lyric style; translations stay.
   'src/components/visualizer/VisualizerSubtitleOverlay.tsx':[
     ['        recentCompletedLine,\n        nextLines,\n        hideTranslationSubtitle,',
@@ -184,8 +196,12 @@ const plugin={name:'reference-next-boundary',setup(build){
   });
   build.onLoad({filter:/.*/,namespace:'reference'},args=>({contents:virtual.get(args.path),loader:'ts',resolveDir:upstream}));
   build.onLoad({filter:/\.[cm]?[jt]sx?$/},args=>{
-    const relative=slash(path.relative(upstream,args.path));
-    if(relative.startsWith('../'))return;
+    let relative=slash(path.relative(upstream,args.path));
+    if(relative.startsWith('../')){
+      const dependency=slash(path.relative(dependencyRoot,args.path));
+      if(dependency.startsWith('../'))return;
+      relative=`node_modules/${dependency}`;
+    }
     if(relative.startsWith('src/')&&forbidden.test(relative))throw new Error(`App surface forbidden: ${relative}`);
     let contents=read(relative);
     if(relative.startsWith('src/')){

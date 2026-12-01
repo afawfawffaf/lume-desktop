@@ -118,7 +118,8 @@ int main() {
 
     std::size_t activated = DockWindow::None, context = 99;
     std::tuple<std::size_t, std::size_t, std::size_t> moved{99, 99, 99};
-    DockWindow dock(GetModuleHandleW(nullptr), {{}, [&](std::size_t i) { activated = i; },
+    unsigned iconReads=0;
+    DockWindow dock(GetModuleHandleW(nullptr), {[&](const Item&)->std::shared_ptr<const WidgetBitmap>{++iconReads;return {};}, [&](std::size_t i) { activated = i; },
                                                 [&](std::size_t i, POINT) { context = i; },
                                                 [&](std::size_t index, std::size_t pinnedSlot, std::size_t lumePosition) {
                                                     moved = {index, pinnedSlot, lumePosition};
@@ -162,6 +163,15 @@ int main() {
     Pump(500);
     Check(dock.ScaleOf(2) > 1.3f && dock.ScaleOf(2) > dock.ScaleOf(3) && dock.ScaleOf(3) > dock.ScaleOf(5) - .01f,
           "hover magnifies the pointed icon most");
+    Pump(400);
+    Check(!dock.Animating(), "stationary hover stops repainting after magnification settles");
+    const auto beforeIconBatch=iconReads;
+    for(int i=0;i<128;++i)dock.RequestPaint();
+    Check(iconReads==beforeIconBatch,"icon completion redraws are deferred out of the notification handler");
+    Pump(0);
+    const auto batchReads=iconReads-beforeIconBatch;
+    const auto beforeSinglePaint=iconReads;dock.Paint();
+    Check(batchReads>0&&batchReads==iconReads-beforeSinglePaint,"128 icon completions paint one Dock frame");
     RECT grown{};
     GetWindowRect(dock.BarHandle(), &grown);
     Check(grown.right - grown.left > bounds.right - bounds.left, "the bar widens with magnified icons");
@@ -169,6 +179,7 @@ int main() {
     Check(std::abs(dock.ScaleOf(6) - 1) < .01f, "the third icon away does not magnify");
     // A click without movement activates.
     SendMessageW(dock.Handle(), WM_MOUSEMOVE, 0, IconAt(dock, 2));
+    Check(dock.Animating(), "pointer movement restarts dock animation after idle hover");
     Pump(400);
     SendMessageW(dock.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, IconAt(dock, 2));
     SendMessageW(dock.Handle(), WM_LBUTTONUP, 0, IconAt(dock, 2));
@@ -183,6 +194,7 @@ int main() {
     }
     const int pitch = centre[3] - centre[2];
     const auto drag = [&](std::size_t index, int pixels) {
+        dock.Show(items, false); Pump(600);
         moved = {99, 99, 99};
         DragBy(dock, index, pixels);
         SendMessageW(dock.Handle(), WM_MOUSELEAVE, 0, 0);
@@ -200,10 +212,10 @@ int main() {
     const auto movedMiddleLeft = drag(3, -(pitch * 2 + pitch / 4));
     Check(movedMiddleLeft == std::tuple<std::size_t, std::size_t, std::size_t>{3, 0, 1},
           "middle pinned icon moves one place left across Lume");
-    // A running (unpinned) program dragged between A and B pins it there.
+    // Right-side icons never become pinned by dragging across the separator.
     Check(drag(6, (centre[2] + centre[3]) / 2 - centre[6]) ==
-              std::tuple<std::size_t, std::size_t, std::size_t>{6, 1, 0},
-          "dragging a running program into the pinned area pins it at that slot");
+              std::tuple<std::size_t, std::size_t, std::size_t>{99, 99, 99},
+          "dragging a running program across the separator never changes pinned items");
     SendMessageW(dock.Handle(), WM_MOUSELEAVE, 0, 0);
     Pump(800);
     Check(std::abs(dock.ScaleOf(2) - 1) < .01f, "leaving the dock returns icons to rest");
@@ -265,6 +277,9 @@ int main() {
     const auto aDuringLumeDrag = dock.IconBounds(1);
     Check(aDuringLumeDrag.left > aBeforeLumeDrag.left + 8,
           "Lume drag makes the neighboring icon yield space");
+    Pump(800);Check(!dock.Animating(),"stationary held drag stops its animation clock");
+    SendMessageW(dock.Handle(),WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(GET_X_LPARAM(lumeDragEnd)+1,GET_Y_LPARAM(lumeDragEnd)));
+    Check(dock.Animating(),"moving a held drag resumes frames");
     SendMessageW(dock.Handle(), WM_LBUTTONUP, 0, lumeDragEnd);
     SendMessageW(dock.Handle(), WM_MOUSELEAVE, 0, 0);Pump(700);
     Check(moved == std::tuple<std::size_t, std::size_t, std::size_t>{2, DockWindow::None, 0},
@@ -297,6 +312,26 @@ int main() {
           "pinned drag past B keeps the primary preview order");
     dock.Stop();
     Check(!dock.Handle() && !dock.BarHandle(), "stop destroys both windows");
+    {
+        const std::vector<Item> trayItems{{Kind::Launchpad, {}, "Launchpad", false},
+            {Kind::Lume, {}, "Lume", true, 0}, {Kind::Separator, {}, {}, false},
+            {Kind::SystemTray, {}, "控制中心", false}};
+        std::size_t trayActivated = DockWindow::None;
+        DockWindowPorts trayPorts;
+        trayPorts.activate = [&](std::size_t index) { trayActivated = index; };
+        DockWindow trayDock(GetModuleHandleW(nullptr), trayPorts);
+        Check(trayDock.Show(trayItems, false), "control center Dock shows");Pump(500);
+        const RECT tray = trayDock.IconBounds(3);
+        RECT layer{};GetWindowRect(trayDock.Handle(), &layer);
+        Check(tray.right - tray.left == tray.bottom - tray.top, "the control center is a square icon tile");
+        const LPARAM tile = MAKELPARAM((tray.left + tray.right) / 2 - layer.left, (tray.top + tray.bottom) / 2 - layer.top);
+        SendMessageW(trayDock.Handle(), WM_MOUSEMOVE, 0, tile);Pump(300);
+        Check(trayDock.ScaleOf(3) > 1.f, "the control center magnifies like an app icon");
+        SendMessageW(trayDock.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, tile);
+        SendMessageW(trayDock.Handle(), WM_LBUTTONUP, 0, tile);
+        Check(trayActivated == 3, "clicking the control center tile activates it");
+        trayDock.Stop();
+    }
     {   // The Recycle Bin: files dropped on it go to dropOnto; a Dock icon dragged onto it is discarded.
         const std::string binPath = "C:/Lume/bin.lnk";
         const std::vector<Item> binItems{{Kind::Launchpad, {}, "Launchpad", false}, {Kind::Lume, {}, "Lume", true, 0},
@@ -322,7 +357,7 @@ int main() {
         bin.Stop();
     }
     {   // Dragging an icon up out of the Dock shows 移除 and removes it on release;
-        // dragging it back in before release keeps it. Running icons never show 移除.
+        // dragging it back in before release keeps it. Running icons request close.
         const std::vector<Item> outItems{{Kind::Launchpad, {}, "Launchpad", false}, {Kind::Pinned, "C:/Apps/a.exe", "A", false, 0},
                                          {Kind::Pinned, "C:/Apps/b.exe", "B", false, 1}, {Kind::Separator, {}, {}, false},
                                          {Kind::Running, "C:/Apps/c.exe", "C", true}};
@@ -362,7 +397,7 @@ int main() {
         dragUp(1, away, true);Pump(400);
         Check(discarded == "C:/Apps/a.exe", "releasing above the Dock removes the icon");
         discarded.clear();
-        Check(!dragUp(4, away, true) && discarded.empty(), "running icons are not removed by dragging out");
+        Check(dragUp(4, away, true) && discarded == "C:/Apps/c.exe", "running drag-out requests close for the correct program");
         Pump(400);
         out.Stop();
     }

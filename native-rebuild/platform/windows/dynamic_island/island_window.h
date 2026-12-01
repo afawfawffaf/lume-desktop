@@ -1,10 +1,10 @@
 #pragma once
 #include "core/dynamic_island/island_model.h"
+#include "core/dynamic_island/compact_widgets.h"
+#include "core/dynamic_island/expanded_widgets.h"
 #include "core/widget/widget_preferences.h"
 #include "core/calendar/calendar_date.h"
-#include "platform/windows/quota/deepseek_balance.h"
-#include "platform/windows/dynamic_island/island_workbuddy_page.h"
-#include "platform/windows/dynamic_island/island_shelf_page.h"
+#include "core/performance/performance_metrics.h"
 #include "platform/windows/widget_ui/widget_canvas.h"
 #include <windows.h>
 #include <functional>
@@ -15,29 +15,74 @@
 #include <vector>
 
 namespace lume::platform::windows {
+// 本 fork 新增：架子卡片的一行剪贴板内容。与旧版一样，页面只拿到字符串和
+// 标志位，不碰剪贴板本身，所以绘制不会阻塞。
+struct IslandShelfRow {
+    std::uint64_t id = 0;
+    std::wstring line;   // 已压成一行的文本
+    std::wstring when;   // "09:34" 之类，可为空
+    bool pinned = false;
+};
 struct IslandPresentation {
     dynamic_island::Media media;
     std::wstring time, date;
     unsigned remaining = 0;
     bool focusing = false, finished = false, english = false;
-    // Whether the quota page belongs in the page list at all: it is hidden until
-    // the user has saved a key, so an unused feature takes no wheel stop.
-    bool quotaAvailable = false;
-    // The same rule per WorkBuddy build: a page appears only once its accounts
-    // are connected.
-    bool workbuddyAvailable = false, workbuddyAiAvailable = false;
+    // 本 fork 新增：架子卡片的剪贴板行（不要文件网格），由会话在每次呈现前填入。
+    std::vector<IslandShelfRow> shelfRows;
+    // 点击某行时回调宿主复制，窗口自己不动剪贴板。
+    std::function<void(std::uint64_t)> shelfCopy;
+    // 点「清空」时回调宿主清空剪贴板历史。
+    std::function<void()> shelfClear;
+    // 点图钉时回调宿主切换该条的置顶状态。
+    std::function<void(std::uint64_t)> shelfPin;
+    // 点 × 时回调宿主删除该条。
+    std::function<void(std::uint64_t)> shelfRemove;
+    // 本 fork：音乐卡的音量与拖动进度。0..1。
+    // 窗口只负责画出位置并把新的需求回报宿主，真正动播放器的是宿主。
+    double volume = 1.0;
+    bool muted = false;
+    // 拖动进度条时需要立刻看到结果，所以画的是这个值而不是快照里的位置。
+    bool seeking = false;
+    double seekPreview = 0.0;
+    // 拖动进度条：参数是秒。
+    std::function<void(double)> seekTo;
+    // 音量条：参数是 0..1。
+    std::function<void(double)> setVolume;
+    // 钉住按钮：true 交给宿主去常驻，窗口自身也据此不再自动收起。
+    bool pinned = false;
+    std::function<void(bool)> setPinned;
+};
+// Ephemeral notifications never enter the todo store or reminder history.
+// Without an activation callback the capsule opens its full message inside
+// the island. App notifications activate their source directly on click.
+struct IslandNotification {
+    std::string id;
+    std::wstring title, body;
+    std::function<void()> activate;
+    // A fixed bundled asset key, never a notification-supplied path or URL.
+    std::string icon{};
+    // New messages from one app refresh its capsule instead of building up
+    // a queue of stale generic alerts. Empty keeps independent notices.
+    std::string coalesceKey{};
+    // A scheduled voice reminder must start on arrival rather than waiting
+    // behind an unrelated capsule. Ordinary notifications keep FIFO behavior.
+    bool immediate = false;
+    unsigned durationMs = 10000;
+    // UI-thread visibility lease. All-screen mirrors share one voice owner.
+    std::function<void(bool)> presented{};
+    // Current normalized PCM amplitude; empty for silent/default styles.
+    std::function<float()> audioLevel{};
+    std::function<bool()> audioPlaying{};
+    // Shared voice owner selects captions from the actual audio device position.
+    std::function<std::wstring()> voiceCaption{};
 };
 enum class IslandSize { Small, Standard, Large };
-// Pages of the expanded island; the mouse wheel moves between them.
-// Reminder lists the reminders shown in this session, once there is one.
-// Weather shows the weather component's current reading (it never fetches).
-// Performance reuses the performance widget's view and samples only while open.
-// Quota is one page: a tab strip at the top chooses between the providers whose
-// readings the host has pushed (DeepSeek, WorkBuddy, WorkBuddy AI). It takes a
-// single wheel stop rather than one per provider.
-// Shelf is one page with two tabs: the recent clipboard copies and the files
-// dropped on the island. Both live in one wheel stop.
-enum class IslandPage { Music, Calendar, Todo, Reminder, Weather, Performance, Quota, Shelf };
+enum class IslandShape { Standard, Capsule };
+enum class IslandClockStyle { Simple, Progress, Digital, Date, Flip, Pixel };
+enum class IslandCalendarStyle { Default, ChineseAlmanac };
+// Playback includes an idle empty state; active reminders have their own view.
+enum class IslandPage { Music, Reminder };
 struct IslandTodo {
     std::string id;
     std::wstring title, time;
@@ -61,26 +106,52 @@ struct IslandTodoSource {
 };
 // None keeps the classic opaque black capsule.
 enum class IslandMaterial { None, Liquid, Frosted };
+enum class IslandAnimationSpeed { Slow, Normal, Fast };
+enum class IslandBounce { Subtle, Normal, Bouncy };
+inline unsigned SnapIslandHoverDelay(unsigned ms) { return ms<100?100:ms>1000?1000:((ms+25)/50)*50; }
+struct IslandMonitor {
+    std::wstring device;
+    RECT bounds{}, work{};
+    bool primary=false;
+};
+inline bool operator==(const IslandMonitor& a,const IslandMonitor& b) {
+    return a.device==b.device&&a.primary==b.primary&&EqualRect(&a.bounds,&b.bounds)&&EqualRect(&a.work,&b.work);
+}
+std::vector<IslandMonitor> ConnectedIslandMonitors();
 // User-facing visibility and layering choices.
 struct IslandDisplay {
+    int screen=-1;               // -1 follows the primary display; 0 means all; 1..64 selects a connected screen.
     bool hideFullscreen = true;  // Step aside for fullscreen apps, games and presentations.
-    bool topmost = true;         // Above windows; false keeps it in the desktop layer.
+    bool topmost = false;        // Explicitly chosen overlay above ordinary applications.
     bool hoverExpand = false;    // Expand after resting the pointer on the island.
+    unsigned hoverDelayMs = 300; // 100..1000 ms in 50 ms steps.
+    IslandAnimationSpeed animationSpeed = IslandAnimationSpeed::Normal;
+    IslandBounce bounce = IslandBounce::Normal;
     bool autoHide = true;        // Idle: tuck against the screen top, leaving a sliver to hover.
-    bool messages = true;        // Show new QQ / WeChat / ... messages (their taskbar button flashing).
     IslandSize size = IslandSize::Standard;
     IslandMaterial material = IslandMaterial::None;
-    // Horizontal position along the top edge, in DIP from the work area's left.
-    // -1 keeps the capsule centred, which is the default for a fresh profile.
-    // The island never leaves the top edge; only its horizontal place changes.
-    float offset = -1;
+    IslandShape shape = IslandShape::Capsule;
+    IslandClockStyle clockStyle = IslandClockStyle::Simple;
+    IslandCalendarStyle calendarStyle = IslandCalendarStyle::Default;
+    dynamic_island::CompactWidget leftWidget=dynamic_island::CompactWidget::None;
+    dynamic_island::CompactWidget rightWidget=dynamic_island::CompactWidget::None;
+    std::vector<dynamic_island::ExpandedWidget> expandedWidgets{dynamic_island::ExpandedWidget::Music};
 };
 inline bool operator==(const IslandDisplay& a, const IslandDisplay& b) {
-    return a.hideFullscreen == b.hideFullscreen && a.topmost == b.topmost &&
-           a.hoverExpand == b.hoverExpand && a.size == b.size && a.material == b.material &&
-           a.autoHide == b.autoHide && a.messages == b.messages && a.offset == b.offset;
+    return a.expandedWidgets==b.expandedWidgets&&a.screen==b.screen&&a.leftWidget==b.leftWidget&&a.rightWidget==b.rightWidget&&a.hideFullscreen == b.hideFullscreen && a.topmost == b.topmost &&
+           a.hoverExpand == b.hoverExpand && a.hoverDelayMs == b.hoverDelayMs &&
+           a.animationSpeed == b.animationSpeed && a.bounce == b.bounce && a.size == b.size && a.material == b.material &&
+           a.autoHide == b.autoHide && a.shape == b.shape && a.clockStyle == b.clockStyle && a.calendarStyle == b.calendarStyle;
 }
 inline bool operator!=(const IslandDisplay& a, const IslandDisplay& b) { return !(a == b); }
+struct IslandPreviewFrame {
+    WidgetBitmap pixels;
+    unsigned width=0,height=0;
+    float cornerRadius=0;
+    float shapeMix=0,topOffset=0;
+    bool animating=false;
+    std::uint32_t accent=0;
+};
 
 // UI-thread window. Owns only drawing, input and short-lived animation timers.
 // It never activates, hooks the mouse only while expanded (to collapse on an
@@ -91,62 +162,44 @@ std::shared_ptr<const WidgetBitmap> DecodeMediaArtwork(const std::string&);
 class IslandWindow final {
 public:
     using Act = std::function<void(dynamic_island::Action)>;
-    // Reports a drag that settled on a new horizontal offset, so the host can
-    // save it. Only fires on release, never during the drag.
-    using Moving = std::function<void(float offset)>;
-    IslandWindow(HINSTANCE, Act);
-    // Installed after construction; may be replaced at any time.
-    void SetMoving(Moving);
+    IslandWindow(HINSTANCE, Act, std::function<bool()> notificationAllowed = {});
     ~IslandWindow();
     bool Start(const widget::Preferences&, const IslandDisplay& = {});
+    // Bind this window to one screen; the session owns the all-screen group.
+    void SetMonitor(const IslandMonitor&);
     void Stop();
     // Applies new display options; recreates the window when layering changes.
     bool SetDisplay(const IslandDisplay&);
-    // Slides the capsule along the top edge without recreating the window.
-    void SetOffset(float offset);
     void Update(IslandPresentation);
-    // Weather page content; the host reads it from the weather component.
+    // Shared weather readings for the compact widgets.
     void SetWeather(dynamic_island::Weather);
-    // Quota page content; the host fetches it and pushes the reading here.
-    void SetQuota(quota::DeepSeekBalance);
-    // WorkBuddy page content, one list per build; the host fetches it.
-    void SetWorkBuddy(std::vector<IslandWorkBuddyAccount> desktop, std::vector<IslandWorkBuddyAccount> ai);
-    // The shelf page's rows, one list per tab. The host reads the clipboard and
-    // the dropped paths; the window only draws and reports taps.
-    void SetShelf(std::vector<IslandClipRow> clipboard, std::wstring clipboardEmpty,
-                  std::vector<IslandFileRow> files, std::wstring filesEmpty);
-    // Called with the tapped row and whether it came from the clipboard tab.
-    void SetShelfAction(std::function<void(int, IslandShelfAction)>);
-    // Called with the paths dropped on the island, as UTF-8. The host records
-    // them; the window never copies or opens a file itself.
-    void SetFilesDropped(std::function<void(std::vector<std::string>)>);
-    // Called with the file chip that was dragged away, so the host can hand the
-    // file to the shell. The window never reads the filesystem.
-    void SetFileDragOut(std::function<void(int)>);
-    // Marks that the shell owns a modal drag right now, so the island holds its
-    // place and its frame until it ends.
-    void SetShellDragging(bool);
-    // Keeps the island where it is: no idle tuck, no stepping aside for a
-    // maximized window. Set by the music card's pin.
-    void SetPinned(bool);
     void SetTodoSource(IslandTodoSource);
     // Shows a todo reminder in the island for a few seconds; false when the
     // island cannot show it now (stopped, stepping aside for a fullscreen app,
     // or in the desktop layer where windows may cover it).
     bool ShowNotice(const std::string& taskId, const std::wstring& title, const std::wstring& time);
+    // Briefly appears above ordinary applications, without activation or a
+    // permanent layering change. Returns false while notifications are blocked.
+    bool ShowNotification(const IslandNotification&);
+    // Clears both visible and queued notification content immediately.
+    void ClearNotifications();
     // Repaints after the shared todo store changed.
     void RefreshTodos();
     IslandPage Page() const;
     void Expand(bool);
-    // True while the pointer rests on the taskbar's reveal strip: the window steps
-    // off the desktop so Explorer answers the edge again, and returns afterwards.
-    bool SetRevealOnEdge(bool);
     HWND Handle() const;
     bool Expanded() const;
     // True while the island is on screen (not hidden for idle or fullscreen).
     bool Shown() const;
     // Copy the actual composed foreground for rendering verification.
     WidgetBitmap Frame() const;
+    // Same drawing code, isolated canvas: no HWND, timers, hooks or live state changes.
+    IslandPreviewFrame Preview(const IslandDisplay&,bool expanded,float advanceSeconds=0);
+    void ReleasePreview();
+    // Latest sample used by the compact widgets.
+    std::optional<performance::Snapshot> PerformanceReading() const;
+    // Real current readings for the chooser, never sample/demo values.
+    std::wstring CompactReadings();
     // Verification: completes running animations immediately.
     void Settle();
 private:

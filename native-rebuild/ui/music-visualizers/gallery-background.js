@@ -27,7 +27,7 @@ export function mountGalleryBackground({root,backdrop,artwork,sleeveImage,discIm
   }
   const observer=window.ResizeObserver?new window.ResizeObserver(draw):null;
   canvases.forEach(canvas=>observer?.observe(canvas));
-  function update(next,shown) {
+  function update(next,shown,desktopSurface=false) {
     if(disposed)return;
     const nextScene=next?.canvas && (next.media===null || validMusicBackgroundMedia(next.media) ||
       next.media?.id==='default-forest') ? next : null;
@@ -37,9 +37,9 @@ export function mountGalleryBackground({root,backdrop,artwork,sleeveImage,discIm
     }
     scene=nextScene;source=scene?.mediaSource||null;visible=shown;
     const video=scene?.media?.kind==='video';
-    root.classList.toggle('MusicGallery--shared-background',!!scene);
-    backdrop.hidden=!!scene;
-    if(scene)backdrop.removeAttribute('src');else if(!backdrop.getAttribute('src'))backdrop.src=DEFAULT_IMAGE;
+    root.classList.toggle('MusicGallery--shared-background',!!scene||desktopSurface);
+    backdrop.hidden=!!scene||desktopSurface;
+    if(scene||desktopSurface)backdrop.removeAttribute('src');else if(!backdrop.getAttribute('src'))backdrop.src=DEFAULT_IMAGE;
     const url=scene?.media?.kind==='image'?scene.media.url:DEFAULT_IMAGE;
     artwork.dataset.galleryArtworkSource=video?'video':'image';
     images.forEach(image=>{
