@@ -1,69 +1,167 @@
-# Lume 桌面客户端源码
+<div align="center">
 
-> 这是 [afawfawffaf/lume-desktop](https://github.com/afawfawffaf/lume-desktop) 的非官方修改版。
-> `lume-1.1.3-island` 分支基于官方 1.1.3 源码重新移植功能，与仓库原有 `main` 分支保留独立历史。
-> 以下原始项目说明、版权声明与第三方许可保持适用。
+<img src="native-rebuild/packaging/notification-identity/Assets/Square150x150Logo.png" alt="Lume 标志" width="96" />
 
-## 本分支的修改
+# Lume
 
-- 灵动岛剪贴板历史、文件暂存与分页、单项移除、完整路径提示和失效文件标记。
-- 音乐进度与音量控制、展开状态固定、全屏后恢复，以及外部播放器控制隔离。
-- 剪贴板后台合并保存、输入诊断日志开关和管理页关闭后的消息循环修复。
-- 桌面歌词卡片、音乐库展示与 LX 歌单同步的移植和改进。
+**让壁纸、音乐与日常工具，共同成为你的桌面。**
 
-本地发布流程见 [LOCAL-RELEASE.md](native-rebuild/tools/release/LOCAL-RELEASE.md)。
-默认只构建、测试并准备安装包；传入 `-Deploy` 后才会备份、替换已有安装并验证启动。
-需要已有完整安装提供壁纸运行时等依赖；发布记录、构建产物和个人同步配置不上传。
+为 Windows 打造的桌面美化与效率工具，集动态壁纸、灵动岛、Dock、桌面组件和音乐歌词于一体。
 
-验证覆盖 10 项原生回归与 13 项前端测试。真实拖到第三方程序的端到端验收尚未执行。
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white)](#开始使用)
+[![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)](#开发与构建)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
-## 原始项目说明
+[了解功能](#让桌面按你的习惯工作) · [开始使用](#开始使用) · [从源码构建](BUILDING.md) · [反馈问题](https://github.com/afawfawffaf/lume-desktop/issues)
 
-这是 Lume Windows 桌面客户端（壁纸、桌面组件、任务栏、Dock、灵动岛、音乐等）的源码。
-本次导出的版本和源码提交写在 [`SOURCE-REVISION.txt`](SOURCE-REVISION.txt)。
-源码同步与官网安装包发布分别进行；同版本号也可能包含后续修复，请用源码提交号区分快照。
+</div>
 
-## 许可
+---
 
-Copyright (C) 2026 Lume 作者
+Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时间和待办，在灵动岛切换歌曲，从 Dock 打开常用应用，也可以让歌词浮在正在播放的壁纸上。
 
-本程序（包括 Lume 作者自己编写的全部代码）按 **GNU Affero General Public License 第 3 版（AGPL-3.0）**
-发布，全文见 [`LICENSE`](LICENSE)。第三方组件保留其原有许可，见下文。
+你可以只开一个时钟，也可以搭配一整套桌面布局。组件按需启用，位置、样式和显示方式由你选择。
 
-你可以按 AGPL-3.0 的条款使用、研究、修改和再分发本程序。本程序不提供任何担保。
-AGPL-3.0 第 7 条允许保留商标条款：本授权不包括使用 “Lume” 名称、标志和图标的权利。
-分发修改版时，请使用你自己的名称和图标。
+## 让桌面按你的习惯工作
 
-程序中包含的第三方组件按各自的许可使用，清单和对应义务见 [`THIRD-PARTY.md`](THIRD-PARTY.md)，
-许可原文随代码放在对应目录里（`licenses/`、`*/licenses/`、`*NOTICE*`、`*SOURCES*`）。主要包括：
+| 想做什么 | Lume 提供什么 |
+| --- | --- |
+| 给桌面换一种氛围 | 静态与动态壁纸，搭配透明、磨砂和玻璃材质 |
+| 少切换几个窗口 | 灵动岛展示音乐、时间与状态信息，提供播放控制和剪贴板入口 |
+| 更快找到常用应用 | Dock、启动台与桌面图标收纳 |
+| 让音乐融入桌面 | 音乐卡片、13 种歌词样式、自选背景与全屏桌面歌词 |
+| 把日常信息放在眼前 | 时钟、日历、天气、黄历、待办清单、性能监测与音频频谱 |
+| 保持自己的桌面布局 | 按需开启组件，调整外观，在全屏歌词中单独控制组件显示 |
 
-- Folia Major（AGPL-3.0）：音乐界面的可视化、歌词特效、背景与材质，以及在线音乐协议。
-- Mineradio（GPL-3.0）：星河粒子特效（经 Folia 移植）。
-- TranslucentTB 2026.1（GPL-3.0）：Windows 11 任务栏核心，源码与 Lume 补丁见
-  `native-rebuild/vendor/taskbar-runtime/2026.1/`。
-- 以及 Three.js、PixiJS、React、Tiptap、KaTeX、lunar-javascript、OpenCC、nlohmann/json 等宽松许可的库。
+### 灵动岛：随手可用的小空间
 
-不在本仓库里的部分：
+灵动岛将常看的信息和常用操作集中在桌面上的一个小区域。
 
-- **服务端**（账号、壁纸目录与下载、更新信息）不随客户端分发，不在本源码范围内。客户端连接这些
-  服务的地址写在源码里，你可以改成自己的服务。
-- **壁纸播放器 mpv**：安装包里的 `wallpaper-runtime/mpv.exe` 是第三方预编译程序（独立进程运行），
-  见 `THIRD-PARTY.md` 的 mpv 一节；Lume 自己写的 mpv 插件 `lume-mpv-stream.dll` 的源码在
-  `native-rebuild/platform/windows/wallpaper/lume_mpv_stream.cpp`。
+- **音乐控制**：查看歌曲与播放状态，切歌、暂停，调整进度和音量。
+- **信息组合**：选择左右两侧显示的信息，搭配不同的展开组件与样式。
+- **剪贴板与文件暂存**：查看剪贴板历史、固定或移除条目，暂存文件并查看路径。
+- **外观调整**：选择尺寸、形状、材质和动画效果，配置悬停展开等交互。
+- **歌词常驻**：钉住小灵动岛，让紧凑的歌词区域保持可见。
 
-## 免责声明
+### 音乐：从一张卡片，到整个桌面
 
-- 本仓库源代码仅供学习、研究与技术交流使用。
-- 在线音乐功能仅在用户以**本人的第三方音乐平台账号**登录后，于该账号已有的权限范围内播放内容、读取歌单与歌词，
-  仅供个人学习、欣赏使用，不涉及任何商业用途，Lume 亦不以该功能谋取商业利益。
-  本项目与相关平台不存在任何合作、授权或从属关系，相关名称与商标归其各自所有者所有。
-- 本项目**不提供、也不接受**任何破解、解锁会员、绕过付费、下载或导出受保护内容的功能或代码贡献。
-  歌曲、歌词、封面等内容的著作权归其权利人所有。
-- 使用第三方服务须遵守该平台的用户协议。因使用本项目导致的账号限制、封禁或其他后果，由使用者自行承担。
-- 请勿将本项目用于任何违反法律法规或侵害他人合法权益的用途。基于本项目的修改版本及其使用，由修改者和使用者自行负责。
-- 如权利人认为本项目的内容侵犯了其合法权益，请通过 GitHub Issues 联系，我们会在核实后及时处理。
-- 本程序按“现状”提供，不提供任何明示或默示的担保，详见 `LICENSE` 第 15、16 条。
+播放音乐时，可以用小卡片查看歌曲，也可以双击展开为歌词大卡片。大卡片的右键菜单集中提供样式、字体、颜色、特效和背景设置。
 
-## 构建
+**13 种歌词样式**
 
-见 [`BUILDING.md`](BUILDING.md)。
+云阶 · 浮名 · 商籁 · 画境 · 3D · 绘光 · 心象 · 倾诉 · 群唱 · 镜台 · 时计 · 流光 · 凝彩
+
+不同样式保留各自的排版、动画与视觉表现；还可以搭配雨窗、雪天、星河等特效，调整字体、颜色与动画强度。
+
+**背景由你选择**
+
+- 从电脑选择图片或视频。
+- 使用 Lume 本地壁纸。
+- 将背景设为「无」，透出桌面上正在显示的壁纸。
+
+**全屏桌面歌词**
+
+在歌词大卡片上右键，选择「全屏桌面歌词」，歌词会铺开到桌面；按 `Esc` 或通过右键菜单恢复卡片。恢复时保留原来的卡片位置、大小与背景选择。
+
+透明歌词可以叠加在 Wallpaper Engine 等壁纸软件显示的壁纸上。这里通过透明窗口呈现桌面背景，不需要把壁纸导入 Lume，也不代表与 Wallpaper Engine 的接口进行了集成。
+
+全屏歌词显示时，Dock 仍可用于打开应用。音乐设置中的「全屏歌词中的桌面组件」可以独立控制 Dock、时钟、天气等**已启用组件**在此模式下是否显示；退出全屏后恢复原来的显示安排，不改动组件原有设置。
+
+### 桌面组件：需要什么，就留下什么
+
+| 组件 | 用途 |
+| --- | --- |
+| 时钟与日历 | 查看时间、日期与月视图 |
+| 天气与黄历 | 查看天气、农历和每日宜忌 |
+| 待办清单 | 在桌面记录、编辑和完成任务 |
+| 性能监测 | 查看 CPU、GPU、内存与网络状态 |
+| 音频频谱 | 跟随电脑正在播放的声音显示频谱 |
+| 图标收纳 | 集中整理快捷方式、文件和文件夹 |
+| Dock 与启动台 | 打开常用应用，组织应用入口 |
+
+桌面卡片采用简洁外观，关闭组件等操作可从右键菜单进入。
+
+## 开始使用
+
+### 下载与版本
+
+前往 [Releases](https://github.com/afawfawffaf/lume-desktop/releases) 查看已发布的安装包或便携包，并阅读对应版本说明。
+
+**`main` 是当前开发源码，发布包按各自的版本提供功能。** 源码更新与安装包发布分开进行，仓库中的新功能不一定已经进入已有发布包。已有的 [v1.0.8 便携包](https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.0.8-portable) 是较早版本，不包含本文所述的全部改进。
+
+- 支持环境：Windows 10 / 11 x64。具体视觉效果取决于 Windows 版本、显卡与运行环境。
+- WebView2 界面需要 Microsoft Edge WebView2 Runtime。
+- 动态壁纸需要 mpv 运行时。上述旧版便携包不含 `mpv.exe`，相关补充方式以其发布说明为准。
+
+### 第一次打开，建议这样体验
+
+1. **先设置壁纸。** 选择喜欢的背景，确定桌面的整体风格。
+2. **开启 Dock 和灵动岛。** 放入常用应用，选择想在灵动岛中看到的信息。
+3. **添加两三个组件。** 从时钟、天气或待办开始，再按需要调整位置与样式。
+4. **播放一首歌。** 打开音乐卡片，双击展开，右键切换歌词样式与背景。
+5. **试试透明歌词。** 将大卡片背景设为「无」，或进入全屏桌面歌词，让歌词与当前壁纸一起呈现。
+
+不需要一次开启全部功能；从自己每天会用到的部分开始即可。
+
+## 开发与构建
+
+Lume 使用 **C++17 原生 Windows 宿主 + WebView2 界面**。窗口管理、桌面交互与系统能力位于原生层，设置和部分音乐界面由 HTML、CSS 与 JavaScript 实现。
+
+### 快速构建
+
+准备 Visual Studio 2022 Build Tools（C++ 桌面开发）、Windows SDK、CMake 3.25+ 和 Ninja。在 **x64 Native Tools Command Prompt for VS 2022** 中执行：
+
+```bat
+git clone https://github.com/afawfawffaf/lume-desktop.git
+cd lume-desktop\native-rebuild
+chcp 65001
+cmake --preset windows-release
+cmake --build --preset windows-release
+```
+
+产物位于仓库根目录下的 `build-artifacts/native-rebuild/release/`。首次配置需要联网获取 WebView2 SDK；动态壁纸还需要单独准备 mpv 运行时。
+
+环境版本、运行时准备、测试与打包步骤请阅读 **[完整构建指南](BUILDING.md)**。
+
+### 代码在哪里
+
+| 路径 | 内容 |
+| --- | --- |
+| [`native-rebuild/apps/`](native-rebuild/apps/) | 主程序、启动器和辅助进程；功能协调与会话管理 |
+| [`native-rebuild/core/`](native-rebuild/core/) | 模型、状态、协议与业务逻辑 |
+| [`native-rebuild/platform/windows/`](native-rebuild/platform/windows/) | Windows 窗口、桌面交互、壁纸、材质与系统集成 |
+| [`native-rebuild/ui/`](native-rebuild/ui/) | 设置页面、音乐界面、歌词与视觉资源 |
+| [`native-rebuild/tests/`](native-rebuild/tests/) | 原生测试、集成验证与打包脚本 |
+| [`native-rebuild/ui/tests/`](native-rebuild/ui/tests/) | JavaScript 与浏览器测试 |
+| [`native-rebuild/tools/`](native-rebuild/tools/) | 资源生成、诊断与本地发布工具 |
+| [`native-rebuild/packaging/`](native-rebuild/packaging/) | 安装程序与通知身份打包 |
+
+本地构建、备份、替换安装与启动校验流程见 [本地发布说明](native-rebuild/tools/release/LOCAL-RELEASE.md)。该流程需要已有完整安装；首次构建请从上面的构建指南开始。
+
+仓库包含客户端源码，不包含账号、壁纸目录、下载与更新等服务端实现。构建客户端不会同时部署这些服务。
+
+## 反馈与贡献
+
+欢迎通过 [Issues](https://github.com/afawfawffaf/lume-desktop/issues) 报告问题或提出建议，也欢迎提交 Pull Request。
+
+报告问题时，请尽量附上：
+
+- Lume 版本或源码提交号，以及 Windows 版本。
+- 从哪一步开始出现问题，预期结果和实际表现分别是什么。
+- 必要的截图或日志；涉及壁纸、歌词、缩放或多屏时，补充对应设置。
+
+提交日志和截图前，请移除账号令牌、个人文件路径及其他不希望公开的信息。涉及界面或交互的修改，附上前后对比会更便于讨论。
+
+## 开源与致谢
+
+Copyright (C) 2026 Lume 作者。
+
+Lume 自身代码以 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，完整条款见 [LICENSE](LICENSE)。第三方代码与资源保留各自许可；来源、许可和再分发说明见 [THIRD-PARTY.md](THIRD-PARTY.md) 及对应目录的许可文件。
+
+特别感谢 Folia Major 提供的歌词、音乐视觉效果与相关实现，Mineradio 的星河粒子效果，以及 TranslucentTB、mpv、Three.js、PixiJS、React 等开源项目。
+
+代码许可不包含使用「Lume」名称、标志和图标的权利。分发修改版时，请使用自己的名称和图标。部分字体与皮肤资源有独立授权要求，请在再分发前查看对应说明。
+
+在线音乐应在本人第三方账号已有的合法权限范围内使用，并遵守相关平台规则。本项目不提供或接受破解、解锁会员、绕过付费或下载、导出受保护内容的功能；与相关音乐平台无合作、授权或从属关系。歌曲、歌词、封面等内容的权利归各自权利人所有。
+
+本程序按「现状」提供，不作任何担保，详见 [LICENSE](LICENSE)。
