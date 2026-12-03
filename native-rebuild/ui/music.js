@@ -231,7 +231,7 @@ function sidebar(state, view, library) {
       <div class="MusicPlaylistItems">${playlists.length ? playlists.map(item => `<button type="button" class="MusicPlaylistItem" data-music-playlist="${escapeHtml(musicCollectionKey(item))}" aria-current="${musicCollectionKey(item)===view.playlistId?'page':'false'}">${artwork(item,'MusicPlaylistArtwork')}<span>${escapeHtml(item.title)}</span></button>`).join('') : `<p class="MusicPlaylistEmpty">${empty}</p>`}</div></section>
     <div class="MusicLocalLibrary">${navButton('local','本地音乐','queue',view.nav)}
       <button class="MusicImportButton" type="button" data-music-action="import-local">${icon('upload')}<span>导入本地音乐</span></button>
-      <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌单</span></button>
+      <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>下载 LX 歌单音频</span></button>
       <button class="MusicImportButton" type="button" data-music-action="sync-lx-lyrics"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌词</span></button>
       ${lxSyncReport(library.localSync)}</div>
   </aside>`;

@@ -103,6 +103,7 @@ class LyricsSyncTests(unittest.TestCase):
                                'CREATE TABLE lyric(id TEXT,source TEXT,type TEXT,text TEXT);')
             conn.executemany('INSERT INTO my_list_music_info VALUES(?,?,?,?,?,?,?)', [
                 ('1','list','Song','Singer','kg','03:00','{}'),
+                ('1','list','Song','Singer','kg','03:00','{}'),
                 ('2','list','Missing','Singer','kg','03:00','{}')])
             for source, text in [('qq','[00:01]wrong source'),('kg','[00:01]right source')]:
                 conn.execute('INSERT INTO lyric VALUES(?,?,?,?)',('1',source,'lyric',base64.b64encode(text.encode()).decode()))
@@ -115,6 +116,7 @@ class LyricsSyncTests(unittest.TestCase):
              patch.object(lx, 'convert', side_effect=AssertionError('audio conversion forbidden')):
             self.assertEqual(lx.main(), 0)
         result = output[-1][1]
+        self.assertEqual(result['total'], 2, 'repeated playlist rows count once')
         self.assertEqual(result['lyrics'], dict(saved=1,present=0,missing=0,failed=0,skipped=1))
         self.assertIn('right source', self.lrc.read_text())
         self.assertEqual(self.audio.read_bytes(), b'audio unchanged')
@@ -148,6 +150,51 @@ class LyricsSyncTests(unittest.TestCase):
         for payload in (None,[],{'candidates':'bad'},{'candidates':[None,{'song':None,'singer':[]}]}):
             with patch.object(lx.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps(payload).encode())):
                 self.assertIsNone(lx.fetch_lyric({'qualitys':42},'Song','Singer',180))
+
+    def row(self, ident='1', album='Album'):
+        return dict(id=ident, name='Song', singer='Singer', source='kg', interval='03:00',
+                    meta=json.dumps(dict(songId=ident, albumName=album)))
+
+    def test_names_survive_playlist_growth_reordering_and_other_playlists(self):
+        first, second = self.row(), self.row('2', 'Other Album')
+        self.assertEqual(lx.plan_names([first], str(self.root), True), ['Song - Singer'])
+        names = lx.plan_names([second, first], str(self.root), True)
+        self.assertEqual(names[1], 'Song - Singer')
+        self.assertNotEqual(names[0], names[1])
+        (self.root / (names[0]+'.flac')).write_bytes(b'other recording')
+        self.assertEqual(lx.plan_names([first, second], str(self.root), True), names[::-1])
+        self.assertEqual(lx.plan_names([second], str(self.root), True), names[:1])
+        with patch.object(lx, 'resolve', side_effect=AssertionError('repeat audio download')):
+            for row, name in zip([second, first], names):
+                self.assertEqual(lx.process(0,row,str(self.root),{},'128k',False,False,{},name), 'skip')
+
+    def test_same_recording_uses_one_reservation_and_uppercase_audio_is_reused(self):
+        self.audio.rename(self.audio.with_suffix('.MP3'))
+        row = self.row()
+        names = lx.plan_names([row, row], str(self.root), True)
+        self.assertEqual(names, ['Song - Singer', 'Song - Singer'])
+        with patch.object(lx, 'resolve', side_effect=AssertionError('duplicate download')):
+            self.assertEqual(lx.process(0,row,str(self.root),{},'128k',False,False,{},names[0]), 'skip')
+
+    def test_lyrics_only_adopts_legacy_album_names_without_creating_index(self):
+        self.audio.unlink()
+        rows = [self.row(), self.row('2', 'Other')]
+        for name in lx.legacy_names(rows):
+            (self.root / (name+'.mp3')).write_bytes(b'legacy')
+        self.assertEqual(lx.plan_names(rows, str(self.root)), lx.legacy_names(rows))
+        self.assertFalse((self.root / '.lume-lx-audio-index.json').exists())
+
+    def test_ambiguous_legacy_audio_stops_instead_of_downloading_another_copy(self):
+        with self.assertRaisesRegex(ValueError, 'audio-name-conflict'):
+            lx.plan_names([self.row(), self.row('2')], str(self.root), True)
+        self.assertEqual(list(self.root.glob('*.mp3')), [self.audio])
+
+    def test_corrupt_index_cannot_trigger_redownload_or_escape_music_directory(self):
+        index = self.root / '.lume-lx-audio-index.json'
+        for content in ('{', '[]', json.dumps({'key':'../elsewhere'})):
+            index.write_text(content)
+            with self.assertRaises(ValueError):
+                lx.plan_names([self.row()], str(self.root), True)
 
 
 if __name__ == '__main__':

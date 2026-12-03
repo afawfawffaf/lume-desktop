@@ -97,7 +97,10 @@ export function lxSyncError(error) {
     'missing-python':'未找到 Python 运行环境','no-resolver':'尚未配置音频解析服务，可选择“只同步歌词”',
     'no-playlist':'歌单为空或不存在','sync-failed':'同步进程异常退出','sync-incomplete':'同步进程未返回结果',
     'invalid-lx-db':'LX 数据库版本不兼容或文件损坏', 'cancelled':'已取消选择',
-    'output-unavailable':'音乐目录不可写，请选择其他文件夹', 'unavailable':'同步暂不可用'})[error]||error;
+    'output-unavailable':'音乐目录不可写，请选择其他文件夹',
+    'audio-name-conflict':'已有同名音频无法区分版本，已停止以避免重复下载；请先核对文件名',
+    'invalid-audio-index':'音频同步记录损坏或不可写，已停止以避免重复下载；请检查目录权限并保留原记录',
+    'unavailable':'同步暂不可用'})[error]||error;
 }
 export function createMusicLibrary({send,onChange,onError}={}) {
   let state={tracks:[],total:0,offset:0,limit:PAGE_SIZE,loaded:false,error:'',pending:false,lists:null};

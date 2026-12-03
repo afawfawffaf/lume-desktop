@@ -47,11 +47,11 @@ test('LX picker repeats, selects lyric-only mode, and reports partial results sa
       assert.equal(await page.evaluate(()=>publish({lists})),true);
       const dialog=page.getByRole('dialog');
       await dialog.waitFor({state:'visible'});
-      const checkbox=dialog.locator('[data-lx-lyrics-only]');
-      assert.equal(await checkbox.isChecked(),true);
-      if(attempt===1)await checkbox.uncheck();
+      assert.equal(await dialog.locator('input[type="checkbox"]').count(),0);
+      assert.equal(await dialog.locator('h2').innerText(),'同步 LX 歌词');
+      assert.equal(await dialog.locator('button[type="submit"]').innerText(),'只同步歌词');
       await dialog.locator('button[type="submit"]').click();
-      assert.deepEqual(await page.evaluate(()=>commands.at(-1)),{action:attempt===0?'sync-lx-lyrics':'sync-lx-list',id:'default'});
+      assert.deepEqual(await page.evaluate(()=>commands.at(-1)),{action:'sync-lx-lyrics',id:'default'});
       await page.evaluate(()=>publish({sync:{active:true,stage:'lyrics',done:1,total:2}}));
       assert.equal(await button.isDisabled(),true);
       await page.evaluate(()=>publish({sync:{active:false,stage:'lyrics',done:2,total:2,error:'',result:{ok:0,fail:0,skip:2,noid:0,converted:0,
@@ -67,6 +67,13 @@ test('LX picker repeats, selects lyric-only mode, and reports partial results sa
     await button.click();
     await page.evaluate(()=>publish({error:'invalid-lx-db'}));
     assert.equal(await page.getByRole('dialog').count(),0,'a failed list refresh must not reopen stale playlists');
+    await page.locator('[data-music-action="sync-lx"]').click();
+    await page.evaluate(()=>publish({lists}));
+    const download=page.getByRole('dialog');
+    assert.equal(await download.locator('h2').innerText(),'下载 LX 歌单音频');
+    assert.equal(await download.locator('button[type="submit"]').innerText(),'开始下载音频');
+    await download.locator('button[type="submit"]').click();
+    assert.deepEqual(await page.evaluate(()=>commands.at(-1)),{action:'sync-lx-list',id:'default'});
     await page.evaluate(()=>owner.dispose());
   }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 });

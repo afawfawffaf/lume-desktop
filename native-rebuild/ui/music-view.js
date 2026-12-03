@@ -636,6 +636,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     // 注意是 disposed（已经销毁就退出），不是 !disposed ——
     // 写反了会让这个函数永远在第一步返回，选择框一次都不弹。
     if (disposed || !surface) return;
+    const lyricsOnly = lxLyricsOnly;
     closePlaylistDialog();
     const dialog = document.createElement('dialog');
     playlistDialog = dialog;
@@ -643,7 +644,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     dialog.setAttribute('aria-label', '选择要同步的 LX 歌单');
     const form = document.createElement('form'); form.method = 'dialog';
     const title = document.createElement('h2');
-    title.textContent = '选择要同步的 LX 歌单';
+    title.textContent = lyricsOnly ? '同步 LX 歌词' : '下载 LX 歌单音频';
     const label = document.createElement('label');
     label.textContent = '歌单';
     const field = document.createElement('select');
@@ -656,23 +657,16 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     }
     label.append(field);
     const hint = document.createElement('p');
-    hint.textContent = '同步会下载歌单里尚未存在的歌曲，已存在的会跳过。';
     hint.className = 'MusicDialogHint';
-    const modeLabel=document.createElement('label');
-    const onlyLyrics=document.createElement('input');
-    onlyLyrics.type='checkbox';onlyLyrics.checked=lxLyricsOnly;
-    onlyLyrics.dataset.lxLyricsOnly='';
-    modeLabel.append(onlyLyrics,document.createTextNode('只同步歌词（保留音频，不下载或转码）'));
-    const updateHint=()=>{hint.textContent=onlyLyrics.checked
+    hint.textContent=lyricsOnly
       ? '下一步选择已有音乐目录，按“歌名 - 歌手”匹配文件。保留有效歌词，无音频的曲目跳过；无需音频解析服务。'
-      : '同步音频与歌词，已存在的音频会跳过。歌词结果会单独列出。';};
-    onlyLyrics.addEventListener('change',updateHint);updateHint();
+      : '将下载所选歌单中缺少的音频文件，并同步歌词。只需歌词时，请取消并使用“同步 LX 歌词”。';
     const actions = document.createElement('div');
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
-    const save = document.createElement('button'); save.type = 'submit'; save.textContent = '开始同步';
+    const save = document.createElement('button'); save.type = 'submit'; save.textContent = lyricsOnly ? '只同步歌词' : '开始下载音频';
     save.disabled = !lists.length;
     actions.append(cancel, save);
-    form.append(title, label, modeLabel, hint, actions);
+    form.append(title, label, hint, actions);
     dialog.append(form);
     document.body.append(dialog);
     const opener = document.activeElement;
@@ -685,7 +679,6 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       const value = field.value;
       if (!value) return;
       close();
-      const lyricsOnly=onlyLyrics.checked;
       const accepted=lyricsOnly?localLibrary?.syncLxLyrics?.(value):localLibrary?.syncLxList?.(value);
       if (accepted === true) notice('请在弹出的窗口中选择音乐文件夹');
       else notice('无法开始同步，请稍后再试');

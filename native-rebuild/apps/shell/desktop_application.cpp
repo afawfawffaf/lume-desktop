@@ -961,6 +961,7 @@ struct DesktopApplication::State {
         const auto chosen=PickLxPath(true,lyricsOnly?L"选择已有音乐的文件夹（匹配 歌名 - 歌手）":L"选择 LX 音乐保存文件夹");
         if(chosen.empty()){musicLibraryCoordinator.Failure("cancelled");return;}
         lxSyncOutput=chosen;
+        lxSyncLyricsOnly=lyricsOnly;
         lxSyncActive=true;
         lxSyncState=nlohmann::json{{"active",true},{"stage",lyricsOnly?"lyrics":"download"},{"done",0},{"total",0}};
         PublishSyncProgress();
@@ -1040,7 +1041,7 @@ struct DesktopApplication::State {
                 music.ReloadLocalLyrics();
                 musicPageLyricsKey.clear();musicPageLyricsSent=false;
                 // 新文件已经落盘，导入和下载在同一轮里完成。
-                if(!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))
+                if(!lxSyncLyricsOnly&&!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))
                     musicLibraryCoordinator.Failure("busy");
                 continue;
             }
@@ -1566,6 +1567,7 @@ struct DesktopApplication::State {
     lume::platform::windows::LxSyncRunner lxSync{[this]{Wake();}};
     std::wstring lxSyncScript, lxSyncOutput, lxSyncDatabase;
     bool lxSyncActive=false;
+    bool lxSyncLyricsOnly=false;
     // 本 fork：当前这轮 helper 是不是「列出歌单」。
     bool listPending=false;
     nlohmann::json lxSyncState={{"active",false},{"stage","download"},{"done",0},{"total",0}};

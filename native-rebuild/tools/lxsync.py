@@ -16,6 +16,7 @@ Lume -> LX Music 一键同步（由 Lume 原生侧调用，不面向用户直接
 """
 import base64
 import concurrent.futures
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -122,7 +123,7 @@ def sanitize(name):
     return s[:120] or 'unknown'
 
 
-def plan_names(rows):
+def legacy_names(rows):
     """Give every row a file name that no other row in the same playlist claims.
 
     The resolver hands out the same song from several albums (different songIds,
@@ -161,6 +162,79 @@ def plan_names(rows):
         if seen[key] > 1:
             bases[index] = sanitize('%s %d' % (base, seen[key]))
     return bases
+
+
+def track_key(row):
+    """LX IDs are scoped to a provider; playlist membership is not identity."""
+    try:
+        meta = json.loads(row['meta'] or '{}')
+    except (ValueError, TypeError):
+        meta = {}
+    ident = meta.get('songId') if isinstance(meta, dict) else None
+    return json.dumps([row['source'], str(ident or row['id'])], ensure_ascii=False)
+
+
+def plan_names(rows, out_dir, remember=False):
+    """Keep a recording's name across playlist changes and repeated imports.
+
+    Adopt unambiguous legacy files without renaming them. Persist reservations
+    only for audio sync; lyric-only runs never create an audio sync index.
+    """
+    index_path = os.path.join(out_dir, '.lume-lx-audio-index.json')
+    try:
+        with open(index_path, encoding='utf-8') as stream:
+            saved = json.load(stream)
+    except FileNotFoundError:
+        saved = {}
+    # A malformed index must not silently discard reservations and redownload.
+    if not isinstance(saved, dict):
+        raise ValueError('invalid-audio-index')
+    names = {key: value for key, value in saved.items()
+             if isinstance(value, str) and value == sanitize(value)}
+    if len(names) != len(saved):
+        raise ValueError('invalid-audio-index')
+    owners = {value.casefold(): key for key, value in names.items()}
+    if len(owners) != len(names):
+        raise ValueError('invalid-audio-index')
+    legacy = legacy_names(rows)
+    short = [sanitize('%s - %s' % (r['name'], r['singer']) if r['singer'] else r['name']) for r in rows]
+    groups = {}
+    for row, base in zip(rows, short):
+        groups.setdefault(base.casefold(), set()).add(track_key(row))
+    result = []
+    for row, base, old in zip(rows, short, legacy):
+        key = track_key(row)
+        if key not in names:
+            # The old album/source suffix is useful only when it uniquely
+            # identifies a row. Never assign an ambiguous short name twice.
+            candidates = [base] if len(groups[base.casefold()]) == 1 else []
+            if old.casefold() != base.casefold():
+                candidates.append(old)
+            adopted = next((candidate for candidate in candidates
+                            if candidate.casefold() not in owners
+                            and existing(os.path.join(out_dir, candidate))), None)
+            if adopted:
+                name = adopted
+            elif base.casefold() not in owners and existing(os.path.join(out_dir, base)):
+                # Legacy short name plus several recordings: ownership is
+                # unknown. Stop instead of guessing or downloading duplicates.
+                raise ValueError('audio-name-conflict')
+            elif base.casefold() not in owners and not existing(os.path.join(out_dir, base)):
+                name = base
+            else:
+                suffix = hashlib.sha256(key.encode('utf-8')).hexdigest()[:12]
+                name = '%s [%s]' % (base[:100], suffix)
+                if name.casefold() in owners:
+                    raise ValueError('audio-name-conflict')
+                # An unindexed file with this name has unknown ownership.
+                if existing(os.path.join(out_dir, name)):
+                    raise ValueError('audio-name-conflict')
+            names[key] = name
+            owners[name.casefold()] = key
+        result.append(names[key])
+    if remember:
+        atomic_text(index_path, json.dumps(names, ensure_ascii=False, indent=2))
+    return result
 
 
 def resolve(src, ident, level):
@@ -220,8 +294,15 @@ def ext_of(url):
 
 def existing(base):
     for ext in AUDIO_EXT:
-        if os.path.exists(base + ext):
+        if os.path.isfile(base + ext):
             return base + ext
+    # Audio imported from other players can use .MP3 / .FLAC on case-sensitive
+    # volumes, too. Keep its actual filename for matching lyric sidecars.
+    folder, name = os.path.split(base)
+    for item in os.scandir(folder):
+        stem, ext = os.path.splitext(item.name)
+        if item.is_file() and stem.casefold() == name.casefold() and ext.lower() in AUDIO_EXT:
+            return item.path
     return None
 
 
@@ -771,6 +852,8 @@ def main():
         emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0, 'error': str(error) if isinstance(error, RuntimeError) else 'invalid-lx-db'})
         return 1
 
+    # Repeated entries of the same recording must not race over the same file.
+    rows = list({track_key(row): row for row in rows}.values())
     total = len(rows)
     if not total:
         emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0,
@@ -784,7 +867,12 @@ def main():
                        'error': 'output-unavailable'})
         return 1
 
-    names = plan_names(rows)
+    try:
+        names = plan_names(rows, args.out, remember=not args.lyrics_only)
+    except (OSError, ValueError) as error:
+        emit('LVEND', {'error': 'audio-name-conflict' if str(error) == 'audio-name-conflict'
+                       else 'invalid-audio-index', 'total': total})
+        return 1
     progress('lyrics' if args.lyrics_only else 'download')
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         list(pool.map(lambda pair: process(pair[0], pair[1], args.out, lyrics, args.quality,
