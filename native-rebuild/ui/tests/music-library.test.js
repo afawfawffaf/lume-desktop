@@ -167,6 +167,9 @@ test('LX results retain partial failures and reject malformed or private fields'
   controller.syncLxLyrics('default');
   assert.deepEqual(sent.at(-1),{action:'sync-lx-lyrics',id:'default'});
   assert.equal(controller.syncLxLyrics(''),false);
+  controller.chooseLxFolder();
+  assert.deepEqual(sent.at(-1),{action:'choose-lx-folder'});
+  assert.equal(validMusicLibraryCommand('choose-lx-folder',{path:'C:/private'}),false);
   controller.receive({...page(1),lists:{lists:[{id:'default',name:'收藏',songs:1}]},sync});
   controller.listLists();assert.equal(controller.state.lists,null);
 });

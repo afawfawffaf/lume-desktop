@@ -1,6 +1,7 @@
 #include "apps/shell/desktop_application.h"
 #include "apps/shell/desktop_service_lifecycle.h"
 #include "platform/windows/text_util.h"
+#include "platform/windows/lx_sync_folder.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/ui_stall_trace.h"
 #include "apps/shell/calendar_session.h"
@@ -872,6 +873,9 @@ struct DesktopApplication::State {
             }
         }
         if(lxSyncOutput.empty()) {
+            lxSyncOutput=lume::platform::windows::LxSyncFolder{}.Read();
+        }
+        if(lxSyncOutput.empty()) {
             PWSTR folder=nullptr;
             if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Music,0,nullptr,&folder)))
                 lxSyncOutput=(std::filesystem::path(folder)/L"Lume"/L"LX").wstring();
@@ -953,14 +957,26 @@ struct DesktopApplication::State {
     void StartLxSync() {
         StartLxSync(std::string{});
     }
+    bool ChooseLxSyncFolder() {
+        if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return false;}
+        ResolveLxSyncPaths();
+        const auto chosen=PickLxPath(true,L"选择同步音乐文件夹（以后自动使用，可随时更换）");
+        if(chosen.empty()){musicLibraryCoordinator.Failure("cancelled");return false;}
+        if(!lume::platform::windows::LxSyncFolder{}.Save(chosen)) {
+            musicLibraryCoordinator.Failure("folder-save-failed");return false;
+        }
+        lxSyncOutput=chosen;
+        musicLibraryCoordinator.Failure("");
+        return true;
+    }
     // 本 fork：按指定歌单同步；id 为空时用脚本自己的默认选择。
     void StartLxSync(const std::string& listId, bool lyricsOnly=false) {
         ResolveLxSyncPaths();
         if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
         if(!EnsureLxDatabase())return;
-        const auto chosen=PickLxPath(true,lyricsOnly?L"选择已有音乐的文件夹（匹配 歌名 - 歌手）":L"选择 LX 音乐保存文件夹");
-        if(chosen.empty()){musicLibraryCoordinator.Failure("cancelled");return;}
-        lxSyncOutput=chosen;
+        const auto remembered=lume::platform::windows::LxSyncFolder{}.Read();
+        if(remembered.empty()) {if(!ChooseLxSyncFolder())return;}
+        else lxSyncOutput=remembered;
         lxSyncLyricsOnly=lyricsOnly;
         lxSyncActive=true;
         lxSyncState=nlohmann::json{{"active",true},{"stage",lyricsOnly?"lyrics":"download"},{"done",0},{"total",0}};
@@ -1609,7 +1625,8 @@ struct DesktopApplication::State {
             [this](const std::string& id){StartLxSync(id);},
             [this]{ImportFolder();},
             [this]{return lxSync.Running();},
-            [this](const std::string& id){StartLxSync(id,true);}
+            [this](const std::string& id){StartLxSync(id,true);},
+            [this]{ChooseLxSyncFolder();}
         }};
     MusicPreferencesSession musicPreferences;
     MusicFontAssetSession musicFonts;

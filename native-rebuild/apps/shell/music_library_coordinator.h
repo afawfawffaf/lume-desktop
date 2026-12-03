@@ -38,6 +38,7 @@ public:
         // True while the helper process still runs; a second request is refused.
         std::function<bool()> syncRunning;
         std::function<void(const std::string&)> syncLxLyrics;
+        std::function<void()> chooseLxFolder;
     };
     using Post = std::function<void(const std::wstring&)>;
 

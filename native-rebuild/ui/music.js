@@ -233,6 +233,7 @@ function sidebar(state, view, library) {
       <button class="MusicImportButton" type="button" data-music-action="import-local">${icon('upload')}<span>导入本地音乐</span></button>
       <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>下载 LX 歌单音频</span></button>
       <button class="MusicImportButton" type="button" data-music-action="sync-lx-lyrics"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌词</span></button>
+      <button class="MusicImportButton" type="button" data-music-action="choose-lx-folder"${library.localSyncing ? ' disabled' : ''}>${icon('folder')}<span>更换同步文件夹</span></button>
       ${lxSyncReport(library.localSync)}</div>
   </aside>`;
 }

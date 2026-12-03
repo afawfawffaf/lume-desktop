@@ -49,7 +49,7 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
                 command.id.find_first_not_of("0123456789",6) != std::string::npos)
                 return {};
         } else if (command.action == "sync-lx" || command.action == "import-folder" ||
-                   command.action == "list-lists") {
+                   command.action == "list-lists" || command.action == "choose-lx-folder") {
             // 本 fork 新增：同步 LX 歌单、导入文件夹、列出歌单都是无参命令。
             if (json.size() != 3) return {};
         } else if (command.action == "sync-lx-list" || command.action == "sync-lx-lyrics") {

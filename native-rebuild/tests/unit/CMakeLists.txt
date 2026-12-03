@@ -1564,6 +1564,7 @@ set_tests_properties(lume-music-page-window-test PROPERTIES TIMEOUT 30 RUN_SERIA
 
 add_executable(lume-lx-sync-runner-test lx_sync_runner_test.cpp ../../platform/windows/lx_sync_runner.cpp)
 target_include_directories(lume-lx-sync-runner-test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(lume-lx-sync-runner-test PRIVATE advapi32)
 target_compile_definitions(lume-lx-sync-runner-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 set_target_properties(lume-lx-sync-runner-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 lume_enable_native_warnings(lume-lx-sync-runner-test)

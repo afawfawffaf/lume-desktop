@@ -21,7 +21,7 @@ export function validMusicLibraryCommand(action,fields) {
     (fields.query===undefined||text(fields.query,128));
   if(action==='visibility')return exact(fields,['visible'])&&typeof fields.visible==='boolean';
   // 本 fork 新增：LX 歌单同步与文件夹导入都是无参命令。
-  if(action==='sync-lx'||action==='import-folder'||action==='list-lists')return exact(fields,[]);
+  if(action==='sync-lx'||action==='import-folder'||action==='list-lists'||action==='choose-lx-folder')return exact(fields,[]);
   // 本 fork：选定歌单后开始同步。
   if(action==='sync-lx-list'||action==='sync-lx-lyrics')return exact(fields,['id'])&&text(fields.id,128)&&fields.id.length>0;
   return ['play','enqueue','insertNext','remove'].includes(action)&&exact(fields,['id'])&&id(fields.id);
@@ -98,6 +98,7 @@ export function lxSyncError(error) {
     'no-playlist':'歌单为空或不存在','sync-failed':'同步进程异常退出','sync-incomplete':'同步进程未返回结果',
     'invalid-lx-db':'LX 数据库版本不兼容或文件损坏', 'cancelled':'已取消选择',
     'output-unavailable':'音乐目录不可写，请选择其他文件夹',
+    'folder-save-failed':'无法保存同步文件夹，请检查当前用户设置的写入权限',
     'audio-name-conflict':'已有同名音频无法区分版本，已停止以避免重复下载；请先核对文件名',
     'invalid-audio-index':'音频同步记录损坏或不可写，已停止以避免重复下载；请检查目录权限并保留原记录',
     'unavailable':'同步暂不可用'})[error]||error;
@@ -121,6 +122,7 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     syncLx:()=>post('sync-lx'),
     // 本 fork：列出 LX 里的歌单，以及按选定歌单同步。
     listLists:()=>post('list-lists'),
+    chooseLxFolder:()=>post('choose-lx-folder'),
     syncLxList:id=>post('sync-lx-list',{id}),
     syncLxLyrics:id=>post('sync-lx-lyrics',{id}),
     // 本 fork：每页 100 首，分页条固定在底部随时可点。

@@ -1,4 +1,5 @@
 #include "platform/windows/lx_sync_runner.h"
+#include "platform/windows/lx_sync_folder.h"
 #include "vendor/nlohmann/json.hpp"
 #include <windows.h>
 #include <chrono>
@@ -26,6 +27,20 @@ int main() {
     SetEnvironmentVariableW(L"PATH",L"");
     const auto root=std::filesystem::temp_directory_path()/(L"lume-lx-runner-"+std::to_wstring(GetCurrentProcessId()));
     std::filesystem::create_directories(root);
+    const auto registryKey=L"Software\\Lume\\Tests\\LXSync-"+std::to_wstring(GetCurrentProcessId());
+    using lume::platform::windows::LxSyncFolder;
+    const LxSyncFolder folder(registryKey);
+    Expect(folder.Read().empty(),"first use has no remembered folder");
+    const auto musicFolder=root/L"\u97f3\u4e50 # folder";
+    std::filesystem::create_directory(musicFolder);
+    Expect(folder.Save(musicFolder.wstring()),"selected Unicode folder saves");
+    Expect(LxSyncFolder(registryKey).Read()==musicFolder.wstring(),"new instance restores the folder after restart");
+    Expect(!folder.Save((root/L"missing").wstring())&&folder.Read()==musicFolder.wstring(),"invalid selection preserves saved folder");
+    Expect(folder.Save(root.wstring())&&folder.Read()==root.wstring(),"explicit replacement updates default folder");
+    Expect(folder.Save(musicFolder.wstring()),"restore removable directory fixture");
+    std::filesystem::remove(musicFolder);
+    Expect(folder.Read().empty(),"removed folder requires another picker");
+    Expect(RegDeleteKeyW(HKEY_CURRENT_USER,registryKey.c_str())==ERROR_SUCCESS,"test registry cleaned");
     const auto script=root/L"中文 # helper.py";
     LxSyncRunner runner([]{});
     {

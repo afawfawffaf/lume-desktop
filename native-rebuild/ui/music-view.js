@@ -659,7 +659,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const hint = document.createElement('p');
     hint.className = 'MusicDialogHint';
     hint.textContent=lyricsOnly
-      ? '下一步选择已有音乐目录，按“歌名 - 歌手”匹配文件。保留有效歌词，无音频的曲目跳过；无需音频解析服务。'
+      ? '首次同步选择已有音乐目录，以后自动使用。按“歌名 - 歌手”匹配文件，保留有效歌词，无音频时跳过。可从“更换同步文件夹”修改。'
       : '将下载所选歌单中缺少的音频文件，并同步歌词。只需歌词时，请取消并使用“同步 LX 歌词”。';
     const actions = document.createElement('div');
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
@@ -680,7 +680,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       if (!value) return;
       close();
       const accepted=lyricsOnly?localLibrary?.syncLxLyrics?.(value):localLibrary?.syncLxList?.(value);
-      if (accepted === true) notice('请在弹出的窗口中选择音乐文件夹');
+      if (accepted === true) notice('正在开始同步，首次使用请选择音乐文件夹');
       else notice('无法开始同步，请稍后再试');
     });
     dialog.showModal();
@@ -947,6 +947,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       handledLxListKey='';
       if (!(localLibrary?.listLists?.() === true)) notice("无法读取 LX 歌单");
       else notice("正在读取 LX 歌单…");
+    }
+    else if (action === "choose-lx-folder") {
+      if (!(localLibrary?.chooseLxFolder?.() === true)) notice('无法更换同步文件夹');
     }
     else if (action === "clear-search") {
       if(view.search&&library.signedIn&&online&&view.nav!=='local') {

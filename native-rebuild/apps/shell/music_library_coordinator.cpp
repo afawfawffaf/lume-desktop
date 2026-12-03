@@ -19,6 +19,12 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
         else Failure("unavailable");
         return;
     }
+    if (command.action == "choose-lx-folder") {
+        if (import_.syncRunning && import_.syncRunning()) { Failure("busy"); return; }
+        if (import_.chooseLxFolder) import_.chooseLxFolder();
+        else Failure("unavailable");
+        return;
+    }
     if (command.action == "sync-lx") {
         if (!import_.syncLx) { Failure("unavailable"); return; }
         // A running helper is refused rather than queued; the page shows busy.
