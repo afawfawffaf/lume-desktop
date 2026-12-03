@@ -93,8 +93,8 @@ License texts are stored in licenses/mpv-runtime.
 "@ | Set-Content -LiteralPath (Join-Path $runtimeLicenses 'SOURCES.txt') -Encoding utf8
 
 & (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $stage -RepositoryRoot $repository
-$version = & (Join-Path $wallpaper 'mpv.exe') --version
-if ($LASTEXITCODE -ne 0 -or $version[0] -notmatch 'mpv v0\.42\.0-38-gbcde6b93c') { throw 'Packaged mpv runtime did not start with the pinned version' }
+$version = (& (Join-Path $wallpaper 'mpv.exe') --version | Out-String)
+if ($LASTEXITCODE -ne 0 -or $version -notmatch 'mpv v0\.42\.0-38-gbcde6b93c') { throw 'Packaged mpv runtime did not start with the pinned version' }
 $records = @(Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object {
     [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/');sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
 })
