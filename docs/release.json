@@ -1,0 +1,12 @@
+{
+  "tag": "v1.1.3-complete",
+  "name": "Lume 1.1.3 Windows x64 完整便携版",
+  "releaseUrl": "https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.1.3-complete",
+  "runtime": "mpv",
+  "asset": {
+    "name": "Lume-Complete-x64-1.1.3-c2e46ebf.zip",
+    "size": 112348857,
+    "downloadUrl": "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.3-complete/Lume-Complete-x64-1.1.3-c2e46ebf.zip",
+    "sha256": "dd9309bb9605e36c78c4a2ffc7d7e7b2f2ab98be5c0f01b32df20ffb5b823f74"
+  }
+}

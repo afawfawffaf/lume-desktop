@@ -18,6 +18,18 @@
   }).format(bytes / 1024 / 1024);
 
   async function latestCompleteRelease() {
+    const local = await fetch('./release.json', { cache: 'no-store' });
+    if (local.ok) {
+      const published = await local.json();
+      if (published && published.tag && published.asset && completeName.test(published.asset.name) &&
+          !excludedName.test(published.asset.name) && published.runtime === 'mpv') {
+        return {
+          release: { name: published.name, tag_name: published.tag, html_url: published.releaseUrl },
+          asset: { name: published.asset.name, size: published.asset.size,
+            browser_download_url: published.asset.downloadUrl }
+        };
+      }
+    }
     const response = await fetch(`https://api.github.com/repos/${repository}/releases?per_page=20`, {
       headers: { Accept: 'application/vnd.github+json' }
     });
