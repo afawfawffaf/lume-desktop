@@ -56,6 +56,70 @@ class LyricsSyncTests(unittest.TestCase):
         self.assertIn('[01:01.20]', result)
         self.assertEqual(len(calls), 2)
 
+    def hash_lookup(self, title, singer, candidate, credits=(), meta=None, proposal='1', duration=180):
+        calls = []
+        def respond(request, **kwargs):
+            calls.append(request.full_url)
+            query = lx.urllib.parse.urlparse(request.full_url)
+            payload = (dict(candidates=[candidate], proposal=proposal,
+                            artists=[{'base': {'author_name': name}} for name in credits])
+                       if query.path == '/search' else
+                       {'content': base64.b64encode(b'[00:01]fixture words').decode()})
+            return io.BytesIO(json.dumps(payload).encode())
+        with patch.object(lx.urllib.request, 'urlopen', side_effect=respond):
+            result = lx.fetch_lyric({'hash': 'A' * 32} if meta is None else meta, title, singer, duration)
+        return result, calls
+
+    def test_hash_proposal_handles_artist_alias_live_omission_and_translated_title(self):
+        for title, singer, song, artist, credits in [
+                ("I don't wanna see u anymore", '乃万NINEONE', "I don't wanna see u anymore", 'NINEONE', ['乃万NINEONE']),
+                ('我只能离开 (Live)', '颜人中', '我只能离开', '颜人中', []),
+                ('看着你', 'Darren Hayes', "Creepin' up on You", 'Darren Hayes', [])]:
+            with self.subTest(title=title):
+                candidate = dict(song=song, singer=artist, duration=180700, id='1', accesskey='key')
+                result, calls = self.hash_lookup(title, singer, candidate, credits)
+                self.assertIn('fixture words', result)
+                query = lx.urllib.parse.parse_qs(lx.urllib.parse.urlparse(calls[0]).query)
+                self.assertEqual(query['hash'], ['A' * 32])
+                self.assertNotIn('keyword', query, 'identity must not come from a keyword fallback')
+
+    def test_relaxed_names_require_hash_proposal_duration_and_artist_evidence(self):
+        candidate = dict(song='Song', singer='Alias', duration=180700, id='1', accesskey='key')
+        for options in [dict(meta={}), dict(meta={'hash': 'not-a-hash'}), dict(proposal='other'),
+                        dict(proposal=None), dict(duration=0), dict(credits=[]),
+                        dict(candidate={**candidate, 'duration': 0}),
+                        dict(candidate={**candidate, 'duration': 184000}),
+                        dict(candidate={**candidate, 'song': 'Different Song'})]:
+            with self.subTest(options=options):
+                arguments = dict(title='Song', singer='Singer', candidate=candidate, credits=['Singer'])
+                arguments.update(options)
+                result, calls = self.hash_lookup(**arguments)
+                self.assertIsNone(result)
+                self.assertEqual(len(calls), 1)
+
+    def test_keyword_proposal_cannot_relax_live_or_translated_title(self):
+        for song in ('Song (Live)', 'Translated Title'):
+            candidate = dict(song=song, singer='Singer', duration=180000, id='1', accesskey='key')
+            result, calls = self.hash_lookup('Song', 'Singer', candidate, meta={})
+            self.assertIsNone(result)
+            self.assertEqual(len(calls), 1)
+
+    def test_bad_hash_lyric_payload_falls_through_to_exact_candidate(self):
+        responses = [dict(proposal='preferred', candidates=[
+            dict(song='Song', singer='Singer', duration=180000, id='exact', accesskey='key'),
+            dict(song='Translation', singer='Singer', duration=180000, id='preferred', accesskey='key')]),
+            {'content': base64.b64encode(b'not timed lyrics').decode()},
+            {'content': base64.b64encode(b'[00:01]valid fallback').decode()}]
+        calls = []
+        def respond(request, **kwargs):
+            calls.append(request.full_url)
+            return io.BytesIO(json.dumps(responses[len(calls)-1]).encode())
+        with patch.object(lx.urllib.request, 'urlopen', side_effect=respond):
+            result = lx.fetch_lyric({'hash': 'A'*32}, 'Song', 'Singer', 180)
+        self.assertIn('valid fallback', result)
+        self.assertIn('id=preferred', calls[1])
+        self.assertIn('id=exact', calls[2])
+
     def test_repairs_empty_and_invalid_lrc(self):
         for text in ('', 'not timed', '[00:00.00]'):
             self.lrc.write_text(text)

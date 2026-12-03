@@ -567,10 +567,15 @@ def fetch_lyric(meta, title, singer, duration=0):
                 hashes.append(bucket['hash'])
     if meta.get('hash'):
         hashes.append(meta['hash'])
-    params = {'ver': '1', 'man': 'yes', 'client': 'pc',
-              'keyword': ('%s %s' % (title, singer)).strip()}
-    if hashes:
-        params['hash'] = hashes[0]
+    recording_hash = next((h for h in hashes if isinstance(h, str) and
+                           re.fullmatch(r'[0-9a-fA-F]{32}', h)), None)
+    params = {'ver': '1', 'man': 'yes', 'client': 'pc'}
+    # A hash-only lookup identifies the recording independently of playlist
+    # aliases. A combined keyword/hash search can fall back to keyword results.
+    if recording_hash:
+        params['hash'] = recording_hash
+    else:
+        params['keyword'] = ('%s %s' % (title, singer)).strip()
     try:
         search = 'https://lyrics.kugou.com/search?' + urllib.parse.urlencode(params)
         payload = json.load(urllib.request.urlopen(
@@ -582,17 +587,33 @@ def fetch_lyric(meta, title, singer, duration=0):
     if not wanted or not wanted_artists:
         return None
     candidates = payload.get('candidates') if isinstance(payload, dict) else None
+    credited_artists = set()
+    for credit in payload.get('artists', []) if isinstance(payload, dict) and isinstance(payload.get('artists'), list) else []:
+        if isinstance(credit, dict) and isinstance(credit.get('base'), dict):
+            name = credit['base'].get('author_name')
+            if isinstance(name, str):
+                credited_artists.update(artists(name))
+    proposal = payload.get('proposal') if isinstance(payload, dict) else None
+    # Only the service's preferred lyric may use recording identity to bridge
+    # names; arbitrary alternatives still need the original exact checks.
+    if recording_hash and proposal:
+        candidates = sorted(candidates, key=lambda c: not (
+            isinstance(c, dict) and str(c.get('id')) == str(proposal))) if isinstance(candidates, list) else []
     for candidate in candidates if isinstance(candidates, list) else []:
         if not isinstance(candidate, dict) or not all(isinstance(candidate.get(k), str) for k in ('song', 'singer')):
             continue
-        if normalized(candidate.get('song')) != wanted or not wanted_artists.intersection(
-                artists(candidate.get('singer'))):
-            continue
+        same_title = normalized(candidate['song']) == wanted
+        same_artist = bool(wanted_artists.intersection(artists(candidate['singer'])))
         # Kugou reports candidate duration in milliseconds. Keep live/remix
         # qualifiers in the title and reject recordings with different lengths.
         length = duration_seconds(candidate.get('duration', 0) / 1000) if isinstance(
             candidate.get('duration', 0), (int, float)) else 0
         if duration > 0 and length > 0 and abs(duration - length) > 8:
+            continue
+        hash_match = (recording_hash and proposal and str(candidate.get('id')) == str(proposal)
+                      and duration > 0 and length > 0 and abs(duration - length) <= 2
+                      and (same_artist or (same_title and wanted_artists.intersection(credited_artists))))
+        if not (same_title and same_artist) and not hash_match:
             continue
         try:
             query = urllib.parse.urlencode({
