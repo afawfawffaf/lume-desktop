@@ -5,6 +5,14 @@
   const completeName = /(?:LumeSetup|Lume-(?:Complete|Full|Portable)-x64).+\.(?:exe|zip)$/i;
   const excludedName = /(?:update|hotfix|source|sha256)/i;
   const $ = id => document.getElementById(id);
+  const setUnavailable = (title, note, button) => {
+    $('release-card').classList.remove('loading', 'ready');
+    $('release-card').classList.add('unavailable');
+    $('release-title').textContent = title;
+    $('release-note').textContent = note;
+    $('download').querySelector('span').textContent = button;
+    $('release-details').hidden = true;
+  };
   const formatSize = bytes => new Intl.NumberFormat('zh-CN', {
     style: 'unit', unit: 'megabyte', unitDisplay: 'short', maximumFractionDigits: 1
   }).format(bytes / 1024 / 1024);
@@ -25,14 +33,17 @@
 
   latestCompleteRelease().then(result => {
     if (!result) {
-      $('release-title').textContent = '完整公开版本正在准备';
+      setUnavailable('完整公开版本正在准备',
+        '完整安装包通过 mpv 运行时与干净环境验证后，会在这里开放一键下载。', '尚未开放下载');
       return;
     }
     const { release, asset } = result;
+    $('release-card').classList.remove('loading', 'unavailable');
+    $('release-card').classList.add('ready');
     $('release-title').textContent = `当前公开版本：${release.name || release.tag_name}`;
     $('release-note').textContent = '这是可直接使用的 Windows x64 完整版本，动态壁纸所需的 mpv 运行时已包含在内。';
     const download = $('download');
-    download.textContent = asset.name.toLowerCase().endsWith('.exe') ? '下载 Windows x64 安装包' : '下载 Windows x64 完整便携版';
+    download.querySelector('span').textContent = asset.name.toLowerCase().endsWith('.exe') ? '下载 Windows x64 安装包' : '下载 Windows x64 完整便携版';
     download.href = asset.browser_download_url;
     download.classList.remove('disabled');
     download.removeAttribute('aria-disabled');
@@ -41,7 +52,7 @@
     $('release-details').hidden = false;
     $('release-notes').href = release.html_url;
   }).catch(() => {
-    $('release-title').textContent = '暂时无法检查公开版本';
-    $('release-note').textContent = '请稍后重试，或前往 Releases。只下载明确标注包含 mpv 运行时的完整 x64 版本。';
+    setUnavailable('完整版本正在准备',
+      '当前还没有通过完整运行时验证的公开安装包。准备完成后，下载按钮会自动开放。', '尚未开放下载');
   });
 })();
