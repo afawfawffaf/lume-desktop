@@ -155,6 +155,35 @@ class LyricsSyncTests(unittest.TestCase):
         return dict(id=ident, name='Song', singer='Singer', source='kg', interval='03:00',
                     meta=json.dumps(dict(songId=ident, albumName=album)))
 
+    def test_cover_sync_writes_sidecar_once_and_never_rewrites_audio(self):
+        png = b'\x89PNG\r\n\x1a\nfixture'
+        meta = {'picUrl':'https://example.invalid/cover.png'}
+        with patch.object(lx.urllib.request, 'urlopen', return_value=io.BytesIO(png)) as request:
+            self.assertEqual(lx.sync_cover(str(self.audio), meta), 'saved')
+            self.assertEqual(lx.sync_cover(str(self.audio), meta), 'present')
+            self.assertEqual(request.call_count, 1)
+        self.assertEqual(self.audio.read_bytes(), b'audio unchanged')
+        self.assertEqual(self.audio.with_suffix('.cover.png').read_bytes(), png)
+
+    def test_bad_cover_response_and_write_failure_preserve_audio(self):
+        meta = {'picUrl':'https://example.invalid/cover.jpg'}
+        for data in (b'<html>error</html>', b'\xff\xd8\xff' + b'x' * (8*1024*1024)):
+            with patch.object(lx.urllib.request, 'urlopen', return_value=io.BytesIO(data)):
+                self.assertEqual(lx.sync_cover(str(self.audio), meta), 'missing')
+        with patch.object(lx.urllib.request, 'urlopen', return_value=io.BytesIO(b'\xff\xd8\xffok\xff\xd9')), \
+             patch.object(lx.os, 'replace', side_effect=PermissionError('fixture')):
+            self.assertEqual(lx.sync_cover(str(self.audio), meta), 'failed')
+        self.assertEqual(self.audio.read_bytes(), b'audio unchanged')
+        self.assertEqual(list(self.root.glob('.lume-cover-*')), [])
+
+    def test_lyrics_only_also_supplements_cover_without_embedding_or_audio_download(self):
+        row=self.row(); row['meta']=json.dumps({'picUrl':'https://example.invalid/cover.jpg'})
+        with patch.object(lx, 'sync_cover', return_value='saved') as cover, \
+             patch.object(lx, 'resolve', side_effect=AssertionError('audio download forbidden')), \
+             patch.object(lx, 'embed_cover', side_effect=AssertionError('audio modification forbidden')):
+            self.assertEqual(lx.process(0,row,str(self.root),{},'128k',False,True,{},'Song - Singer',True), 'skip')
+        cover.assert_called_once_with(str(self.audio), json.loads(row['meta']))
+
     def test_names_survive_playlist_growth_reordering_and_other_playlists(self):
         first, second = self.row(), self.row('2', 'Other Album')
         self.assertEqual(lx.plan_names([first], str(self.root), True), ['Song - Singer'])

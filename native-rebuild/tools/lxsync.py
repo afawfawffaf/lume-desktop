@@ -6,7 +6,7 @@ Lume -> LX Music 一键同步（由 Lume 原生侧调用，不面向用户直接
   1. 读 LX 的 lx.data.db，取出指定歌单
   2. 逐首从解析站拿真实地址并下载（已存在的跳过）
   3. 写同名 .lrc
-  4. 内嵌封面
+  4. 缺少内嵌封面时补齐同名 .cover.jpg / .cover.png，不改写音频
   5. 把 .m4a/.aac 统一转成 192k mp3（保留封面）
 
 进度通过 stdout 逐行输出，供 Lume 读取：
@@ -454,6 +454,8 @@ def lookup_cover(meta):
         values = meta.get(group) or {}
         if isinstance(values, dict):
             values = values.values()
+        elif not isinstance(values, (list, tuple)):
+            continue
         for item in values:
             if isinstance(item, dict) and item.get('hash'):
                 hashes.append(str(item['hash']))
@@ -472,6 +474,52 @@ def lookup_cover(meta):
             if pic:
                 return pic.replace('{size}', '480')
     return None
+
+
+def cover_suffix(data):
+    if data.startswith(b'\x89PNG\r\n\x1a\n'):
+        return '.cover.png'
+    if data.startswith(b'\xff\xd8\xff') and data.rstrip().endswith(b'\xff\xd9'):
+        return '.cover.jpg'
+    return None
+
+
+def sync_cover(audio, meta):
+    """Supplement missing artwork without rewriting or redownloading audio."""
+    if has_cover(audio):
+        return 'present'
+    base = os.path.splitext(audio)[0]
+    limit = 8 * 1024 * 1024
+    for suffix in ('.cover.jpg', '.cover.png'):
+        try:
+            with open(base + suffix, 'rb') as stream:
+                data = stream.read(limit + 1)
+            if len(data) <= limit and cover_suffix(data):
+                return 'present'
+        except OSError:
+            pass
+    pic = meta.get('picUrl') or meta.get('img') or lookup_cover(meta)
+    if not isinstance(pic, str) or urllib.parse.urlparse(pic).scheme not in ('http', 'https'):
+        return 'missing'
+    pic = pic.replace('{size}', '480')
+    temporary = None
+    try:
+        request = urllib.request.Request(pic, headers={'User-Agent': UA})
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = response.read(limit + 1)
+        suffix = cover_suffix(data)
+        if len(data) > limit or not suffix:
+            return 'missing'
+        handle, temporary = tempfile.mkstemp(prefix='.lume-cover-', suffix='.tmp', dir=os.path.dirname(audio))
+        with os.fdopen(handle, 'wb') as stream:
+            stream.write(data)
+        os.replace(temporary, base + suffix)
+        return 'saved'
+    except Exception:
+        return 'failed'
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.remove(temporary)
 
 
 def normalized(value):
@@ -727,18 +775,8 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
                                           'reason': 'lyric-' + lyric_status})
         # A track that is already downloaded may still be missing its picture,
         # so the cover is repaired for skipped rows too.
-        if want_cover and not lyrics_only and result in ('ok', 'skip'):
-            pic = meta.get('picUrl') or meta.get('img')
-            if not pic:
-                pic = lookup_cover(meta)
-            if pic and not has_cover(audio):
-                try:
-                    req = urllib.request.Request(
-                        pic, headers={'User-Agent': UA, 'Referer': 'http://imge.kugou.com/'})
-                    with urllib.request.urlopen(req, timeout=30) as u:
-                        embed_cover(audio, u.read())
-                except Exception:
-                    pass
+        if want_cover:
+            sync_cover(audio, meta)
 
     with lock:
         if want_lyric and (not audio or result not in ('ok', 'skip')):

@@ -52,6 +52,8 @@ public:
     bool Page(std::size_t offset = 0, std::size_t limit = 100);
     // 本 fork：带搜索词的翻页；空串等同于不过滤。
     bool Page(std::size_t offset, std::size_t limit, std::string query);
+    // Re-read artwork while preserving the current page and search.
+    bool RefreshArtwork();
     // Play returns a library window of at most kMaxMusicTracks containing id.
     // Enqueue/InsertNext return only the requested track.
     bool Play(std::string id,
@@ -64,7 +66,7 @@ public:
     bool SaveQueue(music::MusicSnapshot snapshot, bool retry = false);
     bool Artwork(std::string id);
     // Initially hidden. Visible pages lazily share one server, <=100 leases and
-    // <=8 MiB PNG bytes total (including the optional explicit Artwork request).
+    // <=16 MiB PNG bytes total (including the optional explicit Artwork request).
     // State projects only lease URLs or empty artwork; off-page leases are revoked.
     // Hiding invalidates readers immediately and asynchronously releases all leases.
     void SetVisible(bool visible);

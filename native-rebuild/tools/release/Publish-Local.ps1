@@ -79,7 +79,8 @@ $targets = @('LumeShell', 'LumeSetupShutdown', 'lume-dynamic-island-test', 'lume
     'lume-shelf-scroll-test', 'lume-clipboard-history-test', 'lume-island-drag-source-test', 'lume-island-drop-target-test',
     'lume-native-widget-window-test', 'lume-music-page-window-test',
     'lume-dock-application-layer-test', 'lume-dock-interaction-test', 'lume-music-lyrics-test',
-    'lume-music-library_protocol-test', 'lume-music-library-coordinator-test', 'lume-lx-sync-runner-test', 'lume-music-session-test')
+    'lume-music-library_protocol-test', 'lume-music-library-coordinator-test', 'lume-lx-sync-runner-test', 'lume-music-session-test',
+    'lume-music-metadata-test', 'lume-music-library_worker-test')
 Push-Location $source
 try {
     Write-Host '[1/5] Build release'
@@ -90,7 +91,7 @@ try {
     $tests = '^(lume-dynamic-island-test|lume-island-shelf-controls-test|lume-island-animation-updates-test|' +
         'lume-island-content-motion-test|lume-island-shape-mask-test|lume-desktop-dynamic-island-test|' +
         'lume-shelf-scroll-test|lume-clipboard-history-test|lume-island-drag-source-test|lume-island-drop-target-test|' +
-        'lume-native-widget-window-test|lume-music-page-window-test|lume-dock-application-layer-test|lume-dock-interaction-test|lume-music-lyrics-test|lume-music-library_protocol-test|lume-music-library-coordinator-test|lume-lx-sync-runner-test|lume-lx-sync-python-test|lume-music-session-test)$'
+        'lume-native-widget-window-test|lume-music-page-window-test|lume-dock-application-layer-test|lume-dock-interaction-test|lume-music-lyrics-test|lume-music-library_protocol-test|lume-music-library-coordinator-test|lume-lx-sync-runner-test|lume-lx-sync-python-test|lume-music-session-test|lume-music-metadata-test|lume-music-library_worker-test)$'
     Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '-R', $tests)
     Invoke-Checked $node @('--test', 'ui/tests/notice.test.js', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js',
         'ui/tests/music-reference-contract.test.js', 'ui/tests/music-reference-next-contract.test.js',

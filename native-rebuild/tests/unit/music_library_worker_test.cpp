@@ -163,6 +163,28 @@ int main() {
     const auto root = UniqueTestDirectory(fs::temp_directory_path(), "lume-library-worker-");
     try {
         {
+            const auto audio=root/"late-cover.mp3";
+            Mp3(audio,"no embedded image");
+            MusicLibraryWorker covers({root/"late-cover-state",{}});
+            covers.SetVisible(true);
+            Check(covers.Import({audio.wstring()}),"coverless import scheduled");
+            auto states=Idle(covers);
+            auto before=Json::parse(states.back().state);
+            const auto id=before["tracks"][0]["id"];
+            Check(before["tracks"][0]["artwork"]=="","coverless import has empty artwork token");
+            Write(root/"late-cover.cover.png",Png());
+            Check(covers.Page(0,100,"late-cover"),"search window selected");Idle(covers);
+            Check(covers.RefreshArtwork(),"sidecar refresh scheduled");
+            states=Idle(covers);
+            const auto after=Json::parse(states.back().state);
+            Check(after["tracks"].size()==1&&after["total"]==1&&after["tracks"][0]["id"]==id,
+                "cover refresh preserves filtered tracks and IDs without import");
+            const auto url=after["tracks"][0]["artwork"].get<std::string>();
+            DWORD status=0;
+            Check(!url.empty()&&!Fetch(url,L"https://lume.local",status).empty()&&status==200,"sidecar receives an authorized image lease");
+            covers.Shutdown();
+        }
+        {
             MusicLibraryWorker lazy({root / "unused", {}});
             Check(!lazy.HasWork() && lazy.Drain().empty() && !lazy.Resolve("local-1"),
                 "construction, Drain and Resolve are lazy");
@@ -525,12 +547,12 @@ int main() {
                 "single-item compatibility shares the page server");
             const auto noisy = Png(true);
             Mp3(picture, noisy);
-            for (unsigned i = 0; i < 60; ++i)
+            for (unsigned i = 0; i < 100; ++i)
                 fs::copy_file(picture, fs::path(paths[i]), fs::copy_options::overwrite_existing);
-            Check(gallery.Import(std::vector<std::wstring>(paths.begin(), paths.begin() + 60)),
+            Check(gallery.Import(std::vector<std::wstring>(paths.begin(), paths.begin() + 100)),
                 "large PNG budget fixture imported");
             Idle(gallery);
-            Check(gallery.Page(0, 60), "large PNG page");
+            Check(gallery.Page(0, 100), "large PNG page");
             results = Idle(gallery);
             const auto budgetPage = Json::parse(results.back().state);
             std::size_t pngBytes = 0, leaseCount = 0, emptyCount = 0;
@@ -542,8 +564,8 @@ int main() {
                 pngBytes += body.size();
                 ++leaseCount;
             }
-            Check(leaseCount > 0 && emptyCount > 0 && pngBytes <= 8 * 1024 * 1024,
-                "8 MiB resident PNG budget enforced with blank overflow entries");
+            Check(leaseCount > 0 && emptyCount > 0 && pngBytes <= 16 * 1024 * 1024,
+                "16 MiB resident PNG budget enforced with blank overflow entries");
             gallery.SetVisible(false);
             Idle(gallery);
         }

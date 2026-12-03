@@ -18,7 +18,7 @@ struct MusicMetadata {
     std::string warning;
 };
 
-// Uses the read-only Windows property handler and WIC; never downloads a cover.
+// Uses read-only embedded tags or .cover.jpg/.cover.png sidecars and WIC; never downloads.
 // OS handlers are synchronous: parent runs this off the UI thread. Cancellation
 // is between files, not a hard deadline for an individual installed handler.
 MusicMetadata ReadMusicMetadata(const std::wstring& path) noexcept;

@@ -1055,6 +1055,7 @@ struct DesktopApplication::State {
                 PublishSyncProgress();
                 if(event.failed) {musicLibraryCoordinator.Failure(event.error);continue;}
                 music.ReloadLocalLyrics();
+                if(lxSyncLyricsOnly)musicLibrary.RefreshArtwork();
                 musicPageLyricsKey.clear();musicPageLyricsSent=false;
                 // 新文件已经落盘，导入和下载在同一轮里完成。
                 if(!lxSyncLyricsOnly&&!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))

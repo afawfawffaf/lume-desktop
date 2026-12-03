@@ -101,6 +101,25 @@ int main() {
     const auto badCover = lume::music::ReadMusicMetadata((root / "bad-cover.mp3").wstring());
     Check(badCover.title == "Native title" && badCover.artworkPng.empty(),
         "bad image does not discard valid tags");
+    const auto sidecarAudio=root / "sidecar.mp3";
+    Mp3(sidecarAudio, {});
+    {
+        lume::shell::MusicLibrarySession session({root / "sidecar-state"});
+        Check(session.Import({sidecarAudio.wstring()}).added==1,"coverless track imports");
+        const auto track=session.Tracks().front();
+        Check(track.artwork.empty()&&!session.Artwork(track.id),"missing cover starts empty");
+        const auto png=Png(640,320);
+        std::ofstream image(root / "sidecar.cover.png",std::ios::binary);
+        image.write(png.data(),static_cast<std::streamsize>(png.size()));image.close();
+        Check(session.Artwork(track.id).has_value(),"new sidecar is discovered without reimporting audio");
+        Check(session.Tracks().size()==1&&session.Tracks().front().id==track.id,"sidecar refresh preserves track identity");
+    }
+    {
+        const auto png=Png(8193,1);
+        std::ofstream image(root / "sidecar.cover.png",std::ios::binary);
+        image.write(png.data(),static_cast<std::streamsize>(png.size()));
+    }
+    Check(lume::music::ReadMusicMetadata(sidecarAudio.wstring()).artworkPng.empty(),"oversize sidecar rejected");
     Mp3(root / "large-cover.mp3", Png(8193, 1));
     const auto largeCover = lume::music::ReadMusicMetadata((root / "large-cover.mp3").wstring());
     Check(largeCover.artworkPng.empty(), "oversize image dimensions rejected before decode");

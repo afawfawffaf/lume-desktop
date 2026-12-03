@@ -99,7 +99,7 @@ std::wstring StateError(std::wstring_view state, std::string_view error, bool cl
 }
 
 struct MusicLibraryWorker::Impl {
-    enum class Kind { Restore, Import, Remove, Page, Play, Artwork };
+    enum class Kind { Restore, Import, Remove, Page, Play, Artwork, RefreshArtwork };
     struct Request {
         Kind kind;
         std::vector<std::wstring> paths;
@@ -209,6 +209,7 @@ struct MusicLibraryWorker::Impl {
     void ReleaseArtwork(std::unique_ptr<platform::windows::WallpaperMediaServer>& media) {
         if (media) media->Stop();
         artwork.clear();
+        missingArtwork.clear();
         artworkBytes = 0;
         std::lock_guard<std::mutex> lock(mutex);
         liveArtwork.clear();
@@ -219,9 +220,14 @@ struct MusicLibraryWorker::Impl {
         if (!visible || !Id(id)) return {};
         const auto found = artwork.find(std::string(id));
         if (found != artwork.end()) return found->second.url;
+        if (missingArtwork.count(std::string(id))) return {};
         if (artwork.size() >= kMaxPageArtwork || artworkBytes >= kMaxArtworkBytes) return {};
         const auto epochAtRead = artworkEpoch->load();
         const auto png = session.Artwork(id);
+        if (!png || png->empty()) {
+            missingArtwork.insert(std::string(id));
+            return {};
+        }
         if (!png || png->empty() || png->size() > music::kMaxMusicArtworkBytes ||
             artworkBytes + png->size() > kMaxArtworkBytes ||
             !visible || epochAtRead != artworkEpoch->load()) {
@@ -272,8 +278,7 @@ struct MusicLibraryWorker::Impl {
             }
             if (visible) {
                 for (const auto& item : json["tracks"]) {
-                    if (item.value("available", false) &&
-                        item.value("artwork", std::string{}).rfind("music-artwork:", 0) == 0)
+                    if (item.value("available", false))
                         keep.insert(item.at("id").get<std::string>());
                 }
                 if (!explicitArtwork.empty()) keep.insert(explicitArtwork);
@@ -282,8 +287,7 @@ struct MusicLibraryWorker::Impl {
             if (visible && json.contains("tracks") && json["tracks"].is_array()) {
                 for (auto& item : json["tracks"]) {
                     const auto id = item.value("id", std::string{});
-                    const auto token = item.value("artwork", std::string{});
-                    if (item.value("available", false) && token.rfind("music-artwork:", 0) == 0) {
+                    if (item.value("available", false)) {
                         const auto url = EnsureArtwork(session, id, media);
                         item["artwork"] = url;
                         if (!url.empty()) { ++converted; hasArtwork = true; }
@@ -359,6 +363,9 @@ struct MusicLibraryWorker::Impl {
             if (!session.Remove(request.id)) out.error = session.LastError();
             Cache(session);
             // An imported file may be removed while its artwork is visible.
+            ReleaseArtwork(media);
+            break;
+        case Kind::RefreshArtwork:
             ReleaseArtwork(media);
             break;
         case Kind::Page:
@@ -544,6 +551,7 @@ struct MusicLibraryWorker::Impl {
     std::optional<Result> visibilityResult;
     std::wstring saveErrorState;
     std::map<std::string, ArtworkLease> artwork;
+    std::set<std::string> missingArtwork;
     std::set<std::string> liveArtwork; // Mutex-protected projection of worker-owned leases.
     std::string explicitArtwork;
     std::size_t artworkBytes = 0;
@@ -578,6 +586,9 @@ bool MusicLibraryWorker::Remove(std::string id) {
     Impl::Request request(Impl::Kind::Remove);
     request.id = std::move(id);
     return impl_->Submit(std::move(request));
+}
+bool MusicLibraryWorker::RefreshArtwork() {
+    return impl_->Submit(Impl::Request(Impl::Kind::RefreshArtwork));
 }
 bool MusicLibraryWorker::Page(std::size_t offset, std::size_t limit) {
     if (!limit) return false;
