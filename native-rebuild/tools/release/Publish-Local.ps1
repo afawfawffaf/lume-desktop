@@ -92,7 +92,7 @@ try {
         'lume-shelf-scroll-test|lume-clipboard-history-test|lume-island-drag-source-test|lume-island-drop-target-test|' +
         'lume-native-widget-window-test|lume-music-page-window-test|lume-dock-application-layer-test|lume-dock-interaction-test|lume-music-lyrics-test|lume-music-library_protocol-test|lume-music-library-coordinator-test|lume-lx-sync-runner-test|lume-lx-sync-python-test|lume-music-session-test)$'
     Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '-R', $tests)
-    Invoke-Checked $node @('--test', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js',
+    Invoke-Checked $node @('--test', 'ui/tests/notice.test.js', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js',
         'ui/tests/music-reference-contract.test.js', 'ui/tests/music-reference-next-contract.test.js',
         'ui/tests/music-background.test.js', 'ui/tests/music-background-state.test.js', 'ui/tests/music-visualizer.test.js',
         'ui/tests/music-component-controls-browser.test.js', 'ui/tests/music-library.test.js', 'ui/tests/music-lx-sync-browser.test.js')

@@ -12,13 +12,12 @@ export function createNoticeController(element, {
     element.textContent = "";
   }
   return {
-    show(text, { autoDismiss = false } = {}) {
+    show(text) {
       if (disposed) return;
       dismiss();
       if (!text) return;
       element.textContent = text;
       element.hidden = false;
-      if (!autoDismiss) return;
       const current = generation;
       timer = timers.setTimeout(() => {
         if (disposed || current !== generation) return;

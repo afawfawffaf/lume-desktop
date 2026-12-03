@@ -44,12 +44,15 @@ test("成功提示停留 2.5 秒，再淡出 180 毫秒并清理内容", () => {
   assert.equal(jobs.size, 0);
 });
 
-test("错误等普通提示默认保留，不创建自动关闭计时", () => {
-  const { controller, element, tick, jobs } = setup();
-  controller.show("保存失败，请重试");
-  tick(100000);
-  assert.equal(element.hidden, false);
-  assert.equal(jobs.size, 0);
+test("普通、同步结果和错误提示都在 2.5 秒后自动淡出", () => {
+  for (const text of ['保存失败，请重试', '同步结束：歌词已有 111 首', '正在读取 LX 歌单…']) {
+    const { controller, element, tick, jobs } = setup();
+    controller.show(text, { autoDismiss: false });
+    tick(2499); assert.equal(element.hidden, false);
+    tick(181); assert.equal(element.hidden, true);
+    assert.equal(element.textContent, '');
+    assert.equal(jobs.size, 0);
+  }
 });
 
 test("新成功提示重新计时，淡出状态不会遗留", () => {
@@ -70,10 +73,13 @@ test("被取消的旧回调不能隐藏新错误提示", () => {
   const previousCallbacks = [...callbacks];
   controller.show("新错误");
   previousCallbacks.forEach(fn => fn());
-  tick(100000);
+  tick(2499);
   assert.equal(element.textContent, "新错误");
   assert.equal(element.hidden, false);
   assert.equal(element.classList.contains("is-hiding"), false);
+  assert.equal(jobs.size, 1);
+  tick(181);
+  assert.equal(element.hidden, true);
   assert.equal(jobs.size, 0);
 });
 

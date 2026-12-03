@@ -51,10 +51,11 @@ try {
   receive(message({ error: "runtime", result: "applied" }));
   assert.match(notice.textContent, /启动失败/);
   assert.equal(notice.hidden, false);
-  assert.equal(timers.size, 0, "错误替换成功提示后清除成功计时");
+  assert.equal(timers.size, 1, "错误替换成功提示后重新计时");
+  finish(2500); finish(180); assert.equal(notice.hidden, true);
   click('[data-action="back"]');
   assert.equal(notice.hidden, true);
-  console.log("PASS: 真实 app 日历成功提示淡出、错误保留、导航清理");
+  console.log("PASS: 真实 app 成功与错误提示自动淡出、导航清理");
 } finally {
   window.dispatchEvent(new window.Event("beforeunload"));
   assert.equal(timers.size, 0);
