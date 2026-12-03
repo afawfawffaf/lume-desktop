@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Lume Desktop Windows x64 完整版下载页面">
+  <meta name="color-scheme" content="light dark">
+  <title>Lume Desktop 下载</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="./lume-mark.svg" alt="Lume" width="64" height="64">
+      <div>
+        <h1>Lume Desktop</h1>
+        <p class="subtitle">让壁纸、音乐与日常工具，共同成为你的桌面。</p>
+      </div>
+    </header>
+
+    <section class="intro" aria-labelledby="intro-title">
+      <h2 id="intro-title" class="visually-hidden">项目说明</h2>
+      <p>
+        这是由 <a href="https://github.com/afawfawffaf" rel="author">@afawfawffaf</a>
+        维护的 Lume Windows 桌面客户端，包含动态壁纸、桌面组件、Dock、灵动岛和音乐歌词。
+        本项目基于 <a href="https://github.com/HloongDev/Lumedesktop">Lume 上游项目</a>继续开发，
+        来源、贡献和许可均在源码仓库中公开说明。
+      </p>
+    </section>
+
+    <section class="release" aria-live="polite" aria-labelledby="release-title">
+      <div class="release-copy">
+        <span class="eyebrow">Windows 10 / 11 · x64</span>
+        <h2 id="release-title">正在检查完整公开版本…</h2>
+        <p id="release-note">
+          完整版必须包含动态壁纸所需的 mpv 运行时。旧便携包和歌词增量更新包不会显示为主下载。
+        </p>
+      </div>
+      <div class="actions">
+        <a id="download" class="button disabled" aria-disabled="true">完整版本准备中</a>
+        <a class="secondary" href="https://github.com/afawfawffaf/lume-desktop/releases">查看所有版本</a>
+      </div>
+      <dl id="release-details" hidden>
+        <div><dt>文件</dt><dd id="asset-name"></dd></div>
+        <div><dt>大小</dt><dd id="asset-size"></dd></div>
+        <div><dt>运行时</dt><dd>已包含 mpv 动态壁纸运行时</dd></div>
+      </dl>
+    </section>
+
+    <section class="links" aria-label="项目链接">
+      <a href="https://github.com/afawfawffaf/lume-desktop">源码仓库</a>
+      <a id="release-notes" href="https://github.com/afawfawffaf/lume-desktop/releases">版本说明</a>
+      <a href="https://github.com/afawfawffaf/lume-desktop/blob/main/BUILDING.md">构建说明</a>
+      <a href="https://github.com/afawfawffaf/lume-desktop/blob/main/PROVENANCE.md">来源与贡献</a>
+    </section>
+
+    <noscript>
+      <p class="notice">浏览器未启用 JavaScript。请前往 Releases，选择明确标注“完整 x64 版并包含 mpv”的文件。</p>
+    </noscript>
+  </main>
+  <script src="./download.js" defer></script>
+</body>
+</html>
