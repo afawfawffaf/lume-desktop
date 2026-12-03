@@ -22,7 +22,12 @@
 （例如报 `SSL peer certificate ... was not OK`），可以手动下载
 `https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg`，
 改名为 `sdk.zip` 放到 `build-artifacts/dependencies/webview2-1.0.2903.40/`，CMake 会校验它的 SHA-256。
-除此之外不会联网下载依赖，所有第三方代码都已随源码提供。
+LX 同步还会从 python.org 下载固定版本的 CPython 3.14.10 x64 嵌入式包，校验 SHA-256，
+缓存于 `build-artifacts/dependencies/lx-python/`。离线构建可预先将官方
+`python-3.14.10-embed-amd64.zip` 放入此目录；哈希记录在
+`native-rebuild/cmake/StageLxSync.cmake`。构建会把 `lxsync.py` 和完整的
+`python-runtime/`（包含许可）放到主程序旁，安装包也必须保留它们。
+最终用户无需安装 Python；只同步歌词也不依赖 ffmpeg 或音频解析服务。
 
 ## 2. 编译
 
@@ -42,6 +47,7 @@ cmake --build --preset windows-release
 - `LumeShell.exe`：主程序；`LumeLauncher.exe`：启动器
 - `LumeMusicHost.exe`、`LumeIconHost.exe`、`LumeMinimizeHost*.exe`：辅助进程
 - `LumeGlass.dll`：材质；`lume-mpv-stream.dll`：mpv 插件
+- `lxsync.py`、`python-runtime/`：LX 同步脚本及独立运行环境
 - `ui/`：界面网页资源；`taskbar-runtime/`：任务栏核心
 
 直接运行 `LumeShell.exe` 即可启动。壁纸播放还需要 mpv：把 `mpv.exe`（及其 `d3dcompiler_43.dll`）
@@ -73,6 +79,16 @@ cd native-rebuild
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\scripts\package-original-pages.ps1 ^
   -IncludeWallpaperValidationRuntime -WallpaperValidationOnly -VerificationMode Quick -OutputDirectory <输出目录>
 ```
+
+为已有 Lume 1.1.3 用户生成只含程序、界面和 LX 运行环境的更新包（不读取个人安装目录）：
+
+```powershell
+.\native-rebuild\tools\release\Package-LxSyncUpdate.ps1
+```
+
+在仓库根目录运行，须先完成构建、回归测试并提交源码。默认输出到
+`build-artifacts/distributions/`，生成 ZIP、SHA-256 和文件清单；脚本会解压并验证每个文件，
+再以空系统 PATH 运行临时数据库的同步测试。此更新包用于覆盖已有安装，不是完整安装程序。
 
 ## 5. 重新生成音乐特效包（可选）
 

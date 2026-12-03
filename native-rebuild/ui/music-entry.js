@@ -3,7 +3,7 @@ import {createMusicPreferences} from './music-preferences.js';
 import {createMusicBackground,createMusicBackgroundCatalogQuery} from './music-background.js';
 import {createMusicProviderAccount} from './music-provider-account.js';
 import {createMusicOnline,musicOnlineError} from './music-online.js';
-import {createMusicLibrary} from './music-library.js';
+import {createMusicLibrary,lxSyncError} from './music-library.js';
 import {createMusicDesktop} from './music-desktop.js';
 import {createMusicComponentControls,musicComponentControls} from './music-component-controls.js';
 import {createMusicFontQuery} from './music-font-query.js';
@@ -65,7 +65,7 @@ export function createMusicRuntime({
   const musicLibrary=createMusicLibrary({
     send:(action,fields)=>bridge.musicLibrary(action,fields),
     onChange:()=>refreshMusicLibrary(),
-    onError:()=>showNotice?.('本地曲库操作失败，请检查文件是否可用后重试'),
+    onError:error=>showNotice?.(lxSyncError(error)),
   });
   const musicDesktop=createMusicDesktop({
     send:(action,fields)=>bridge.musicDesktop(action,fields),
@@ -104,6 +104,7 @@ export function createMusicRuntime({
       // updateLibrary 读的是这个对象，不是 pageLibrary()，
       // 少了这两个字段页面就看不到同步进度，也弹不出歌单选择框。
       localSyncing:local.sync?.active===true,
+      localSync:local.sync??null,
       lxLists:local.lists??null};
   }
   function refreshMusicLibrary(){musicView?.updateLibrary(musicLibraryView());}

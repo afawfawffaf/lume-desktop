@@ -263,7 +263,33 @@ void TestDecodesCommonSidecarEncodings() {
     Check(result.lines.size() == 1 && result.lines[0].fullText == "b", "UTF-16BE sidecar is read");
 }
 
+void TestLxSupplements() {
+    const auto audio = FixturePath("-lx.mp3");
+    Write(audio, "audio fixture");
+    Write(std::filesystem::path(audio).replace_extension(".lrc"), "[00:01]hello\n[00:04]world\n");
+    Write(std::filesystem::path(audio).replace_extension(".lx.lrc"),
+        "[00:01]<0,500>hel<500,500>lo\n[00:04]<0,800>world\n");
+    Write(std::filesystem::path(audio).replace_extension(".t.lrc"), "[00:01]translation\n");
+    Write(std::filesystem::path(audio).replace_extension(".r.lrc"), "[00:01]romanization\n");
+    auto result = lume::music::LoadLocalLyrics(TrackFor(audio));
+    Check(result.error.empty() && result.lines.size() == 2 && lume::music::ValidateLyrics(result.lines),
+        "LX supplements produce a valid local lyric timeline");
+    if (result.lines.size() != 2) return;
+    Check(result.lines[0].words.size() == 2 && result.lines[0].words[1].startTime == 1.5 &&
+        result.lines[0].words[1].endTime == 2, "LX relative word timings reach native playback in seconds");
+    Check(result.lines[0].translation == "translation\nromanization", "translation and romanization both survive local loading");
+    Write(std::filesystem::path(audio).replace_extension(".lx.lrc"), "[00:01]<0,500>different recording\n");
+    result = lume::music::LoadLocalLyrics(TrackFor(audio));
+    Check(result.lines[0].words.empty() && result.lines[0].fullText == "hello", "stale word sidecar cannot replace original text");
+    const auto invalid = lume::music::ParseLxLyrics("[00:01]hello", "[00:01]<9999999999999999,500>hello", "", "", 42);
+    Check(invalid.lines.size() == 1 && invalid.lines[0].words.empty(), "invalid word markers retain plain lyrics");
+    Write(std::filesystem::path(audio).replace_extension(".t.lrc"), std::string(lume::music::kLyricsMaxFileBytes + 1, 'x'));
+    result = lume::music::LoadLocalLyrics(TrackFor(audio));
+    Check(result.lines.size() == 2 && result.lines[0].translation == "romanization", "oversized optional sidecar is ignored without losing original lyrics");
+}
+
 int main() {
+    TestLxSupplements();
     TestParsesTimelineAndBoundsLastLine();
     TestDecodesCommonSidecarEncodings();
     TestRejectsFilesOutsideReadLimits();

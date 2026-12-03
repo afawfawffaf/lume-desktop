@@ -60,6 +60,8 @@
 .MusicPlaylistItem[aria-current="page"] { background: #fff; color: #020617; }
 .MusicPlaylistItem > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .MusicLocalLibrary { margin-top: auto; padding-top: 16px; }
+.MusicLxSyncReport { margin: 8px 12px; font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.7); overflow-wrap: anywhere; }
+.MusicLxSyncReport ul { padding-left: 16px; max-height: 220px; overflow-y: auto; }
 .MusicImportButton { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; color: rgba(255,255,255,.65); background: transparent; text-align: left; }
 .MusicImportButton:hover { color: #fff; background: rgba(255,255,255,.1); }
 .MusicMain { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; padding: calc(var(--music-titlebar) + 28px) var(--music-inset) 0; }

@@ -409,6 +409,19 @@ struct MusicSession::Impl {
         }
         return {};
     }
+    void ReloadLocalLyrics() {
+        std::lock_guard lock(mutex);
+        const auto& snapshot=model.Snapshot();
+        if(closed||!snapshot.current||!tracks.IsImported(*snapshot.current))return;
+        ++islandGeneration;
+        islandRequest.reset();islandWantedKey.clear();islandLyricsKey.clear();islandLyrics.clear();
+        CancelLyricsLocked();
+        if(pageOpen&&pageVisible) {
+            lyricsRequested=true;lyricsSession=snapshot.session;lyricsTrackId=snapshot.current->id;
+            QueueLyricsLocked({lyricsGeneration.load(),snapshot.session,*snapshot.current});
+        }
+        if(options.wake)options.wake();
+    }
     void IslandLyricsLoop() {
         for (;;) {
             LyricsRequest request;
@@ -1481,6 +1494,7 @@ bool MusicSession::EnqueueTracks(std::vector<music::Track> tracks, bool insertNe
 }
 music::MusicSnapshot MusicSession::Snapshot() const { return impl_->Snapshot(); }
 std::vector<music::LyricLine> MusicSession::CurrentLyrics() { return impl_->CurrentLyrics(); }
+void MusicSession::ReloadLocalLyrics() { impl_->ReloadLocalLyrics(); }
 void MusicSession::ImportLocalFiles(std::vector<std::wstring> paths) { impl_->ImportLocalFiles(std::move(paths)); }
 std::wstring MusicSession::State() const { return impl_->State(); }
 std::wstring MusicSession::WidgetState() const { return impl_->WidgetState(); }

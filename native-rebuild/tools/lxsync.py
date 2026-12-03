@@ -18,6 +18,7 @@ import base64
 import concurrent.futures
 import json
 import os
+from pathlib import Path
 import re
 import sqlite3
 import subprocess
@@ -25,13 +26,14 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
 # 不再内置某个人的歌单：别人的机器上没有它，留空时明确报错比同步错歌单好。
 DEFAULT_LIST = ''
-DEFAULT_OUT = r'D:\Music\LX music'
+DEFAULT_OUT = str(Path.home() / 'Music' / 'Lume' / 'LX')
 # 解析站：把 {src} {id} {level} 替换成对应值后请求，返回音频地址。
 # 这不是官方渠道，随时可能失效，所以允许用户换掉：命令行 --resolver 优先，
 # 其次是脚本同目录 lxsync-config.json 里的 resolver 字段。
@@ -87,36 +89,30 @@ def db_path():
     return os.path.join(os.environ.get('APPDATA', ''), 'lx-music-desktop', 'LxDatas', 'lx.data.db')
 
 
+def list_playlists(conn):
+    # Default collections are stored in music_info but may have no my_list row.
+    return conn.execute("""select m.listId as id,
+        coalesce(l.name, case m.listId when 'default' then '默认列表'
+        when 'love' then '我的收藏' when 'temp' then '临时列表' else m.listId end) as name,
+        count(*) as songs from my_list_music_info m
+        left join my_list l on l.id=m.listId
+        group by m.listId order by songs desc limit 200""").fetchall()
+
+
 def discover_list(conn):
-    """没有指定歌单时，自动选一个。
-
-    LX 里有三种 listId：用户在 my_list 里建的歌单、'default'（默认收藏）、
-    'temp'（临时列表）。只有第一种是用户认知里的"歌单"，所以只从 my_list
-    里挑曲目最多的那个。留空而自动选中一个，比让用户去数据库里找 ID 好。
-    """
-    try:
-        row = conn.execute(
-            """select l.id, l.name, count(m.id) as songs
-               from my_list l
-               left join my_list_music_info m on m.listId = l.id
-               group by l.id
-               having songs > 0
-               order by songs desc
-               limit 1""").fetchone()
-    except Exception:
+    rows = list_playlists(conn)
+    if not rows:
         return None
-    if not row:
-        return None
-    return row['id'], row['name'], row['songs']
+    return rows[0]['id'], rows[0]['name'], rows[0]['songs']
 
 
-def open_db():
-    path = db_path()
+def open_db(path=None):
+    path = path or db_path()
     if not os.path.exists(path):
         # Two cases with one message: the program is not installed, or it is but
         # has never been opened (LX creates the database on first run).
         raise RuntimeError('missing-lx-db')
-    conn = sqlite3.connect('file:' + path + '?mode=ro', uri=True, timeout=10)
+    conn = sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -397,7 +393,37 @@ def lookup_cover(meta):
     return None
 
 
-def fetch_lyric(meta, title, singer):
+def normalized(value):
+    return ''.join(c for c in unicodedata.normalize('NFKC', str(value or '')).casefold()
+                   if c.isalnum())
+
+
+def artists(value):
+    return {normalized(part) for part in re.split(r'[/&,，、;；]', value or '') if normalized(part)}
+
+
+def duration_seconds(value):
+    try:
+        if isinstance(value, str) and ':' in value:
+            parts = value.split(':')
+            return sum(float(part) * 60 ** i for i, part in enumerate(reversed(parts)))
+        seconds = float(value or 0)
+        return seconds if 0 < seconds <= 86400 else 0
+    except (ValueError, TypeError):
+        return 0
+
+
+def valid_lrc(text):
+    if not isinstance(text, str) or len(text.encode('utf-8')) > 256 * 1024:
+        return False
+    lines = text.splitlines()
+    return len(lines) <= 2000 and all(len(line.encode('utf-8')) <= 4096 for line in lines) and any(
+        re.match(r'^\s*\[\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?\]', line) and
+        re.sub(r'^(?:\s*\[\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?\])+', '',
+               re.sub(r'<\d+,\d+>', '', line)).strip() for line in lines)
+
+
+def fetch_lyric(meta, title, singer, duration=0):
     """Ask Kugou's lyric service when the LX cache has no entry for a track.
 
     The local cache only covers tracks LX itself has opened, so a freshly added
@@ -405,12 +431,13 @@ def fetch_lyric(meta, title, singer):
     error, which is why this fallback exists at all.
     """
     hashes = []
-    for bucket in (meta.get('_qualitys') or {}).values():
-        if isinstance(bucket, dict) and bucket.get('hash'):
-            hashes.append(bucket['hash'])
-    for bucket in meta.get('qualitys') or []:
-        if isinstance(bucket, dict) and bucket.get('hash'):
-            hashes.append(bucket['hash'])
+    for key in ('_qualitys', 'qualitys'):
+        values = meta.get(key) or []
+        for bucket in values.values() if isinstance(values, dict) else (values if isinstance(values, list) else []):
+            if isinstance(bucket, dict) and bucket.get('hash'):
+                hashes.append(bucket['hash'])
+    if meta.get('hash'):
+        hashes.append(meta['hash'])
     params = {'ver': '1', 'man': 'yes', 'client': 'pc',
               'keyword': ('%s %s' % (title, singer)).strip()}
     if hashes:
@@ -421,9 +448,22 @@ def fetch_lyric(meta, title, singer):
             urllib.request.Request(search, headers={'User-Agent': UA}), timeout=20))
     except Exception:
         return None
-    wanted = (title or '').strip()
-    for candidate in payload.get('candidates') or []:
-        if (candidate.get('song') or '').strip() != wanted:
+    wanted = normalized(title)
+    wanted_artists = artists(singer)
+    if not wanted or not wanted_artists:
+        return None
+    candidates = payload.get('candidates') if isinstance(payload, dict) else None
+    for candidate in candidates if isinstance(candidates, list) else []:
+        if not isinstance(candidate, dict) or not all(isinstance(candidate.get(k), str) for k in ('song', 'singer')):
+            continue
+        if normalized(candidate.get('song')) != wanted or not wanted_artists.intersection(
+                artists(candidate.get('singer'))):
+            continue
+        # Kugou reports candidate duration in milliseconds. Keep live/remix
+        # qualifiers in the title and reject recordings with different lengths.
+        length = duration_seconds(candidate.get('duration', 0) / 1000) if isinstance(
+            candidate.get('duration', 0), (int, float)) else 0
+        if duration > 0 and length > 0 and abs(duration - length) > 8:
             continue
         try:
             query = urllib.parse.urlencode({
@@ -433,17 +473,69 @@ def fetch_lyric(meta, title, singer):
                 urllib.request.Request('https://lyrics.kugou.com/download?' + query,
                                        headers={'User-Agent': UA}), timeout=20))
             text = base64.b64decode(body.get('content') or '').decode('utf-8', 'replace')
-            if '[00:' in text:
+            if valid_lrc(text):
                 return text.lstrip('\ufeff')
         except Exception:
             continue
     return None
 
 
-def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counters, base):
+def atomic_text(path, text):
+    handle, temporary = tempfile.mkstemp(prefix='.lume-lyrics-', suffix='.tmp', dir=os.path.dirname(path))
+    try:
+        with os.fdopen(handle, 'w', encoding='utf-8', newline='\n') as stream:
+            stream.write(text.rstrip('\n') + '\n')
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
+def sync_lyrics(audio, cached, meta, title, singer, duration):
+    base = os.path.splitext(audio)[0]
+    path = base + '.lrc'
+    try:
+        with open(path, 'rb') as stream:
+            content = stream.read(256 * 1024 + 1)
+        present = False
+        for encoding in ('utf-8-sig', 'utf-16', 'gb18030', 'big5'):
+            try:
+                present = valid_lrc(content.decode(encoding))
+            except UnicodeError:
+                continue
+            if present:
+                break
+    except OSError:
+        present = False
+    main = cached.get('lyric')
+    if not valid_lrc(main):
+        main = re.sub(r'<\d+,\d+>', '', cached.get('lxlyric') or '')
+    if not present and not valid_lrc(main):
+        main = fetch_lyric(meta, title, singer, duration)
+    if not present and not valid_lrc(main):
+        return 'missing'
+    try:
+        if not present:
+            atomic_text(path, main)
+        # Standard LRC remains usable by other players; retain LX's originals
+        # separately so Lume can read word timings, translation and romanization.
+        for kind, suffix in (('lxlyric', '.lx.lrc'), ('tlyric', '.t.lrc'), ('rlyric', '.r.lrc')):
+            text = cached.get(kind)
+            if valid_lrc(text):
+                target = base + suffix
+                atomic_text(target, text)
+        return 'present' if present else 'saved'
+    except OSError:
+        return 'failed'
+
+
+def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counters, base,
+            lyrics_only=False):
     global done
     try:
         meta = json.loads(row['meta'] or '{}')
+        if not isinstance(meta, dict):
+            meta = {}
     except Exception:
         meta = {}
     src = row['source']
@@ -452,7 +544,9 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
     audio = existing(os.path.join(out_dir, base))
     result = 'ok'
 
-    if audio is None:
+    if audio is None and lyrics_only:
+        result = 'skip'
+    elif audio is None:
         # The service answers only for some levels, so the levels are tried in
         # order of preference until one resolves. Trying a single level meant a
         # failed request per track whenever the preferred one was unsupported.
@@ -542,19 +636,17 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
 
     if result in ('ok', 'skip') and audio:
         if want_lyric:
-            main_lyric = (lyrics.get(row['id']) or {}).get('lyric')
-            if not main_lyric and not os.path.exists(os.path.splitext(audio)[0] + '.lrc'):
-                main_lyric = fetch_lyric(meta, title, singer)
-            if main_lyric:
-                lrc = os.path.splitext(audio)[0] + '.lrc'
-                try:
-                    with open(lrc, 'w', encoding='utf-8', newline='\n') as f:
-                        f.write(main_lyric if main_lyric.endswith('\n') else main_lyric + '\n')
-                except Exception:
-                    pass
+            lyric_status = sync_lyrics(audio, lyrics.get((row['id'], src), {}), meta, title, singer,
+                                       duration_seconds(row.get('interval')))
+            with lock:
+                key = 'lyrics_' + lyric_status
+                counters[key] = counters.get(key, 0) + 1
+                if lyric_status in ('missing', 'failed'):
+                    failed_titles.append({'title': re.sub(r'[\x00-\x1f\x7f]', ' ', '%s - %s' % (title, singer))[:64],
+                                          'reason': 'lyric-' + lyric_status})
         # A track that is already downloaded may still be missing its picture,
         # so the cover is repaired for skipped rows too.
-        if want_cover and result in ('ok', 'skip'):
+        if want_cover and not lyrics_only and result in ('ok', 'skip'):
             pic = meta.get('picUrl') or meta.get('img')
             if not pic:
                 pic = lookup_cover(meta)
@@ -568,12 +660,15 @@ def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counte
                     pass
 
     with lock:
+        if want_lyric and (not audio or result not in ('ok', 'skip')):
+            counters['lyrics_skipped'] = counters.get('lyrics_skipped', 0) + 1
         done += 1
         counters[result] = counters.get(result, 0) + 1
         # 失败的行记下名字，便于知道是哪几首歌取不到地址。
-        if result == 'fail':
-            failed_titles.append('%s - %s' % (title or '', singer or ''))
-        progress('download')
+        if result in ('fail', 'noid'):
+            failed_titles.append({'title': re.sub(r'[\x00-\x1f\x7f]', ' ', '%s - %s' % (title or '', singer or ''))[:64],
+                                  'reason': 'audio-failed'})
+        progress('lyrics' if lyrics_only else 'download')
     return result
 
 
@@ -587,11 +682,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--list', default=DEFAULT_LIST,
                     help='LX Music 里的歌单 ID；留空则读配置文件里的 list')
-    ap.add_argument('--out', default=DEFAULT_OUT)
+    ap.add_argument('--out', default='')
+    ap.add_argument('--db', default='', help='LX lx.data.db 的路径（支持便携版）')
+    ap.add_argument('--config', default='', help='可选配置文件，缺省读取程序旁的配置')
     # 128k is the level the resolution service actually answers with; a higher
     # one fails for every track, which used to cost a wasted request each.
     ap.add_argument('--quality', default='128k')
     ap.add_argument('--no-lyric', action='store_true')
+    ap.add_argument('--lyrics-only', action='store_true',
+                    help='只补齐已有音频的歌词，不下载、转码或改动音频，不要求解析服务')
     ap.add_argument('--no-cover', action='store_true')
     ap.add_argument('--no-convert', action='store_true')
     ap.add_argument('--resolver', default='',
@@ -600,23 +699,19 @@ def main():
     ap.add_argument('--list-playlists', action='store_true',
                     help='只列出 LX 里的歌单（JSON），不下载')
     args = ap.parse_args()
+    config = load_config(args.config or None)
+    args.db = args.db or config.get('db') or ''
 
     if args.list_playlists:
         try:
-            conn = open_db()
+            conn = open_db(args.db)
         except Exception as error:
-            emit('LVLISTS', {'error': str(error), 'lists': []})
+            emit('LVLISTS', {'error': str(error) if isinstance(error, RuntimeError) else 'invalid-lx-db', 'lists': []})
             return 1
         try:
-            rows = conn.execute(
-                """select l.id, l.name, count(m.id) as songs
-                   from my_list l
-                   left join my_list_music_info m on m.listId = l.id
-                   group by l.id
-                   having songs > 0
-                   order by songs desc""").fetchall()
+            rows = list_playlists(conn)
         except Exception as error:
-            emit('LVLISTS', {'error': str(error), 'lists': []})
+            emit('LVLISTS', {'error': str(error) if isinstance(error, RuntimeError) else 'invalid-lx-db', 'lists': []})
             return 1
         finally:
             conn.close()
@@ -624,16 +719,17 @@ def main():
             {'id': r['id'], 'name': r['name'], 'songs': r['songs']} for r in rows]})
         return 0
 
-    global total, RESOLVER
+    global total, done, RESOLVER
+    done = 0
+    failed_titles.clear()
     # The resolution service is not an official channel: it can change or vanish,
     # so it is read from the command line or the config file rather than baked in.
-    config = load_config()
     RESOLVER = (args.resolver or config.get('resolver') or '').strip()
-    if not RESOLVER:
+    if not args.lyrics_only and not RESOLVER:
         emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0,
                        'error': 'no-resolver'})
         return 1
-    if '{id}' not in RESOLVER:
+    if not args.lyrics_only and '{id}' not in RESOLVER:
         emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0,
                        'error': 'no-resolver'})
         return 1
@@ -644,7 +740,7 @@ def main():
         args.out = config.get('out') or DEFAULT_OUT
     counters = {}
     try:
-        conn = open_db()
+        conn = open_db(args.db)
         if not args.list:
             # Nothing configured: use the user's own playlist instead of asking
             # for a database id a normal person has no way to find. Reported
@@ -659,20 +755,20 @@ def main():
             emit('LVP', {'stage': 'resolve', 'list': args.list,
                          'name': picked_name, 'songs': picked_songs})
         rows = [dict(r) for r in conn.execute(
-            'select id,listId,name,singer,source,meta from my_list_music_info where listId=? order by rowid',
+            'select id,listId,name,singer,source,interval,meta from my_list_music_info where listId=? order by rowid',
             (args.list,))]
         lyrics = {}
         if not args.no_lyric:
-            for r in conn.execute('select id,type,text from lyric'):
+            for r in conn.execute('select id,source,type,text from lyric'):
                 if not r['text']:
                     continue
                 try:
-                    lyrics.setdefault(r['id'], {})[r['type']] = base64.b64decode(r['text']).decode('utf-8', 'replace')
+                    lyrics.setdefault((r['id'], r['source']), {})[r['type']] = base64.b64decode(r['text']).decode('utf-8', 'replace')
                 except Exception:
                     pass
         conn.close()
     except Exception as error:
-        emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0, 'error': str(error)})
+        emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0, 'error': str(error) if isinstance(error, RuntimeError) else 'invalid-lx-db'})
         return 1
 
     total = len(rows)
@@ -685,19 +781,19 @@ def main():
         os.makedirs(args.out, exist_ok=True)
     except Exception as error:
         emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0,
-                       'error': '无法创建目录：%s' % error})
+                       'error': 'output-unavailable'})
         return 1
 
     names = plan_names(rows)
-    progress('download')
+    progress('lyrics' if args.lyrics_only else 'download')
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
         list(pool.map(lambda pair: process(pair[0], pair[1], args.out, lyrics, args.quality,
                                            not args.no_lyric, not args.no_cover, counters,
-                                           names[pair[0]]),
+                                           names[pair[0]], args.lyrics_only),
                       enumerate(rows)))
 
     converted = 0
-    if not args.no_convert:
+    if not args.no_convert and not args.lyrics_only:
         pending = [os.path.join(args.out, name) for name in sorted(os.listdir(args.out))
                    if os.path.splitext(name)[1].lower() in CONVERT_EXT]
         for index, path in enumerate(pending):
@@ -705,7 +801,10 @@ def main():
                 converted += 1
             emit('LVP', {'stage': 'convert', 'done': index + 1, 'total': len(pending)})
 
-    emit('LVEND', {'failed': failed_titles[:20], 'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
+    emit('LVEND', {'details': failed_titles[:20],
+                   'lyrics': {key: counters.get('lyrics_' + key, 0)
+                              for key in ('saved', 'present', 'missing', 'failed', 'skipped')},
+                   'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
                    'skip': counters.get('skip', 0), 'noid': counters.get('noid', 0),
                    'converted': converted, 'total': total})
     return 0

@@ -23,7 +23,7 @@ export function validMusicLibraryCommand(action,fields) {
   // 本 fork 新增：LX 歌单同步与文件夹导入都是无参命令。
   if(action==='sync-lx'||action==='import-folder'||action==='list-lists')return exact(fields,[]);
   // 本 fork：选定歌单后开始同步。
-  if(action==='sync-lx-list')return exact(fields,['id'])&&text(fields.id,128);
+  if(action==='sync-lx-list'||action==='sync-lx-lyrics')return exact(fields,['id'])&&text(fields.id,128)&&fields.id.length>0;
   return ['play','enqueue','insertNext','remove'].includes(action)&&exact(fields,['id'])&&id(fields.id);
 }
 export function validMusicLibraryMessage(message) {
@@ -67,9 +67,37 @@ function validLibraryLists(value) {
 }
 // 同步进度：active 表示 helper 正在跑，stage/done/total 供页面显示进度。
 export function validLibrarySync(sync) {
-  return exact(sync,['active','stage','done','total']) &&
+  const keys=['active','stage','done','total'];
+  if(sync&&Object.hasOwn(sync,'result'))keys.push('result');
+  if(sync&&Object.hasOwn(sync,'error'))keys.push('error');
+  return exact(sync,keys) && (sync.result===undefined||validLxSyncResult(sync.result)) &&
+    (sync.error===undefined||text(sync.error,128)) &&
     typeof sync.active==='boolean' &&
     text(sync.stage,32) && integer(sync.done,0,100000) && integer(sync.total,0,100000);
+}
+export function validLxSyncResult(value) {
+  return exact(value,['ok','fail','skip','noid','converted','lyrics','details'])&&
+    ['ok','fail','skip','noid','converted'].every(key=>integer(value[key],0,100000))&&
+    exact(value.lyrics,['saved','present','missing','failed','skipped'])&&
+    Object.values(value.lyrics).every(count=>integer(count,0,100000))&&
+    Array.isArray(value.details)&&value.details.length<=20&&value.details.every(detail=>
+      exact(detail,['title','reason'])&&displayText(detail.title)&&
+      ['lyric-missing','lyric-failed','audio-failed'].includes(detail.reason));
+}
+export function lxSyncSummary(sync) {
+  if(sync?.error)return `同步未完成：${lxSyncError(sync.error)}`;
+  const r=sync?.result;
+  if(!validLxSyncResult(r))return '同步已结束';
+  const l=r.lyrics;
+  const failures=r.fail+r.noid;
+  return `同步结束：歌词新增 ${l.saved} 首，已有 ${l.present} 首，未找到 ${l.missing} 首，写入失败 ${l.failed} 首，无可用音频 ${l.skipped} 首；音频新增 ${r.ok} 首，失败 ${failures} 首。`;
+}
+export function lxSyncError(error) {
+  return ({'missing-lx-db':'未找到 LX 数据库，请先安装并打开 LX',
+    'missing-python':'未找到 Python 运行环境','no-resolver':'尚未配置音频解析服务，可选择“只同步歌词”',
+    'no-playlist':'歌单为空或不存在','sync-failed':'同步进程异常退出','sync-incomplete':'同步进程未返回结果',
+    'invalid-lx-db':'LX 数据库版本不兼容或文件损坏', 'cancelled':'已取消选择',
+    'output-unavailable':'音乐目录不可写，请选择其他文件夹', 'unavailable':'同步暂不可用'})[error]||error;
 }
 export function createMusicLibrary({send,onChange,onError}={}) {
   let state={tracks:[],total:0,offset:0,limit:PAGE_SIZE,loaded:false,error:'',pending:false,lists:null};
@@ -77,7 +105,8 @@ export function createMusicLibrary({send,onChange,onError}={}) {
   const emit=()=>onChange?.({...state,tracks:[...state.tracks]});
   function post(action,fields={}) {
     if(disposed||!validMusicLibraryCommand(action,fields))return false;
-    if(action!=='visibility'){state={...state,pending:true,error:''};emit();}
+    if(action!=='visibility'){state={...state,pending:true,error:'',
+      ...(action==='list-lists'?{lists:null}:{})};emit();}
     try {if(send?.(action,fields)===true)return true;}catch{}
     state={...state,pending:false,error:'unavailable'};emit();onError?.(state.error);return false;
   }
@@ -90,6 +119,7 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     // 本 fork：列出 LX 里的歌单，以及按选定歌单同步。
     listLists:()=>post('list-lists'),
     syncLxList:id=>post('sync-lx-list',{id}),
+    syncLxLyrics:id=>post('sync-lx-lyrics',{id}),
     // 本 fork：每页 100 首，分页条固定在底部随时可点。
     page:(offset,query='')=>post('page',query?{offset,limit:PAGE_SIZE,query}:{offset,limit:PAGE_SIZE}),
     play:id=>post('play',{id}),

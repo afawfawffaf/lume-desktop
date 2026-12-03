@@ -1561,3 +1561,16 @@ add_dependencies(lume-music-page-window-test lume-ui-assets)
 lume_enable_native_warnings(lume-music-page-window-test)
 add_test(NAME lume-music-page-window-test COMMAND lume-music-page-window-test)
 set_tests_properties(lume-music-page-window-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+
+add_executable(lume-lx-sync-runner-test lx_sync_runner_test.cpp ../../platform/windows/lx_sync_runner.cpp)
+target_include_directories(lume-lx-sync-runner-test PRIVATE ${CMAKE_SOURCE_DIR})
+target_compile_definitions(lume-lx-sync-runner-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+set_target_properties(lume-lx-sync-runner-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_enable_native_warnings(lume-lx-sync-runner-test)
+add_dependencies(lume-lx-sync-runner-test lume-lx-sync-assets)
+add_test(NAME lume-lx-sync-runner-test COMMAND lume-lx-sync-runner-test)
+set_tests_properties(lume-lx-sync-runner-test PROPERTIES TIMEOUT 30)
+add_test(NAME lume-lx-sync-python-test
+  COMMAND "${CMAKE_BINARY_DIR}/python-runtime/python.exe" -I -B -m unittest discover
+  -s "${CMAKE_SOURCE_DIR}/tests/python" -p test_lxsync.py -v)
+set_tests_properties(lume-lx-sync-python-test PROPERTIES TIMEOUT 30)

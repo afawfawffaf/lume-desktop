@@ -6,6 +6,7 @@
 
 #include <filesystem>
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -15,11 +16,21 @@ constexpr const char* kProgressPrefix = "LVP ";
 constexpr const char* kFinishedPrefix = "LVEND ";
 // 本 fork：歌单列表。一次性输出后进程即退出。
 constexpr const char* kListsPrefix = "LVLISTS ";
-constexpr std::size_t kMaxLineBytes = 8192;
+constexpr std::size_t kMaxLineBytes = 256 * 1024; // Up to 200 playlist names, including UTF-8.
 
 HANDLE AsHandle(void* value) { return static_cast<HANDLE>(value); }
 
-std::wstring Quote(const std::wstring& value) { return L"\"" + value + L"\""; }
+std::wstring Quote(const std::wstring& value) {
+    std::wstring result=L"\"";
+    std::size_t slashes=0;
+    for(const auto ch:value) {
+        if(ch==L'\\'){++slashes;continue;}
+        result.append(ch==L'"'?slashes*2+1:slashes,L'\\');
+        result+=ch;slashes=0;
+    }
+    result.append(slashes*2,L'\\');result+=L'"';
+    return result;
+}
 
 // The interpreter shipped next to the program, when the build includes one. A
 // portable copy removes the most common setup failure, so it is preferred over
@@ -116,7 +127,7 @@ bool LxSyncRunner::Start(const std::wstring& script, const std::wstring& outputD
     HANDLE nullInput = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
                                    OPEN_EXISTING, 0, nullptr);
 
-    std::wstring command = Quote(FindPython()) + L" " + Quote(script) +
+    std::wstring command = Quote(FindPython()) + L" -I -B " + Quote(script) +
                            L" --out " + Quote(outputDirectory);
     // 本 fork：附加参数（--list-playlists 或 --list <id>）。
     if (!arguments.empty()) command += L" " + arguments;
@@ -188,12 +199,18 @@ void LxSyncRunner::ReadLoop() {
 
 void LxSyncRunner::ReadLines(bool& finished) {
     std::string pending;
+    bool discardLine=false;
     char buffer[4096];
     for (;;) {
         DWORD read = 0;
         const bool ok = ReadFile(AsHandle(pipe_), buffer, static_cast<DWORD>(sizeof(buffer)), &read, nullptr) != FALSE;
         if (!ok || read == 0) break;
         pending.append(buffer, read);
+        if(discardLine) {
+            const auto end=pending.find('\n');
+            if(end==std::string::npos){pending.clear();continue;}
+            pending.erase(0,end+1);discardLine=false;
+        }
         std::size_t newline = 0;
         while ((newline = pending.find('\n')) != std::string::npos) {
             std::string line = pending.substr(0, newline);
@@ -237,6 +254,30 @@ void LxSyncRunner::ReadLines(bool& finished) {
                     event.total = json.value("total", std::int64_t{0});
                     event.error = json.value("error", std::string());
                     event.failed = !event.error.empty();
+                    nlohmann::json summary;
+                    for (const auto* key : {"ok", "fail", "skip", "noid", "converted"}) {
+                        const auto count = json.value(key, std::int64_t{0});
+                        if (count < 0 || count > 100000) throw std::runtime_error("invalid count");
+                        summary[key] = count;
+                    }
+                    summary["lyrics"] = nlohmann::json::object();
+                    const auto lyrics = json.value("lyrics", nlohmann::json::object());
+                    for (const auto* key : {"saved", "present", "missing", "failed", "skipped"}) {
+                        const auto count = lyrics.value(key, std::int64_t{0});
+                        if (count < 0 || count > 100000) throw std::runtime_error("invalid lyric count");
+                        summary["lyrics"][key] = count;
+                    }
+                    summary["details"] = nlohmann::json::array();
+                    const auto details = json.value("details", nlohmann::json::array());
+                    if (!details.is_array() || details.size() > 20) throw std::runtime_error("invalid details");
+                    for (const auto& detail : details) {
+                        const auto title = detail.at("title").get<std::string>();
+                        const auto reason = detail.at("reason").get<std::string>();
+                        if (title.size() > 512 || (reason != "lyric-missing" && reason != "lyric-failed" && reason != "audio-failed"))
+                            throw std::runtime_error("invalid detail");
+                        summary["details"].push_back({{"title", title}, {"reason", reason}});
+                    }
+                    event.summary = summary.dump();
                     Push(std::move(event));
                     finished = true;
                 }
@@ -245,6 +286,7 @@ void LxSyncRunner::ReadLines(bool& finished) {
                 // event is what settles the run.
             }
         }
+        if(pending.size()>kMaxLineBytes){pending.clear();discardLine=true;}
     }
 }
 

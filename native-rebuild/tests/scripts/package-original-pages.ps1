@@ -288,12 +288,13 @@ foreach ($entry in (Get-Content -LiteralPath (Join-Path $packageRoot 'acceptance
 }
 New-Item -ItemType Directory -Force -Path $stage, $outputRoot, $extractRoot, (Split-Path $output -Parent) | Out-Null
 $products = @('LumeLauncher.exe', 'LumeShell.exe', 'LumeMusicHost.exe', 'LumeIconHost.exe', 'LumeGlass.dll', 'LumeGlass.NOTICE',
-  'WebView2Loader.dll', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt',
+  'WebView2Loader.dll', 'WebView2-LICENSE.txt', 'WebView2-NOTICE.txt', 'lxsync.py',
   'LumeMinimizeHost32.exe', 'LumeMinimizeHost64.exe', 'LumeMinimizeHook32.dll', 'LumeMinimizeHook64.dll',
   'LumeMinimize.NOTICE.md', 'LumeMinimize.SOURCES.md')
 foreach ($name in $products) {
     Copy-Item -LiteralPath (Join-Path $releaseRoot $name) -Destination (Join-Path $stage $name)
 }
+Copy-Item -LiteralPath (Join-Path $releaseRoot 'python-runtime') -Destination (Join-Path $stage 'python-runtime') -Recurse
 $notificationIdentityRoot = Join-Path $releaseRoot 'notification-identity'
 $notificationIdentityEnabled = Select-String -LiteralPath (Join-Path $releaseRoot 'CMakeCache.txt') -Pattern '^LUME_NOTIFICATION_IDENTITY:BOOL=ON$' -Quiet
 $notificationIdentityMode = 'metadata-only-not-user-ready'
@@ -574,6 +575,8 @@ foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
 $applicationStageFiles = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Name -ne 'MicrosoftEdgeWebView2Setup.exe' })
 if (@(Get-ChildItem -LiteralPath (Join-Path $extractRoot '{app}') -Recurse -File).Count -ne $applicationStageFiles.Count) { throw 'Unexpected file in installer application payload' }
 Complete-PackagePhase 'all-payload-hashes'
+& (Join-Path $PSScriptRoot 'lx-sync-packaging-test.ps1') -PayloadDirectory (Join-Path $extractRoot '{app}') -RepositoryRoot $repoRoot
+Complete-PackagePhase 'lx-sync-bundled-runtime'
 if ($codeSigningEnabled) {
     # Verify the delivered copies themselves as well as the byte-for-byte chain.
     foreach ($relative in (Get-LumeOwnedSigningFiles)) {

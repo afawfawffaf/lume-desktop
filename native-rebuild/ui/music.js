@@ -4,6 +4,7 @@ import {musicPlayerPanel} from './music-player-panel.js';
 import {musicProviderButtons} from './music-provider-account.js';
 import {musicOnlineError,musicTrackLiked,canLikeMusicTrack} from './music-online.js';
 import {settingsFrame} from './settings-frame.js';
+import {lxSyncSummary} from './music-library.js';
 
 const icon = name => MUSIC_ICONS[name] || MUSIC_ICONS.queue;
 const text = value => typeof value === 'string' ? value : '';
@@ -230,8 +231,20 @@ function sidebar(state, view, library) {
       <div class="MusicPlaylistItems">${playlists.length ? playlists.map(item => `<button type="button" class="MusicPlaylistItem" data-music-playlist="${escapeHtml(musicCollectionKey(item))}" aria-current="${musicCollectionKey(item)===view.playlistId?'page':'false'}">${artwork(item,'MusicPlaylistArtwork')}<span>${escapeHtml(item.title)}</span></button>`).join('') : `<p class="MusicPlaylistEmpty">${empty}</p>`}</div></section>
     <div class="MusicLocalLibrary">${navButton('local','本地音乐','queue',view.nav)}
       <button class="MusicImportButton" type="button" data-music-action="import-local">${icon('upload')}<span>导入本地音乐</span></button>
-      <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌单</span></button></div>
+      <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌单</span></button>
+      <button class="MusicImportButton" type="button" data-music-action="sync-lx-lyrics"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌词</span></button>
+      ${lxSyncReport(library.localSync)}</div>
   </aside>`;
+}
+
+function lxSyncReport(sync) {
+  if(!sync)return '';
+  if(sync.active)return `<p class="MusicLxSyncReport" role="status">${sync.stage==='lyrics'?'正在同步歌词':'正在同步'} ${sync.done} / ${sync.total}</p>`;
+  const reasons={'lyric-missing':'未找到匹配歌词','lyric-failed':'歌词写入失败','audio-failed':'音频同步失败'};
+  const details=sync.result?.details||[];
+  return `<div class="MusicLxSyncReport"><p role="status">${escapeHtml(lxSyncSummary(sync))}</p>${details.length
+    ? `<details><summary>查看未完成曲目（最多 20 首）</summary><ul>${details.map(item=>
+      `<li>${escapeHtml(item.title)}：${reasons[item.reason]||'未完成'}</li>`).join('')}</ul></details>`:''}</div>`;
 }
 
 function guestState(library) {

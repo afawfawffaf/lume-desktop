@@ -114,51 +114,62 @@ LocalLyricsResult LoadLocalLyrics(const Track& track, const std::function<bool()
         Handle audio{CreateFileW(source.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
             nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
         if (!PlainDiskFile(audio.value, source)) return {{}, "invalid-path"};
-        const auto path = std::filesystem::path(source).replace_extension(L".lrc");
-        Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
-            nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OVERLAPPED, nullptr)};
-        if (file.value == INVALID_HANDLE_VALUE) {
-            if (GetLastError() != ERROR_FILE_NOT_FOUND) return {{}, "missing"};
-            auto embedded = EmbeddedLyrics(source);
-            if (embedded.empty() || stop() || !SameResolvedPath(audio.value, source)) return {{}, "missing"};
-            auto parsed = ParseLrc(embedded, track.duration);
-            if (parsed.lines.empty()) return {{}, "missing"};
-            return parsed;
-        }
-        LARGE_INTEGER size{};
-        if (!PlainDiskFile(file.value, path) || !SameResolvedPath(audio.value, source) ||
-            !GetFileSizeEx(file.value, &size) || size.QuadPart < 0 ||
-            static_cast<unsigned long long>(size.QuadPart) > kLyricsMaxFileBytes) return {{}, "file-limit"};
-        Handle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-        if (!event.value) return {{}, "read"};
-        std::string bytes(static_cast<std::size_t>(size.QuadPart), '\0');
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        std::size_t offset = 0;
-        while (offset < bytes.size()) {
-            if (stop() || std::chrono::steady_clock::now() >= deadline) return {{}, "cancelled"};
-            OVERLAPPED overlapped{};
-            overlapped.hEvent = event.value;
-            overlapped.Offset = static_cast<DWORD>(offset);
-            ResetEvent(event.value);
-            DWORD received = 0;
-            const auto count = static_cast<DWORD>(std::min<std::size_t>(16384, bytes.size() - offset));
-            if (!ReadFile(file.value, bytes.data() + offset, count, &received, &overlapped)) {
-                if (GetLastError() != ERROR_IO_PENDING) return {{}, "read"};
-                while (WaitForSingleObject(event.value, 10) == WAIT_TIMEOUT) {
-                    if (stop() || std::chrono::steady_clock::now() >= deadline) {
-                        CancelIoEx(file.value, &overlapped);
-                        GetOverlappedResult(file.value, &overlapped, &received, TRUE);
-                        return {{}, "cancelled"};
-                    }
-                }
-                if (!GetOverlappedResult(file.value, &overlapped, &received, TRUE)) return {{}, "read"};
+        struct Sidecar { std::string text, error; };
+        const auto readSidecar = [&](const wchar_t* extension) -> Sidecar {
+            const auto path = std::filesystem::path(source).replace_extension(extension);
+            Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OVERLAPPED, nullptr)};
+            if (file.value == INVALID_HANDLE_VALUE) {
+                return {{}, GetLastError() == ERROR_FILE_NOT_FOUND ? "missing" : "read"};
             }
-            if (!received) return {{}, "read"};
-            offset += received;
+            LARGE_INTEGER size{};
+            if (!PlainDiskFile(file.value, path) || !SameResolvedPath(audio.value, source) ||
+                !GetFileSizeEx(file.value, &size) || size.QuadPart < 0 ||
+                static_cast<unsigned long long>(size.QuadPart) > kLyricsMaxFileBytes) return {{}, "file-limit"};
+            Handle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+            if (!event.value) return {{}, "read"};
+            std::string bytes(static_cast<std::size_t>(size.QuadPart), '\0');
+            std::size_t offset = 0;
+            while (offset < bytes.size()) {
+                if (stop() || std::chrono::steady_clock::now() >= deadline) return {{}, "cancelled"};
+                OVERLAPPED overlapped{};
+                overlapped.hEvent = event.value;
+                overlapped.Offset = static_cast<DWORD>(offset);
+                ResetEvent(event.value);
+                DWORD received = 0;
+                const auto count = static_cast<DWORD>(std::min<std::size_t>(16384, bytes.size() - offset));
+                if (!ReadFile(file.value, bytes.data() + offset, count, &received, &overlapped)) {
+                    if (GetLastError() != ERROR_IO_PENDING) return {{}, "read"};
+                    while (WaitForSingleObject(event.value, 10) == WAIT_TIMEOUT) {
+                        if (stop() || std::chrono::steady_clock::now() >= deadline) {
+                            CancelIoEx(file.value, &overlapped);
+                            GetOverlappedResult(file.value, &overlapped, &received, TRUE);
+                            return {{}, "cancelled"};
+                        }
+                    }
+                    if (!GetOverlappedResult(file.value, &overlapped, &received, TRUE)) return {{}, "read"};
+                }
+                if (!received) return {{}, "read"};
+                offset += received;
+            }
+            if (stop()) return {{}, "cancelled"};
+            if (!SameResolvedPath(audio.value, source) || !SameResolvedPath(file.value, path)) return {{}, "invalid-path"};
+            return {LyricsText(std::move(bytes)), {}};
+        };
+        const auto main = readSidecar(L".lrc");
+        if (!main.error.empty()) {
+            if (main.error != "missing") return {{}, main.error};
+            const auto embedded = EmbeddedLyrics(source);
+            if (embedded.empty() || stop() || !SameResolvedPath(audio.value, source)) return {{}, "missing"};
+            return ParseLrc(embedded, track.duration);
         }
+        const auto words = readSidecar(L".lx.lrc");
+        const auto translation = readSidecar(L".t.lrc");
+        const auto romanization = readSidecar(L".r.lrc");
         if (stop()) return {{}, "cancelled"};
-        if (!SameResolvedPath(audio.value, source) || !SameResolvedPath(file.value, path)) return {{}, "invalid-path"};
-        return ParseLrc(LyricsText(std::move(bytes)), track.duration);
+        if (!SameResolvedPath(audio.value, source)) return {{}, "invalid-path"};
+        return ParseLxLyrics(main.text, words.text, translation.text, romanization.text, track.duration);
     } catch (...) {
         return {{}, "invalid"};
     }

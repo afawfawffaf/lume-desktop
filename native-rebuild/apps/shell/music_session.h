@@ -88,6 +88,8 @@ public:
     // independent of the music page. Empty lines while loading or when the
     // track has none; the first call for a track starts a background read.
     std::vector<music::LyricLine> CurrentLyrics();
+    // Native sync completion invalidates local lyric caches without restarting playback.
+    void ReloadLocalLyrics();
     void ImportLocalFiles(std::vector<std::wstring> paths);
     std::wstring State() const;
     std::wstring WidgetState() const;

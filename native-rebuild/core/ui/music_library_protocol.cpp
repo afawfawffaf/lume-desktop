@@ -52,7 +52,7 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
                    command.action == "list-lists") {
             // 本 fork 新增：同步 LX 歌单、导入文件夹、列出歌单都是无参命令。
             if (json.size() != 3) return {};
-        } else if (command.action == "sync-lx-list") {
+        } else if (command.action == "sync-lx-list" || command.action == "sync-lx-lyrics") {
             // 本 fork：按选定的歌单同步，带一个歌单 id。
             if (json.size() != 4 || !json.at("id").is_string()) return {};
             command.id = json.at("id").get<std::string>();

@@ -871,7 +871,51 @@ struct DesktopApplication::State {
                 lxSyncScript=(std::filesystem::path(module).parent_path()/L"lxsync.py").wstring();
             }
         }
-        if(lxSyncOutput.empty())lxSyncOutput=L"D:\\Music\\LX music";
+        if(lxSyncOutput.empty()) {
+            PWSTR folder=nullptr;
+            if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Music,0,nullptr,&folder)))
+                lxSyncOutput=(std::filesystem::path(folder)/L"Lume"/L"LX").wstring();
+            if(folder)CoTaskMemFree(folder);
+        }
+    }
+    // Native pickers keep local paths out of the web bridge; portable LX is supported.
+    std::wstring PickLxPath(bool folder,const wchar_t* title) {
+        IFileOpenDialog* dialog=nullptr;
+        if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return {};
+        DWORD flags=0;
+        dialog->GetOptions(&flags);
+        dialog->SetOptions(flags|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|(folder?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST));
+        dialog->SetTitle(title);
+        const COMDLG_FILTERSPEC filter{L"LX 数据库 (lx.data.db)",L"lx.data.db"};
+        if(!folder)dialog->SetFileTypes(1,&filter);
+        IShellItem* initial=nullptr;
+        if(folder&&!lxSyncOutput.empty()&&SUCCEEDED(SHCreateItemFromParsingName(lxSyncOutput.c_str(),nullptr,IID_PPV_ARGS(&initial)))) {
+            dialog->SetFolder(initial);initial->Release();
+        }
+        std::wstring chosen;
+        if(SUCCEEDED(dialog->Show(window.Handle()))) {
+            IShellItem* item=nullptr;
+            if(SUCCEEDED(dialog->GetResult(&item))) {
+                PWSTR path=nullptr;
+                if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path)))chosen=path;
+                if(path)CoTaskMemFree(path);
+                item->Release();
+            }
+        }
+        dialog->Release();
+        return chosen;
+    }
+    bool EnsureLxDatabase() {
+        if(lxSyncDatabase.empty()) {
+            PWSTR roaming=nullptr;
+            if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData,0,nullptr,&roaming)))
+                lxSyncDatabase=(std::filesystem::path(roaming)/L"lx-music-desktop"/L"LxDatas"/L"lx.data.db").wstring();
+            if(roaming)CoTaskMemFree(roaming);
+        }
+        if(lxSyncDatabase.empty()||GetFileAttributesW(lxSyncDatabase.c_str())==INVALID_FILE_ATTRIBUTES)
+            lxSyncDatabase=PickLxPath(false,L"选择 LX 的 lx.data.db（便携版位于 LxDatas 中）");
+        if(lxSyncDatabase.empty()){musicLibraryCoordinator.Failure("cancelled");return false;}
+        return true;
     }
     void PublishSyncProgress() {
         // 交给协调器发布：它统一递增 revision，页面才会接受这条状态。
@@ -910,23 +954,29 @@ struct DesktopApplication::State {
         StartLxSync(std::string{});
     }
     // 本 fork：按指定歌单同步；id 为空时用脚本自己的默认选择。
-    void StartLxSync(const std::string& listId) {
+    void StartLxSync(const std::string& listId, bool lyricsOnly=false) {
         ResolveLxSyncPaths();
         if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
+        if(!EnsureLxDatabase())return;
+        const auto chosen=PickLxPath(true,lyricsOnly?L"选择已有音乐的文件夹（匹配 歌名 - 歌手）":L"选择 LX 音乐保存文件夹");
+        if(chosen.empty()){musicLibraryCoordinator.Failure("cancelled");return;}
+        lxSyncOutput=chosen;
         lxSyncActive=true;
-        lxSyncState=nlohmann::json{{"active",true},{"stage","download"},{"done",0},{"total",0}};
+        lxSyncState=nlohmann::json{{"active",true},{"stage",lyricsOnly?"lyrics":"download"},{"done",0},{"total",0}};
         PublishSyncProgress();
         // 歌单 id 来自 LX 数据库，只含字母数字和下划线，拼进命令行是安全的；
         // 仍然做一次白名单校验，避免任何意外字符破坏参数分隔。
-        std::wstring extra;
+        std::wstring extra=L" --db \""+lxSyncDatabase+L"\"";
+        if(lyricsOnly)extra+=L" --lyrics-only";
         if(!listId.empty()) {
             if(listId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) {
                 lxSyncActive=false;
+                lxSyncState["active"]=false;
                 PublishSyncProgress();
                 musicLibraryCoordinator.Failure("invalid-list");
                 return;
             }
-            extra=L" --list "+std::wstring(listId.begin(),listId.end());
+            extra+=L" --list "+std::wstring(listId.begin(),listId.end());
         }
         if(!lxSync.Start(lxSyncScript,lxSyncOutput,extra)) {
             lxSyncActive=false;
@@ -939,9 +989,10 @@ struct DesktopApplication::State {
     void ListLxPlaylists() {
         ResolveLxSyncPaths();
         if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
+        if(!EnsureLxDatabase())return;
         listPending=true;
         lume::platform::windows::diag::Log("lx-lists","start");
-        if(!lxSync.Start(lxSyncScript,L"D:\\Music\\LX music",L"--list-playlists")) {
+        if(!lxSync.Start(lxSyncScript,lxSyncOutput,L"--list-playlists --db \""+lxSyncDatabase+L"\"")) {
             listPending=false;
             musicLibraryCoordinator.Failure("unavailable");
         }
@@ -968,8 +1019,10 @@ struct DesktopApplication::State {
                     auto parsed=nlohmann::json::parse(event.lists);
                     // 脚本给的是 {"lists":[...]}；SetLists 会把它放进
                     // state["lists"]，所以这里只取内层，避免多套一层。
-                    if(parsed.contains("lists")) parsed=parsed["lists"];
-                    musicLibraryCoordinator.SetLists(parsed);
+                    if(!parsed.value("error",std::string{}).empty())
+                        musicLibraryCoordinator.Failure(parsed["error"].get<std::string>());
+                    else if(parsed.contains("lists")) musicLibraryCoordinator.SetLists(parsed["lists"]);
+                    else musicLibraryCoordinator.Failure("invalid-response");
                 } catch(...) {
                     musicLibraryCoordinator.Failure("invalid-response");
                 }
@@ -980,8 +1033,12 @@ struct DesktopApplication::State {
                 lxSyncState=nlohmann::json{{"active",false},
                     {"stage",event.stage.empty()?std::string("download"):event.stage},
                     {"done",event.total},{"total",event.total}};
+                lxSyncState["error"]=event.error;
+                if(!event.summary.empty()) lxSyncState["result"]=nlohmann::json::parse(event.summary);
                 PublishSyncProgress();
                 if(event.failed) {musicLibraryCoordinator.Failure(event.error);continue;}
+                music.ReloadLocalLyrics();
+                musicPageLyricsKey.clear();musicPageLyricsSent=false;
                 // 新文件已经落盘，导入和下载在同一轮里完成。
                 if(!musicLibrary.Import(std::vector<std::wstring>{lxSyncOutput}))
                     musicLibraryCoordinator.Failure("busy");
@@ -1507,7 +1564,7 @@ struct DesktopApplication::State {
     // 声明在协调器之前：协调器的导入端口捕获 this 并在命令到来时调用这些成员，
     // 构造顺序保证 lxSync 先于任何命令就绪。
     lume::platform::windows::LxSyncRunner lxSync{[this]{Wake();}};
-    std::wstring lxSyncScript, lxSyncOutput;
+    std::wstring lxSyncScript, lxSyncOutput, lxSyncDatabase;
     bool lxSyncActive=false;
     // 本 fork：当前这轮 helper 是不是「列出歌单」。
     bool listPending=false;
@@ -1549,7 +1606,8 @@ struct DesktopApplication::State {
             [this]{ListLxPlaylists();},
             [this](const std::string& id){StartLxSync(id);},
             [this]{ImportFolder();},
-            [this]{return lxSync.Running();}
+            [this]{return lxSync.Running();},
+            [this](const std::string& id){StartLxSync(id,true);}
         }};
     MusicPreferencesSession musicPreferences;
     MusicFontAssetSession musicFonts;

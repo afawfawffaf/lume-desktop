@@ -33,10 +33,11 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
         return;
     }
     // 本 fork：按选定歌单同步。
-    if (command.action == "sync-lx-list") {
-        if (!import_.syncLxList) { Failure("unavailable"); return; }
+    if (command.action == "sync-lx-list" || command.action == "sync-lx-lyrics") {
+        const auto& start = command.action == "sync-lx-lyrics" ? import_.syncLxLyrics : import_.syncLxList;
+        if (!start) { Failure("unavailable"); return; }
         if (import_.syncRunning && import_.syncRunning()) { Failure("busy"); return; }
-        import_.syncLxList(command.id);
+        start(command.id);
         return;
     }
     if (!available_) { Failure("unavailable"); return; }
@@ -59,6 +60,7 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
 void MusicLibraryCoordinator::SetSyncState(const nlohmann::json& sync) {
     auto json = state_;
     json["sync"] = sync;
+    if (sync.value("active", false)) json["error"] = "";
     const auto bytes = json.dump(-1, ' ', true);
     Publish(std::wstring(bytes.begin(), bytes.end()));
 }
@@ -69,6 +71,7 @@ void MusicLibraryCoordinator::SetLists(const nlohmann::json& lists) {
     // 之前直接把数组塞进 state.lists，页面的结构校验按对象判断，
     // 收到数组就整条消息判非法，选择框永远不弹。
     json["lists"] = nlohmann::json{{"lists", lists}};
+    json["error"] = "";
     const auto bytes = json.dump(-1, ' ', true);
     Publish(std::wstring(bytes.begin(), bytes.end()));
 }
@@ -82,6 +85,7 @@ void MusicLibraryCoordinator::Failure(const std::string& error) {
 
 void MusicLibraryCoordinator::Publish(const std::wstring& state) {
     auto json = nlohmann::json::parse(state);
+    if (!json.contains("sync") && state_.contains("sync")) json["sync"] = state_["sync"];
     json.erase("scope");
     json["type"] = "music-library-state";
     json["revision"] = ++revision_;

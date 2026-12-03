@@ -24,6 +24,7 @@ struct LxSyncEvent {
     // 本 fork：--list-playlists 的输出原样带回来（JSON 文本），
     // 由宿主解析后交给页面。其它事件里为空。
     std::string lists;
+    std::string summary;
 };
 
 // Runs the LX export helper as a hidden child process and reports its

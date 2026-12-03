@@ -1,4 +1,5 @@
 import {initialMusicState, normalizeMusicState, musicCommand, musicPage, updateMusicPlayback} from "./music.js";
+import {lxSyncSummary} from './music-library.js';
 import {DEFAULT_MUSIC_VISUALIZER, mountMusicVisualizer, resolveMusicVisualizer} from "./music-visualizer.js";
 import {musicCollectionKey} from './music-collections.js';
 import {DEFAULT_MUSIC_PREFERENCES,SONNET_COLOR_KEYS,sameMusicPreferences} from './music-preference-values.js';
@@ -137,9 +138,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   const document = root.ownerDocument;
   // 本 fork：本地搜索的防抖计时器。
   let localSearchTimer=null;
+  let lxLyricsOnly=false;
   const pageLibrary=()=>localLibrary?{...library,localLimit:localLibrary.state.limit,
     // 本 fork 新增：同步进行中由页面禁用「同步 LX 歌单」按钮。
     localSyncing:localLibrary.state.sync?.active===true,
+    localSync:localLibrary.state.sync??null,
     lxLists:localLibrary.state.lists??null}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state,componentControls:getComponentControls?.()||[]});
   // Optional native adapter: queryFonts({signal}) resolves [{family:string}], like queryLocalFonts().
   const fontPicker=createMusicFontPicker(root,{queryFonts,onUpload:onFontUpload,getFontLabel});
@@ -655,12 +658,21 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const hint = document.createElement('p');
     hint.textContent = '同步会下载歌单里尚未存在的歌曲，已存在的会跳过。';
     hint.className = 'MusicDialogHint';
+    const modeLabel=document.createElement('label');
+    const onlyLyrics=document.createElement('input');
+    onlyLyrics.type='checkbox';onlyLyrics.checked=lxLyricsOnly;
+    onlyLyrics.dataset.lxLyricsOnly='';
+    modeLabel.append(onlyLyrics,document.createTextNode('只同步歌词（保留音频，不下载或转码）'));
+    const updateHint=()=>{hint.textContent=onlyLyrics.checked
+      ? '下一步选择已有音乐目录，按“歌名 - 歌手”匹配文件。保留有效歌词，无音频的曲目跳过；无需音频解析服务。'
+      : '同步音频与歌词，已存在的音频会跳过。歌词结果会单独列出。';};
+    onlyLyrics.addEventListener('change',updateHint);updateHint();
     const actions = document.createElement('div');
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
     const save = document.createElement('button'); save.type = 'submit'; save.textContent = '开始同步';
     save.disabled = !lists.length;
     actions.append(cancel, save);
-    form.append(title, label, hint, actions);
+    form.append(title, label, modeLabel, hint, actions);
     dialog.append(form);
     document.body.append(dialog);
     const opener = document.activeElement;
@@ -673,7 +685,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       const value = field.value;
       if (!value) return;
       close();
-      if (localLibrary?.syncLxList?.(value) === true) notice('已开始同步 LX 歌单，请稍候');
+      const lyricsOnly=onlyLyrics.checked;
+      const accepted=lyricsOnly?localLibrary?.syncLxLyrics?.(value):localLibrary?.syncLxList?.(value);
+      if (accepted === true) notice('请在弹出的窗口中选择音乐文件夹');
       else notice('无法开始同步，请稍后再试');
     });
     dialog.showModal();
@@ -934,8 +948,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       render({ localDesc: !(view.localDesc === true) });
     }
     // 本 fork 新增：同步 LX 歌单。先读歌单列表，让用户挑一个再同步。
-    else if (action === "sync-lx") {
+    else if (action === "sync-lx" || action === "sync-lx-lyrics") {
       if (localLibrary?.state.sync?.active === true) { notice("正在同步，请等待完成"); return; }
+      lxLyricsOnly=action==='sync-lx-lyrics';
+      handledLxListKey='';
       if (!(localLibrary?.listLists?.() === true)) notice("无法读取 LX 歌单");
       else notice("正在读取 LX 歌单…");
     }
@@ -1370,15 +1386,13 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       // 之前只在卡片上显示进度条，跑完就悄悄消失，用户不知道成了没有。
       const syncingNow = next.localSyncing === true;
       if (wasSyncing && !syncingNow) {
-        const error = next.localError || '';
-        if (error) notice(`同步未完成：${error}`);
-        else notice(`同步完成，当前共 ${next.localTotal || 0} 首`);
+        notice(lxSyncSummary(next.localSync));
       }
       wasSyncing = syncingNow;
       // 本 fork：收到歌单列表就弹选择框。用一个 key 记住处理过的批次，
       // 避免后续状态刷新把同一个框反复弹出来。
       const lists=next.lxLists;
-      if(lists&&lists.lists&&!lists.error){
+      if(lists&&lists.lists&&!lists.error&&!next.localError){
         const key=String(lists.lists.length)+':'+lists.lists.map(row=>row.id).join(',');
         if(key!==handledLxListKey) {
           handledLxListKey=key;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMusicLibrary,validMusicLibraryCommand,validMusicLibraryMessage} from '../music-library.js';
+import {createMusicLibrary,validMusicLibraryCommand,validMusicLibraryMessage,validLibrarySync,lxSyncSummary} from '../music-library.js';
 import {createMusicDesktop,validMusicDesktopMessage} from '../music-desktop.js';
 import {createBridge,validHostMessage} from '../bridge.js';
 import {initialState} from '../state.js';
@@ -17,7 +17,7 @@ const desktop=()=>({version:1,type:'music-desktop-state',enabled:false,running:f
 
 test('本地曲库协议拒绝路径、额外字段和无界分页',()=>{
   assert.equal(validMusicLibraryCommand('page',{offset:100,limit:100}),true);
-  assert.equal(validMusicLibraryCommand('page',{offset:0,limit:101}),false);
+  assert.equal(validMusicLibraryCommand('page',{offset:0,limit:4097}),false);
   assert.equal(validMusicLibraryCommand('play',{id:'C:/music.mp3'}),false);
   assert.equal(validMusicLibraryCommand('play',{id:'local-1',source:'secret'}),false);
   assert.equal(validHostMessage(page()),true);
@@ -152,4 +152,21 @@ test('音乐组件卡片和搜索结果复用桌面控制器的开关及忙态',
       assert.equal(/\bdisabled\b/.test(button),pending);
     }
   }
+});
+
+test('LX results retain partial failures and reject malformed or private fields',()=>{
+  const sync={active:false,stage:'lyrics',done:3,total:3,error:'',result:{ok:0,fail:0,skip:3,noid:0,converted:0,
+    lyrics:{saved:1,present:1,missing:1,failed:0,skipped:0},details:[{title:'Song',reason:'lyric-missing'}]}};
+  assert.equal(validLibrarySync(sync),true);
+  assert.match(lxSyncSummary(sync),/未找到 1 首/);
+  assert.match(lxSyncSummary({...sync,error:'no-resolver'}),/只同步歌词/);
+  for(const edit of [r=>r.lyrics.saved=-1,r=>r.lyrics.saved=1.5,r=>r.details[0].path='C:/private',r=>r.details[0].reason='unknown']){
+    const copy=structuredClone(sync);edit(copy.result);assert.equal(validLibrarySync(copy),false);
+  }
+  const sent=[],controller=createMusicLibrary({send:(action,fields)=>{sent.push({action,...fields});return true;}});
+  controller.syncLxLyrics('default');
+  assert.deepEqual(sent.at(-1),{action:'sync-lx-lyrics',id:'default'});
+  assert.equal(controller.syncLxLyrics(''),false);
+  controller.receive({...page(1),lists:{lists:[{id:'default',name:'收藏',songs:1}]},sync});
+  controller.listLists();assert.equal(controller.state.lists,null);
 });

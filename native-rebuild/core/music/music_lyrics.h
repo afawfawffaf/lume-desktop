@@ -35,6 +35,10 @@ struct LocalLyricsResult {
 };
 
 LocalLyricsResult ParseLrc(std::string_view input, double duration = 0) noexcept;
+// LX sidecars use LRC line times and relative <offset,duration> word markers.
+// Missing or invalid supplements never replace the usable original lyrics.
+LocalLyricsResult ParseLxLyrics(std::string_view original, std::string_view words,
+    std::string_view translation, std::string_view romanization, double duration = 0) noexcept;
 bool ValidLyricText(std::string_view text) noexcept;
 // Sorted starts, bounded UTF-8/text/word counts, and words contained in their line.
 // Overlapping lines/words and zero-duration words are valid provider data.

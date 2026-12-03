@@ -164,4 +164,68 @@ LocalLyricsResult ParseLrc(std::string_view input, double duration) noexcept {
     }
 }
 
+LocalLyricsResult ParseLxLyrics(std::string_view original, std::string_view words,
+    std::string_view translation, std::string_view romanization, double duration) noexcept {
+    auto result = ParseLrc(original, duration);
+    if (!result.error.empty() || result.lines.empty()) return result;
+    try {
+        const auto findLine = [&](double time) -> LyricLine* {
+            auto it = std::lower_bound(result.lines.begin(), result.lines.end(), time - .05,
+                [](const auto& line, double at) { return line.startTime < at; });
+            return it != result.lines.end() && std::abs(it->startTime - time) <= .05 ? &*it : nullptr;
+        };
+        const auto rich = ParseLrc(words, duration);
+        if (rich.error.empty()) for (const auto& raw : rich.lines) {
+            auto* line = findLine(raw.startTime);
+            if (!line) continue;
+            std::vector<LyricWord> parsedWords;
+            std::string fullText;
+            auto remaining = std::string_view(raw.fullText);
+            bool valid = true;
+            double end = line->endTime, previous = line->startTime;
+            while (!remaining.empty()) {
+                const auto close = remaining.find('>'), comma = remaining.find(',');
+                if (remaining.front() != '<' || close == remaining.npos || comma == remaining.npos || comma >= close) {
+                    valid = false; break;
+                }
+                const auto offset = Integer(remaining.substr(1, comma - 1));
+                const auto length = Integer(remaining.substr(comma + 1, close - comma - 1));
+                if (!offset || !length || *offset < 0 || *length < 0 || *offset > 86400000 || *length > 86400000) {
+                    valid = false; break;
+                }
+                remaining.remove_prefix(close + 1);
+                const auto next = remaining.find('<');
+                const auto word = remaining.substr(0, next);
+                const double start = raw.startTime + *offset / 1000.0;
+                const double finish = start + *length / 1000.0;
+                const double limit = std::isfinite(duration) && duration > 0 ? std::min(duration, kLyricsMaxSeconds) : kLyricsMaxSeconds;
+                if (start < previous || finish > limit || parsedWords.size() >= kLyricsMaxWordsPerLine) {
+                    valid = false; break;
+                }
+                parsedWords.push_back({start, finish, std::string(word)});
+                fullText += word;
+                previous = start; end = std::max(end, finish);
+                remaining.remove_prefix(next == remaining.npos ? remaining.size() : next);
+            }
+            // A stale sidecar for another recording cannot change the original text.
+            if (valid && !parsedWords.empty() && fullText == line->fullText) {
+                line->words = std::move(parsedWords); line->endTime = end;
+            }
+        }
+        for (const auto input : {translation, romanization}) {
+            const auto extra = ParseLrc(input, duration);
+            if (!extra.error.empty()) continue;
+            for (const auto& raw : extra.lines) if (auto* line = findLine(raw.startTime)) {
+                if (raw.fullText.empty() || raw.fullText == line->fullText || raw.fullText == line->translation) continue;
+                auto combined = line->translation;
+                if (!combined.empty()) combined += '\n';
+                combined += raw.fullText;
+                if (combined.size() <= kLyricsMaxLineBytes) line->translation = std::move(combined);
+            }
+        }
+        if (ValidateLyrics(result.lines)) return result;
+    } catch (...) {}
+    return ParseLrc(original, duration);
+}
+
 }  // namespace lume::music

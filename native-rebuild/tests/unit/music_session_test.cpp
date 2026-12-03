@@ -2228,6 +2228,24 @@ void TestLibraryRestoreAndLyricsAuthorization() {
     session.Shutdown();
 }
 
+void TestReloadSyncedLyricsWithoutRestartingPlayback() {
+    std::atomic<bool> updated{false};
+    auto fixture=std::make_shared<HostFixture>();
+    MusicSessionOptions options;
+    options.createHost=[fixture]{return std::make_unique<FakeHost>(fixture);};
+    options.readLocalLyrics=[&](const auto&,const auto&) {
+        return music::LocalLyricsResult{{{1,3,updated?"synced":"old",{},""}}, {}};
+    };
+    MusicSession session(std::move(options));
+    music::MusicSnapshot saved;saved.queue={QueueTrack("a")};saved.current=saved.queue[0];saved.currentIndex=0;saved.position=12;
+    session.RestoreQueue(saved,true);
+    Check(Eventually([&]{const auto lines=session.CurrentLyrics();return !lines.empty()&&lines[0].fullText=="old";}),"native consumers cache original lyrics");
+    const auto before=session.Snapshot();updated=true;session.ReloadLocalLyrics();
+    Check(Eventually([&]{const auto lines=session.CurrentLyrics();return !lines.empty()&&lines[0].fullText=="synced";}),"sync completion reloads current track lyrics");
+    Check(session.Snapshot().session==before.session&&session.Snapshot().position==before.position&&fixture->starts==0,"lyric refresh preserves playback and never starts host");
+    session.Shutdown();
+}
+
 void TestLoadCancellationPort() {
     for (const bool shutdown : {true, false}) {
         auto fixture = std::make_shared<HostFixture>();
@@ -2306,6 +2324,7 @@ int main(int argc, char** argv) {
     TestSupersededControlAcknowledgements();
     TestOnlineLyricsKeepProviderTimingAndCancel();
     TestLibraryRestoreAndLyricsAuthorization();
+    TestReloadSyncedLyricsWithoutRestartingPlayback();
     TestLoadCancellationPort();
     if (!passed) return 1;
     std::cout << "music session lifecycle behavior passed\n";

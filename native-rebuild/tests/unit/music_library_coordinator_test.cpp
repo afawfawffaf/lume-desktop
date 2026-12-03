@@ -44,6 +44,7 @@ struct Fixture {
             [this](std::size_t offset, std::size_t limit) {
                 operations.push_back("page:" + std::to_string(offset) + ":" + std::to_string(limit)); return accepted;
             },
+            {},
             [this](std::string id) { operations.push_back("remove:" + id); return accepted; },
             [this](std::string id, Action action) {
                 operations.push_back("request:" + id + ":" + std::to_string(static_cast<int>(action))); return accepted;
@@ -129,6 +130,26 @@ void ProjectionAndMonotonicState() {
     Expect(f.messages.size() == 4, "an empty worker result does not generate a page message");
 }
 
+void SyncResultSurvivesLibraryRefresh() {
+    std::vector<Json> messages;
+    std::string selected;
+    bool busy=false;
+    Coordinator coordinator(false,{}, {},[&](const std::wstring& state){messages.push_back(Json::parse(state));},
+        {{},{},{},{},[&]{return busy;},[&](const std::string& id){selected=id;}});
+    ui::MusicLibraryCommand command;command.action="sync-lx-lyrics";command.id="default";
+    coordinator.Command(command);
+    Expect(selected=="default","lyric-only routes without an available library root");
+    busy=true;selected.clear();coordinator.Command(command);
+    Expect(selected.empty()&&messages.back()["error"]=="busy","second sync is refused");
+    const Json active={{"active",true},{"stage","lyrics"},{"done",0},{"total",2}};
+    coordinator.SetSyncState(active);
+    Expect(messages.back()["error"]=="","new sync clears stale errors");
+    Json finished=active;finished["active"]=false;finished["result"]={{"saved",1},{"missing",1}};
+    coordinator.SetSyncState(finished);
+    Result refresh;refresh.state=Wide(Page());coordinator.Process({refresh});
+    Expect(messages.back()["sync"]==finished,"library import refresh retains lyric result");
+}
+
 void RestorationAndPlaybackOrder() {
     Fixture f;
     music::MusicSnapshot snapshot; snapshot.session = 18; snapshot.position = 7.5;
@@ -174,6 +195,6 @@ void RestorationAndPlaybackOrder() {
 }
 
 int main() {
-    CommandOwnershipAndFailure(); ProjectionAndMonotonicState(); RestorationAndPlaybackOrder();
+    CommandOwnershipAndFailure(); ProjectionAndMonotonicState(); RestorationAndPlaybackOrder(); SyncResultSurvivesLibraryRefresh();
     std::cout << "PASS music library request, page projection, restoration and playback coordination\n";
 }

@@ -1,0 +1,154 @@
+"""Offline LX sync regressions; never reads the user's database or downloads audio."""
+import base64
+import importlib.util
+import io
+import json
+import os
+import subprocess
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('lxsync', Path(__file__).parents[2] / 'tools/lxsync.py')
+lx = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lx)
+
+
+class LyricsSyncTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='lume-lx-test-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.audio = self.root / 'Song - Singer.mp3'
+        self.audio.write_bytes(b'audio unchanged')
+        self.lrc = self.audio.with_suffix('.lrc')
+        lx.done = lx.total = 0
+        lx.failed_titles.clear()
+        self.network = patch.object(lx.urllib.request, 'urlopen', side_effect=AssertionError('unexpected network'))
+        self.network.start()
+        self.addCleanup(self.network.stop)
+
+    def lookup(self, candidates, text='[01:01.20]words\n'):
+        calls = []
+        def respond(request, **kwargs):
+            calls.append(request.full_url)
+            payload = {'candidates': candidates} if len(calls) == 1 else {
+                'content': base64.b64encode(text.encode()).decode()}
+            return io.BytesIO(json.dumps(payload).encode())
+        with patch.object(lx.urllib.request, 'urlopen', side_effect=respond):
+            result = lx.fetch_lyric({}, 'Song', 'Singer', 180)
+        return result, calls
+
+    def test_rejects_cover_live_and_wrong_duration(self):
+        for changes in ({'singer': 'Cover Singer'}, {'song': 'Song (Live)'}, {'duration': 220000}):
+            candidate = dict(song='Song', singer='Singer', duration=180000, id='1', accesskey='key')
+            candidate.update(changes)
+            result, calls = self.lookup([candidate])
+            self.assertIsNone(result)
+            self.assertEqual(len(calls), 1)
+
+    def test_accepts_matching_recording_with_first_line_after_minute(self):
+        result, calls = self.lookup([dict(song='Song', singer='Singer', duration=182000, id='1', accesskey='key')])
+        self.assertIn('[01:01.20]', result)
+        self.assertEqual(len(calls), 2)
+
+    def test_repairs_empty_and_invalid_lrc(self):
+        for text in ('', 'not timed', '[00:00.00]'):
+            self.lrc.write_text(text)
+            with patch.object(lx, 'fetch_lyric', return_value='[00:01]repaired'):
+                self.assertEqual(lx.sync_lyrics(str(self.audio), {}, {}, 'Song', 'Singer', 180), 'saved')
+            self.assertIn('repaired', self.lrc.read_text())
+        self.assertEqual(self.audio.read_bytes(), b'audio unchanged')
+
+    def test_preserves_valid_user_lyrics_and_common_encodings(self):
+        for encoding in ('utf-8', 'utf-16', 'gb18030'):
+            content = '[00:01]自己的歌词'.encode(encoding)
+            self.lrc.write_bytes(content)
+            self.assertEqual(lx.sync_lyrics(str(self.audio), {'lyric': '[00:01]other'}, {}, 'Song', 'Singer', 180), 'present')
+            self.assertEqual(self.lrc.read_bytes(), content)
+
+    def test_preserves_word_translation_romanization_sidecars(self):
+        cached = {'lyric': '[00:01]hello', 'lxlyric': '[00:01]<0,500>hel<500,500>lo',
+                  'tlyric': '[00:01]你好', 'rlyric': '[00:01]ni hao'}
+        self.assertEqual(lx.sync_lyrics(str(self.audio), cached, {}, 'Song', 'Singer', 180), 'saved')
+        for kind, ext in [('lxlyric', '.lx.lrc'), ('tlyric', '.t.lrc'), ('rlyric', '.r.lrc')]:
+            self.assertEqual(self.audio.with_suffix(ext).read_text(encoding='utf8').strip(), cached[kind])
+
+    def test_can_derive_plain_lrc_from_word_cache(self):
+        self.assertEqual(lx.sync_lyrics(str(self.audio), {'lxlyric': '[00:01]<0,500>hello'}, {}, 'Song', 'Singer', 180), 'saved')
+        self.assertEqual(self.lrc.read_text().strip(), '[00:01]hello')
+
+    def test_missing_and_write_failure_have_distinct_results(self):
+        with patch.object(lx, 'fetch_lyric', return_value=None):
+            self.assertEqual(lx.sync_lyrics(str(self.audio), {}, {}, 'Song', 'Singer', 180), 'missing')
+        with patch.object(lx, 'atomic_text', side_effect=PermissionError('fixture')):
+            self.assertEqual(lx.sync_lyrics(str(self.audio), {'lyric': '[00:01]hello'}, {}, 'Song', 'Singer', 180), 'failed')
+
+    def test_atomic_replace_failure_preserves_original_and_cleans_temporary(self):
+        self.lrc.write_bytes(b'original')
+        with patch.object(lx.os, 'replace', side_effect=PermissionError('fixture')):
+            with self.assertRaises(PermissionError):
+                lx.atomic_text(str(self.lrc), '[00:01]new')
+        self.assertEqual(self.lrc.read_bytes(), b'original')
+        self.assertEqual(list(self.root.glob('.lume-lyrics-*')), [])
+
+    def test_lyrics_only_main_uses_source_cache_without_resolver_or_audio_changes(self):
+        db = self.root / 'lx.db'
+        with sqlite3.connect(db) as conn:
+            conn.executescript('CREATE TABLE my_list_music_info(id TEXT,listId TEXT,name TEXT,singer TEXT,source TEXT,interval TEXT,meta TEXT);'
+                               'CREATE TABLE lyric(id TEXT,source TEXT,type TEXT,text TEXT);')
+            conn.executemany('INSERT INTO my_list_music_info VALUES(?,?,?,?,?,?,?)', [
+                ('1','list','Song','Singer','kg','03:00','{}'),
+                ('2','list','Missing','Singer','kg','03:00','{}')])
+            for source, text in [('qq','[00:01]wrong source'),('kg','[00:01]right source')]:
+                conn.execute('INSERT INTO lyric VALUES(?,?,?,?)',('1',source,'lyric',base64.b64encode(text.encode()).decode()))
+        conn.close()
+        output = []
+        with patch.object(lx, 'db_path', return_value=str(db)), patch.object(lx, 'load_config', return_value={}), \
+             patch.object(lx, 'emit', side_effect=lambda prefix, value: output.append((prefix, value))), \
+             patch.object(sys, 'argv', ['lxsync', '--lyrics-only', '--list', 'list', '--out', str(self.root)]), \
+             patch.object(lx, 'resolve', side_effect=AssertionError('audio resolution forbidden')), \
+             patch.object(lx, 'convert', side_effect=AssertionError('audio conversion forbidden')):
+            self.assertEqual(lx.main(), 0)
+        result = output[-1][1]
+        self.assertEqual(result['lyrics'], dict(saved=1,present=0,missing=0,failed=0,skipped=1))
+        self.assertIn('right source', self.lrc.read_text())
+        self.assertEqual(self.audio.read_bytes(), b'audio unchanged')
+        self.assertFalse((self.root / 'Missing - Singer.mp3').exists())
+
+    def test_portable_cli_default_playlist_and_unicode_database_path(self):
+        db = self.root / 'LX 中文 # portable.db'
+        conn = sqlite3.connect(db)
+        conn.executescript('CREATE TABLE my_list(id TEXT,name TEXT);'
+            'CREATE TABLE my_list_music_info(id TEXT,listId TEXT,name TEXT,singer TEXT,source TEXT,interval TEXT,meta TEXT);'
+            'CREATE TABLE lyric(id TEXT,source TEXT,type TEXT,text TEXT);')
+        conn.execute('INSERT INTO my_list_music_info VALUES(?,?,?,?,?,?,?)',('1','default','Song','Singer','kg','03:00','{}'))
+        conn.execute('INSERT INTO lyric VALUES(?,?,?,?)',('1','kg','lyric',base64.b64encode(b'[00:01]cached').decode()))
+        conn.commit();conn.close()
+        environment={**os.environ,'PATH':'','APPDATA':str(self.root / 'empty profile')}
+        helper=os.environ.get('LUME_LX_SYNC_HELPER',lx.__file__)
+        config=self.root / 'isolated-config.json'
+        config.write_text('{}',encoding='utf8')
+        command=[sys.executable,'-I','-B',helper,'--config',str(config),'--db',str(db),'--out',str(self.root)]
+        listed=subprocess.run(command+['--list-playlists'],capture_output=True,encoding='utf8',env=environment,timeout=15)
+        self.assertEqual(listed.returncode,0,listed.stderr+listed.stdout)
+        self.assertEqual(json.loads(listed.stdout.split('LVLISTS ',1)[1])['lists'][0]['id'],'default')
+        synced=subprocess.run(command+['--lyrics-only'],capture_output=True,encoding='utf8',env=environment,timeout=15)
+        self.assertEqual(synced.returncode,0,synced.stderr+synced.stdout)
+        result=json.loads(synced.stdout.rsplit('LVEND ',1)[1])
+        self.assertEqual(result['lyrics']['saved'],1)
+        self.assertEqual(self.lrc.read_text().strip(),'[00:01]cached')
+        self.assertEqual(self.audio.read_bytes(),b'audio unchanged')
+
+    def test_malformed_online_responses_are_missing_lyrics(self):
+        for payload in (None,[],{'candidates':'bad'},{'candidates':[None,{'song':None,'singer':[]}]}):
+            with patch.object(lx.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps(payload).encode())):
+                self.assertIsNone(lx.fetch_lyric({'qualitys':42},'Song','Singer',180))
+
+
+if __name__ == '__main__':
+    unittest.main()

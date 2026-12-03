@@ -94,3 +94,12 @@ add_custom_target(lume-taskbar-assets ALL
     -DTASKBAR_DESTINATION=${CMAKE_BINARY_DIR}/taskbar-runtime
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageTaskbar.cmake)
 add_dependencies(LumeShell lume-taskbar-assets)
+
+# Part of every Shell build and installer, including clean machines without Python.
+add_custom_target(lume-lx-sync-assets ALL
+  COMMAND ${CMAKE_COMMAND}
+    -DLX_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}
+    -DLX_DESTINATION=${CMAKE_BINARY_DIR}
+    -DLX_CACHE=${CMAKE_CURRENT_SOURCE_DIR}/../build-artifacts/dependencies/lx-python
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageLxSync.cmake)
+add_dependencies(LumeShell lume-lx-sync-assets)
