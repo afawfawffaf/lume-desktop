@@ -18,6 +18,8 @@
 
 ---
 
+> **项目来源与维护者**：本仓库是基于 [Lume 上游项目](https://github.com/HloongDev/lume-desktop) 开发的衍生版本，由 [@afawfawffaf](https://github.com/afawfawffaf) 维护。上游原作者与第三方贡献者保留各自代码及资源的版权；本仓库的维护者负责后续改进与发布，不代表上游官方。详细来源、基线和改动记录见 [来源与贡献说明](PROVENANCE.md)。
+
 Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时间和待办，在灵动岛切换歌曲，从 Dock 打开常用应用，也可以让歌词浮在正在播放的壁纸上。
 
 你可以只开一个时钟，也可以搭配一整套桌面布局。组件按需启用，位置、样式和显示方式由你选择。
@@ -140,6 +142,20 @@ cmake --build --preset windows-release
 
 仓库包含客户端源码，不包含账号、壁纸目录、下载与更新等服务端实现。构建客户端不会同时部署这些服务。
 
+## 来源与本仓库的改进
+
+桌面框架、壁纸、Dock、灵动岛、桌面组件与音乐等基础能力来自 Lume 上游；歌词样式、音乐视觉效果及其他依赖的来源另见 [THIRD-PARTY.md](THIRD-PARTY.md)。上面的功能介绍描述当前版本的使用体验，不表示所有功能均由本仓库原创。
+
+本仓库在这些基础上进行了以下改进：
+
+- **灵动岛交互**：扩展剪贴板历史与文件暂存，改进分页、固定、单项移除和失效文件提示，修正紧凑歌词常驻行为。
+- **音乐卡片与背景**：修复自选背景在不同歌词样式中的呈现，接入 Lume 本地壁纸，并保留复用样式原有的视觉效果。
+- **全屏桌面歌词**：增加全屏与还原交互，修复透明窗口遮挡 Dock 点击的问题。
+- **独立组件显示控制**：单独保存全屏歌词下的组件显示选择，不覆盖组件原有设置。
+- **验证与发布流程**：补充相关原生、前端和浏览器测试，完善本地安装备份、替换与启动校验。
+
+对应提交和实现位置见 [PROVENANCE.md](PROVENANCE.md)。
+
 ## 反馈与贡献
 
 欢迎通过 [Issues](https://github.com/afawfawffaf/lume-desktop/issues) 报告问题或提出建议，也欢迎提交 Pull Request。
@@ -156,7 +172,9 @@ cmake --build --preset windows-release
 
 Copyright (C) 2026 Lume 作者。
 
-Lume 自身代码以 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布，完整条款见 [LICENSE](LICENSE)。第三方代码与资源保留各自许可；来源、许可和再分发说明见 [THIRD-PARTY.md](THIRD-PARTY.md) 及对应目录的许可文件。
+以上保留上游版权声明。本仓库由 [@afawfawffaf](https://github.com/afawfawffaf) 维护，后续修改的记录见 [来源与贡献说明](PROVENANCE.md) 和 Git 历史；原有版权声明与署名继续保留。
+
+本衍生版本沿用 **GNU Affero General Public License v3.0（AGPL-3.0）**，完整条款见 [LICENSE](LICENSE)。第三方代码与资源保留各自许可；来源、许可和再分发说明见 [THIRD-PARTY.md](THIRD-PARTY.md) 及对应目录的许可文件。
 
 特别感谢 Folia Major 提供的歌词、音乐视觉效果与相关实现，Mineradio 的星河粒子效果，以及 TranslucentTB、mpv、Three.js、PixiJS、React 等开源项目。
 
