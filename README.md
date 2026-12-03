@@ -120,6 +120,10 @@ Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时
 - WebView2 界面需要 Microsoft Edge WebView2 Runtime。
 - 动态壁纸需要 mpv 运行时。上述旧版便携包不含 `mpv.exe`，相关补充方式以其发布说明为准。
 
+大多数 Windows 10 / 11 电脑已经安装 WebView2 Runtime。如果启动 Lume 后界面空白、无法加载，
+或系统提示缺少 WebView2，请打开[微软 WebView2 官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)，
+下载并安装 **Evergreen Standalone Installer · x64**。安装完成后重新运行 `LumeLauncher.exe`；仍无法加载时重启一次电脑。
+
 ### 第一次打开，建议这样体验
 
 1. **先设置壁纸。** 选择喜欢的背景，确定桌面的整体风格。

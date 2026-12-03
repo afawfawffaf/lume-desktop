@@ -1,0 +1,8 @@
+.requirement{display:flex;gap:16px;margin-top:18px;padding:20px 22px;border:1px solid #dfe4ed;border-radius:18px;background:#ffffffa3;backdrop-filter:blur(12px)}
+.requirement-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:11px;color:#fff;background:linear-gradient(135deg,#1689d8,#1768ee);font-weight:850}
+.requirement h2{margin:1px 0 7px;font-size:1rem;letter-spacing:-.01em}
+.requirement p{margin:0 0 8px;color:#697282;font-size:.9rem;line-height:1.65}
+.requirement a{font-size:.9rem;font-weight:700;text-decoration:none}
+.requirement a:hover{text-decoration:underline}
+@media(max-width:720px){.requirement{padding:18px}.requirement p{font-size:.88rem}}
+@media(prefers-color-scheme:dark){.requirement{background:#181c23b8;border-color:#323844}.requirement p{color:#a8afbc}}
