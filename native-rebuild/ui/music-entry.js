@@ -62,9 +62,18 @@ export function createMusicRuntime({
     // 只会干扰本地操作 —— 本地页的搜索早就改走本地了。
     onError:()=>{},
   });
+  let lastResolverStatus='';
   const musicLibrary=createMusicLibrary({
     send:(action,fields)=>bridge.musicLibrary(action,fields),
-    onChange:()=>refreshMusicLibrary(),
+    onChange:()=>{
+      refreshMusicLibrary();
+      const status=musicLibrary.state.resolverStatus;
+      if(status===lastResolverStatus)return;
+      lastResolverStatus=status;
+      if(status==='saved')showNotice?.('格式正确，解析服务地址已保存');
+      else if(status==='cleared')showNotice?.('已清除音频解析服务');
+      else if(status==='failed')showNotice?.('解析服务地址保存失败');
+    },
     onError:error=>showNotice?.(lxSyncError(error)),
   });
   const musicDesktop=createMusicDesktop({

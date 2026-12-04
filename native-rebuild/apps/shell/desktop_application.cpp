@@ -882,6 +882,49 @@ struct DesktopApplication::State {
             if(folder)CoTaskMemFree(folder);
         }
     }
+    std::filesystem::path LxSyncConfigPath() {
+        const auto root=lume::platform::windows::GetUserDataRootPath();
+        return root.empty() ? std::filesystem::path{} : std::filesystem::u8path(root)/L"lxsync-config.json";
+    }
+    std::string ReadLxResolver() {
+        try {
+            auto path=LxSyncConfigPath();
+            if(!path.empty()) {
+                std::ifstream input(path,std::ios::binary);
+                const auto json=nlohmann::json::parse(input,nullptr,false);
+                if(json.is_object()&&json.contains("resolver")&&json["resolver"].is_string())
+                    return json["resolver"].get<std::string>();
+            }
+            // One-time compatibility with portable builds that stored this
+            // file beside lxsync.py before the setting existed.
+            ResolveLxSyncPaths();
+            path=lxSyncScript.empty()?std::filesystem::path{}:std::filesystem::path(lxSyncScript).parent_path()/L"lxsync-config.json";
+            std::ifstream legacy(path,std::ios::binary);
+            const auto json=nlohmann::json::parse(legacy,nullptr,false);
+            return json.is_object()&&json.contains("resolver")&&json["resolver"].is_string()
+                ? json["resolver"].get<std::string>():std::string{};
+        } catch(...) { return {}; }
+    }
+    bool SaveLxResolver(const std::string& resolver) {
+        try {
+            if(!resolver.empty() && (resolver.size()>2048 || resolver.find("{id}")==std::string::npos ||
+                (resolver.rfind("https://",0)!=0 && resolver.rfind("http://",0)!=0)))return false;
+            const auto path=LxSyncConfigPath();
+            if(path.empty())return false;
+            nlohmann::json json=nlohmann::json::object();
+            { std::ifstream input(path,std::ios::binary); const auto existing=nlohmann::json::parse(input,nullptr,false);
+              if(existing.is_object())json=existing; }
+            // Keep an explicit empty value so clearing the setting does not
+            // resurrect a legacy config beside the executable on next start.
+            json["resolver"]=resolver;
+            const auto temporary=path.wstring()+L".tmp";
+            { std::ofstream output(temporary,std::ios::binary|std::ios::trunc); if(!output)return false; output<<json.dump(2)<<'\n'; }
+            std::error_code error;
+            std::filesystem::rename(temporary,path,error);
+            if(error){std::filesystem::remove(path,error);error.clear();std::filesystem::rename(temporary,path,error);}
+            return !error;
+        } catch(...) { return false; }
+    }
     // Native pickers keep local paths out of the web bridge; portable LX is supported.
     std::wstring PickLxPath(bool folder,const wchar_t* title) {
         IFileOpenDialog* dialog=nullptr;
@@ -984,6 +1027,8 @@ struct DesktopApplication::State {
         // 歌单 id 来自 LX 数据库，只含字母数字和下划线，拼进命令行是安全的；
         // 仍然做一次白名单校验，避免任何意外字符破坏参数分隔。
         std::wstring extra=L" --db \""+lxSyncDatabase+L"\"";
+        const auto config=LxSyncConfigPath();
+        if(!config.empty())extra+=L" --config \""+config.wstring()+L"\"";
         if(lyricsOnly)extra+=L" --lyrics-only";
         if(!listId.empty()) {
             if(listId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) {
@@ -1627,7 +1672,9 @@ struct DesktopApplication::State {
             [this]{ImportFolder();},
             [this]{return lxSync.Running();},
             [this](const std::string& id){StartLxSync(id,true);},
-            [this]{ChooseLxSyncFolder();}
+            [this]{ChooseLxSyncFolder();},
+            [this]{return ReadLxResolver();},
+            [this](const std::string& value){return SaveLxResolver(value);}
         }};
     MusicPreferencesSession musicPreferences;
     MusicFontAssetSession musicFonts;

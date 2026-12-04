@@ -13,6 +13,9 @@ struct MusicLibraryCommand {
     std::size_t limit = 100;
     // 本 fork：大小写不敏感的子串，由本机在整库上匹配，而不只是当前这一页。
     std::string query;
+    // User-configured LX audio resolver URL template. It stays on the local
+    // machine and is persisted beside lxsync.py.
+    std::string resolver;
     bool visible = false;
 };
 

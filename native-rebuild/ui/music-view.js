@@ -16,7 +16,7 @@ import {musicTrackLiked,canLikeMusicTrack} from './music-online.js';
 const NAVS = ["recommendations", "albums", "favorites", "recent", "local", "playlists"];
 const SCROLLERS = "[data-music-home-content], [data-music-home-sidebar], [data-music-scroll], .MusicContent, .MusicMain, .MusicPanelBody, .MusicPlayerPanel, .MusicPlaylistItems, .MusicSettingsBody, [data-music-font-list]";
 const FOCUS_KEYS = ["id", "data-music-search", "data-music-list-search", "data-music-progress", "data-music-rail-search", "data-music-rail-tab", "data-music-rail-playlist",
-  "data-music-action", "data-music-quality-trigger", "data-music-quality-option", "data-music-nav", "data-music-playlist", "data-music-playlist-group", "data-music-online-provider", "data-music-provider-open", "data-music-file-input", "data-music-panel-tab", "data-music-preference", "data-music-setting", "data-music-color-reset", "data-music-sonnet-color", "data-music-sonnet-reset", "data-music-background-action", "data-music-cover-copy", "data-music-font-search", "data-music-font-family", "data-music-font-trigger"];
+  "data-music-action", "data-music-quality-trigger", "data-music-quality-option", "data-music-nav", "data-music-playlist", "data-music-playlist-group", "data-music-online-provider", "data-music-provider-open", "data-music-file-input", "data-music-panel-tab", "data-music-preference", "data-music-setting", "data-music-color-reset", "data-music-sonnet-color", "data-music-sonnet-reset", "data-music-background-action", "data-music-cover-copy", "data-music-font-search", "data-music-font-family", "data-music-font-trigger", "data-music-lx-resolver"];
 const UNAVAILABLE = "\u97f3\u4e50\u64cd\u4f5c\u6682\u4e0d\u53ef\u7528";
 const IMPORT_FAILED = "\u65e0\u6cd5\u5bfc\u5165\u97f3\u4e50\u6587\u4ef6";
 const IMPORT_LIMIT = "\u4e00\u6b21\u6700\u591a\u5bfc\u5165 32 \u4e2a\u97f3\u4e50\u6587\u4ef6";
@@ -745,6 +745,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       if(button.disabled)return;
       if(button.dataset.action==='back')onDesktopBack?.();
       else if(button.hasAttribute('data-tab'))render({desktopTab:button.dataset.tab});
+      else if(button.dataset.musicAction==='save-lx-resolver') {
+        const field=surface.querySelector('[data-music-lx-resolver]'),value=field?.value.trim()||'';
+        if(value&&(!/^https?:\/\//i.test(value)||!value.includes('{id}'))){notice('地址必须以 http:// 或 https:// 开头并包含 {id}');field?.focus();return;}
+        if(localLibrary?.setLxResolver?.(value)!==true)notice('解析服务地址保存失败');
+      }
       else if(button.dataset.musicComponentToggle)onComponentToggle?.(button.dataset.musicComponentToggle);
       else if(desktopControls&&!desktopControls.state.pending)
         desktopControls.setEnabled(!desktopControls.state.enabled);
@@ -1362,6 +1367,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         button.disabled=replacement.disabled;
         button.setAttribute('aria-checked',replacement.getAttribute('aria-checked'));
       }
+      const resolver=surface.querySelector('[data-music-lx-resolver]');
+      const nextResolver=next.querySelector('[data-music-lx-resolver]');
+      if(resolver&&nextResolver&&resolver!==resolver.ownerDocument.activeElement)resolver.value=nextResolver.value;
       const status=surface.querySelector('.status'),nextStatus=next.querySelector('.status');
       if(status&&nextStatus) {
         status.textContent=nextStatus.textContent;status.hidden=nextStatus.hidden;

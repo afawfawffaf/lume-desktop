@@ -125,6 +125,23 @@ test('本地曲库发送失败退出pending，实际桥接不发送无效命令'
   assert.equal(bridge.musicLibrary('play',{id:'https://example.invalid'}),false);
   assert.equal(sent.length,1);
 });
+test('LX 解析服务地址可保存、清除并随原生快照恢复',()=>{
+  const resolver='https://resolver.example/{src}?id={id}&level={level}';
+  assert.equal(validMusicLibraryCommand('set-lx-resolver',{resolver}),true);
+  assert.equal(validMusicLibraryCommand('set-lx-resolver',{resolver,token:'secret'}),false);
+  assert.equal(validMusicLibraryCommand('set-lx-resolver',{resolver:'x'.repeat(2049)}),false);
+  const sent=[],library=createMusicLibrary({send:(action,fields)=>{sent.push({action,...fields});return true;}});
+  assert.equal(library.setLxResolver(resolver),true);
+  assert.deepEqual(sent.at(-1),{action:'set-lx-resolver',resolver});
+  assert.equal(library.state.resolverStatus,'saving');
+  assert.equal(library.receive({...page(1),lxResolver:resolver}),true);
+  assert.equal(library.state.lxResolver,resolver);
+  assert.equal(library.state.resolverStatus,'saved');
+  assert.equal(library.setLxResolver(''),true);
+  assert.deepEqual(sent.at(-1),{action:'set-lx-resolver',resolver:''});
+  assert.equal(library.receive({...page(2),lxResolver:''}),true);
+  assert.equal(library.state.resolverStatus,'cleared');
+});
 test('桌面开关由原生确认，失败和忙态不伪造成功',()=>{
   const sent=[],controls=createMusicDesktop({send:(action,fields)=>{sent.push({action,...fields});return true;}});
   assert.equal(validMusicDesktopMessage(desktop()),true);

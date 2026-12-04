@@ -24,6 +24,7 @@ export function validMusicLibraryCommand(action,fields) {
   if(action==='sync-lx'||action==='import-folder'||action==='list-lists'||action==='choose-lx-folder')return exact(fields,[]);
   // 本 fork：选定歌单后开始同步。
   if(action==='sync-lx-list'||action==='sync-lx-lyrics')return exact(fields,['id'])&&text(fields.id,128)&&fields.id.length>0;
+  if(action==='set-lx-resolver')return exact(fields,['resolver'])&&text(fields.resolver,2048);
   return ['play','enqueue','insertNext','remove'].includes(action)&&exact(fields,['id'])&&id(fields.id);
 }
 export function validMusicLibraryMessage(message) {
@@ -35,12 +36,14 @@ export function validMusicLibraryMessage(message) {
   const keys = [...base];
   if (message && Object.hasOwn(message, 'sync')) keys.push('sync');
   if (message && Object.hasOwn(message, 'lists')) keys.push('lists');
+  if (message && Object.hasOwn(message, 'lxResolver')) keys.push('lxResolver');
   const optionalSync = message?.sync === undefined || validLibrarySync(message.sync);
   // 歌单列表：{error?, lists:[{id,name,songs}]}
   const optionalLists = message?.lists === undefined || validLibraryLists(message.lists);
   return exact(message, keys) &&
     optionalSync &&
     optionalLists &&
+    (message.lxResolver===undefined||text(message.lxResolver,2048)) &&
     message.version===1&&message.type==='music-library-state'&&integer(message.revision,0,Number.MAX_SAFE_INTEGER)&&
     typeof message.loaded==='boolean'&&text(message.error,128)&&integer(message.total,0,4096)&&
     integer(message.offset,0,65536)&&integer(message.limit,1,4096)&&Array.isArray(message.tracks)&&
@@ -99,12 +102,14 @@ export function lxSyncError(error) {
     'invalid-lx-db':'LX 数据库版本不兼容或文件损坏', 'cancelled':'已取消选择',
     'output-unavailable':'音乐目录不可写，请选择其他文件夹',
     'folder-save-failed':'无法保存同步文件夹，请检查当前用户设置的写入权限',
+    'resolver-save-failed':'解析服务地址无效或无法保存，请检查地址格式和程序目录权限',
     'audio-name-conflict':'已有同名音频无法区分版本，已停止以避免重复下载；请先核对文件名',
     'invalid-audio-index':'音频同步记录损坏或不可写，已停止以避免重复下载；请检查目录权限并保留原记录',
     'unavailable':'同步暂不可用'})[error]||error;
 }
 export function createMusicLibrary({send,onChange,onError}={}) {
-  let state={tracks:[],total:0,offset:0,limit:PAGE_SIZE,loaded:false,error:'',pending:false,lists:null};
+  let state={tracks:[],total:0,offset:0,limit:PAGE_SIZE,loaded:false,error:'',pending:false,lists:null,lxResolver:'',resolverStatus:''};
+  let resolverRequest=null;
   let revision=-1,visible=false,disposed=false;
   const emit=()=>onChange?.({...state,tracks:[...state.tracks]});
   function post(action,fields={}) {
@@ -125,6 +130,14 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     chooseLxFolder:()=>post('choose-lx-folder'),
     syncLxList:id=>post('sync-lx-list',{id}),
     syncLxLyrics:id=>post('sync-lx-lyrics',{id}),
+    setLxResolver(resolver) {
+      if(disposed||!validMusicLibraryCommand('set-lx-resolver',{resolver}))return false;
+      resolverRequest=resolver;
+      state={...state,pending:true,error:'',resolverStatus:'saving'};emit();
+      try {if(send?.('set-lx-resolver',{resolver})===true)return true;}catch{}
+      resolverRequest=null;state={...state,pending:false,error:'unavailable',resolverStatus:'failed'};
+      emit();onError?.(state.error);return false;
+    },
     // 本 fork：每页 100 首，分页条固定在底部随时可点。
     page:(offset,query='')=>post('page',query?{offset,limit:PAGE_SIZE,query}:{offset,limit:PAGE_SIZE}),
     play:id=>post('play',{id}),
@@ -146,13 +159,21 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     receive(message) {
       if(disposed||!validMusicLibraryMessage(message)||message.revision<=revision)return false;
       revision=message.revision;
-      const {tracks,total,offset,limit,loaded,error,sync,lists}=message;
+      const {tracks,total,offset,limit,loaded,error,sync,lists,lxResolver}=message;
       // sync 存在时表示同步有进展：正在跑就保持 pending，页面据此禁用按钮。
       const pending=sync?sync.active===true:false;
       // lists 只在「读取歌单」这一轮出现；没有它时保留上一份，
       // 否则同步过程中的状态更新会把手上的选择框清空。
       const nextLists=lists===undefined?state.lists:lists;
-      state={tracks,total,offset,limit,loaded,error,pending,sync:sync??null,lists:nextLists??null};
+      let resolverStatus=state.resolverStatus;
+      if(resolverRequest!==null) {
+        if(error) {resolverStatus='failed';resolverRequest=null;}
+        else if(lxResolver!==undefined&&lxResolver===resolverRequest) {
+          resolverStatus=lxResolver?'saved':'cleared';resolverRequest=null;
+        }
+      }
+      state={tracks,total,offset,limit,loaded,error,pending:resolverRequest!==null||pending,sync:sync??null,lists:nextLists??null,
+        lxResolver:lxResolver===undefined?state.lxResolver:lxResolver,resolverStatus};
       emit();
       if(error)onError?.(error);
       return true;

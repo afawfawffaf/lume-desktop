@@ -25,6 +25,15 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
         else Failure("unavailable");
         return;
     }
+    if (command.action == "set-lx-resolver") {
+        if (!import_.setLxResolver || !import_.setLxResolver(command.resolver)) { Failure("resolver-save-failed"); return; }
+        auto json = state_;
+        json["lxResolver"] = command.resolver;
+        json["error"] = "";
+        const auto bytes = json.dump();
+        Publish(std::wstring(bytes.begin(), bytes.end()));
+        return;
+    }
     if (command.action == "sync-lx") {
         if (!import_.syncLx) { Failure("unavailable"); return; }
         // A running helper is refused rather than queued; the page shows busy.
@@ -48,7 +57,10 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     }
     if (!available_) { Failure("unavailable"); return; }
     bool accepted = false;
-    if (command.action == "snapshot") accepted = library_.page(0, 100);
+    if (command.action == "snapshot") {
+        if (import_.lxResolver) state_["lxResolver"] = import_.lxResolver();
+        accepted = library_.page(0, 100);
+    }
     else if (command.action == "page") {
         // 本 fork：带查询时在整库上匹配，不带时保持原来的页窗口语义。
         accepted = command.query.empty() ? library_.page(command.offset, command.limit)
@@ -92,6 +104,7 @@ void MusicLibraryCoordinator::Failure(const std::string& error) {
 void MusicLibraryCoordinator::Publish(const std::wstring& state) {
     auto json = nlohmann::json::parse(state);
     if (!json.contains("sync") && state_.contains("sync")) json["sync"] = state_["sync"];
+    if (!json.contains("lxResolver") && state_.contains("lxResolver")) json["lxResolver"] = state_["lxResolver"];
     json.erase("scope");
     json["type"] = "music-library-state";
     json["revision"] = ++revision_;

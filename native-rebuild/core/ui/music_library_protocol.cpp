@@ -5,7 +5,7 @@
 namespace lume::ui {
 std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view message) noexcept {
     try {
-        if (message.size() > 2048) return {};
+        if (message.size() > 4096) return {};
         bool invalid=false;
         std::set<std::string> keys;
         const auto json = nlohmann::json::parse(message.begin(),message.end(),
@@ -57,6 +57,12 @@ std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view me
             if (json.size() != 4 || !json.at("id").is_string()) return {};
             command.id = json.at("id").get<std::string>();
             if (command.id.empty() || command.id.size() > 128) return {};
+        } else if (command.action == "set-lx-resolver") {
+            if (json.size() != 4 || !json.at("resolver").is_string()) return {};
+            command.resolver = json.at("resolver").get<std::string>();
+            if (command.resolver.size() > 2048 || command.resolver.find_first_of("\r\n") != std::string::npos ||
+                command.resolver.find('\0') != std::string::npos)
+                return {};
         } else return {};
         return command;
     } catch (...) { return {}; }

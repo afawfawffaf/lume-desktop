@@ -39,6 +39,8 @@ public:
         std::function<bool()> syncRunning;
         std::function<void(const std::string&)> syncLxLyrics;
         std::function<void()> chooseLxFolder;
+        std::function<std::string()> lxResolver;
+        std::function<bool(const std::string&)> setLxResolver;
     };
     using Post = std::function<void(const std::wstring&)>;
 
