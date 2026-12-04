@@ -13,7 +13,7 @@ $commit = (& git -C $repository rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve source revision' }
 if (& git -C $repository status --porcelain) { throw 'Commit reviewed changes before producing a complete package' }
 $short = $commit.Substring(0, 8)
-$name = 'Lume-Complete-x64-1.1.3-' + $short
+$name = 'Lume-Complete-x64-1.1.4-' + $short
 $stage = Join-Path $output $name
 $zip = $stage + '.zip'
 if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)) { throw "Output already exists: $stage" }
@@ -59,7 +59,7 @@ foreach ($file in @('mpv-Copyright.txt','ffmpeg-COPYING.GPLv2','ffmpeg-COPYING.L
     Copy-Item -LiteralPath (Join-Path $dependencies $file) -Destination (Join-Path $runtimeLicenses $file)
 }
 @"
-Lume 1.1.3 Windows x64 完整便携版
+Lume 1.1.4 Windows x64 完整便携版
 
 解压全部文件后运行 LumeLauncher.exe。请勿只复制单个 EXE。
 本包已包含 mpv 动态壁纸运行时、任务栏运行时、WebView2 Loader 和 LX 歌词同步 Python 运行时。

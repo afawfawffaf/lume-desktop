@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createBridge} from "../bridge.js";
-import {initialMusicState, musicPage} from "../music.js";
+import {initialMusicState, musicPage, sortedLocalTracks} from "../music.js";
 import {mountMusicDrop} from "../music-drop.js";
 
 test("music page exposes a local import control and isolated drop zone", () => {
@@ -31,6 +31,35 @@ test("local tracks remain playable in the signed-out view", () => {
   for (const provider of ["netease", "qq", "kugou"]) {
     assert.match(home, new RegExp(`<button\\b[^>]*data-music-provider-open="${provider}"[^>]*>`));
   }
+});
+
+test("local sorting covers the whole library before paging", () => {
+  const tracks=Array.from({length:121},(_,index)=>({
+    id:`local-${index}`,title:`歌曲 ${String(120-index).padStart(3,'0')}`,
+    artist:`歌手 ${String(index%7).padStart(2,'0')}`,album:'',source:'',artwork:'',
+    duration:121-index,available:true,error:'',
+  }));
+  const library={signedIn:false,localTracks:tracks,localTotal:tracks.length,localLimit:4096,
+    localOffset:0,localLoading:false,localError:'',localMore:false};
+  const first=musicPage(initialMusicState(),{view:{nav:'local',localSort:'title',localPage:0},library});
+  const second=musicPage(initialMusicState(),{view:{nav:'local',localSort:'title',localPage:1},library});
+  assert.match(first,/歌曲 000/);
+  assert.doesNotMatch(first,/歌曲 120/);
+  assert.match(second,/歌曲 120/);
+  assert.match(second,/第 2 \/ 2 页 · 共 121 首/);
+  assert.equal(sortedLocalTracks(tracks,{localSort:'duration',localDesc:true})[0].duration,121);
+  const custom=tracks.map(track=>track.id).reverse();
+  assert.deepEqual(sortedLocalTracks(tracks,{localSort:'custom',localOrder:custom}).map(track=>track.id),custom);
+});
+
+test("local page is clamped when filtered results become shorter", () => {
+  const tracks=Array.from({length:121},(_,index)=>({id:`local-${index}`,title:index?'普通歌曲':'唯一匹配',
+    artist:'歌手',album:'',source:'',artwork:'',duration:index,available:true,error:''}));
+  const html=musicPage(initialMusicState(),{view:{nav:'local',localSort:'title',localPage:9,listQuery:'唯一'},
+    library:{signedIn:false,localTracks:tracks,localTotal:1,localLimit:4096,localOffset:0,
+      localLoading:false,localError:'',localMore:false}});
+  assert.match(html,/唯一匹配/);
+  assert.match(html,/第 1 \/ 1 页 · 共 1 首/);
 });
 
 test("local music files use WebView additional objects and the music dropzone command", () => {

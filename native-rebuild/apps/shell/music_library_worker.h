@@ -65,8 +65,8 @@ public:
     // Shutdown attempts to flush pending changes; Drain reports errors in state too.
     bool SaveQueue(music::MusicSnapshot snapshot, bool retry = false);
     bool Artwork(std::string id);
-    // Initially hidden. Visible pages lazily share one server, <=100 leases and
-    // <=16 MiB PNG bytes total (including the optional explicit Artwork request).
+    // Initially hidden. Visible pages lazily share one server, bounded by the
+    // library size and <=16 MiB PNG bytes total (including an explicit request).
     // State projects only lease URLs or empty artwork; off-page leases are revoked.
     // Hiding invalidates readers immediately and asynchronously releases all leases.
     void SetVisible(bool visible);

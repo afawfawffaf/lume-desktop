@@ -295,6 +295,26 @@ function trackTable(state, tracks, query='', {queue=false,rail=false,library={}}
       `<div class="MusicEmptyQueue">${term ? '没有匹配歌曲' : '暂无歌曲'}</div>`}</div>`;
 }
 
+export function sortedLocalTracks(tracks,view={}) {
+  const list=[...tracks];
+  const localSort=view.localSort||'title',localDesc=view.localDesc===true;
+  if(localSort==='custom') {
+    const order=Array.isArray(view.localOrder)?view.localOrder:[];
+    const rank=new Map(order.map((id,index)=>[id,index]));
+    const sorted=list.map((track,index)=>({track,index,rank:rank.has(track.id)?rank.get(track.id):Number.MAX_SAFE_INTEGER}))
+      .sort((a,b)=>a.rank-b.rank||a.index-b.index).map(entry=>entry.track);
+    return localDesc?sorted.reverse():sorted;
+  }
+  const compare={
+    title:(a,b)=>text(a.title).localeCompare(text(b.title),'zh-Hans-CN'),
+    artist:(a,b)=>text(a.artist).localeCompare(text(b.artist),'zh-Hans-CN')||text(a.title).localeCompare(text(b.title),'zh-Hans-CN'),
+    album:(a,b)=>text(a.album).localeCompare(text(b.album),'zh-Hans-CN')||text(a.title).localeCompare(text(b.title),'zh-Hans-CN'),
+    duration:(a,b)=>(a.duration||0)-(b.duration||0),added:()=>0,
+  }[localSort];
+  if(compare)list.sort(compare);
+  return localDesc?list.reverse():list;
+}
+
 function homeContent(state, view, library) {
   const isLocal = !view.search && view.nav === 'local';
   if (!isLocal && !library.signedIn && !view.search) return guestState(library);
@@ -312,51 +332,27 @@ function homeContent(state, view, library) {
   // 都塞进列表里，选项翻倍还容易选错。
   const localSort = (isLocal && view.localSort) || 'title';
   const localDesc = isLocal && view.localDesc === true;
-  const visible = (() => {
-    const list = [...filtered];
-    if (!isLocal) return list;
-    if (localSort === 'custom') {
-      const order = Array.isArray(view.localOrder) ? view.localOrder : [];
-      const rank = new Map(order.map((id, index) => [id, index]));
-      // 不在 order 里的（新导入的歌）排在后面，保持原有相对次序。
-      const sorted = list
-        .map((track, index) => ({ track, index, rank: rank.has(track.id) ? rank.get(track.id) : Number.MAX_SAFE_INTEGER }))
-        .sort((a, b) => a.rank - b.rank || a.index - b.index)
-        .map(entry => entry.track);
-      return localDesc ? sorted.reverse() : sorted;
-    }
-    const compare = {
-      title: (a, b) => text(a.title).localeCompare(text(b.title), 'zh-Hans-CN'),
-      artist: (a, b) => text(a.artist).localeCompare(text(b.artist), 'zh-Hans-CN') ||
-        text(a.title).localeCompare(text(b.title), 'zh-Hans-CN'),
-      album: (a, b) => text(a.album).localeCompare(text(b.album), 'zh-Hans-CN') ||
-        text(a.title).localeCompare(text(b.title), 'zh-Hans-CN'),
-      duration: (a, b) => (a.duration || 0) - (b.duration || 0),
-      // 加入时间：曲库本身是扫描顺序，保持原序即可。
-      added: () => 0,
-    }[localSort];
-    if (!compare) return list;
-    list.sort(compare);
-    return localDesc ? list.reverse() : list;
-  })();
-  const first = visible.find(track=>track.available!==false&&!(onlineTrack(track)&&musicMembershipBlocked(library,track.membershipBadge)));
+  const allVisible=isLocal?sortedLocalTracks(filtered,view):[...filtered];
+  const first = allVisible.find(track=>track.available!==false&&!(onlineTrack(track)&&musicMembershipBlocked(library,track.membershipBadge)));
   const favoriteCover = (view.nav==='favorites'||collection?.isLiked===true) &&
     (tracks[0] || collection);
   const firstIndex = state.queue.findIndex(track=>track.id===first?.id);
   const local=isLocal&&Array.isArray(library.localTracks);
   const loading=isLocal?library.localLoading:library.loading;
   const error=isLocal?library.localError:library.error;
-  const offset=(isLocal?library.localOffset:library.offset)||0;
-  const limit=isLocal?library.localLimit||50:50;
+  const limit=isLocal?100:50;
+  const pageTotal=isLocal?Math.max(1,Math.ceil(allVisible.length/limit)):1;
+  const localPage=Math.max(0,Math.min(pageTotal-1,Number.isSafeInteger(view.localPage)?view.localPage:0));
+  const offset=isLocal?localPage*limit:(library.offset||0);
+  const visible=isLocal?allVisible.slice(offset,offset+limit):allVisible;
   const headerArtwork = favoriteCover ? artwork(favoriteCover,'MusicPlaylistArtwork','heart') : '';
   // 本 fork：本地列表显示曲库总数，不是当前页的条数。
   // 之前用 visible.length，一页 100 首时标题就永远显示「歌曲 100」。
-  const songCount = local ? (library.localTotal || visible.length) : visible.length;
+  const songCount = local ? allVisible.length : visible.length;
   // 本 fork：分页条放到列表顶部并固定，滚到哪里都能翻页。
   // 文案改成「第 1 / 2 页 · 共 112 首」，避免把歌曲数误读成页数。
   const pageSize = limit || 100;
   const pageIndex = Math.floor(offset / pageSize) + 1;
-  const pageTotal = Math.max(1, Math.ceil((library.localTotal || 0) / pageSize));
   // 本 fork：排序选择器放在分页条左侧，右边跟一个正序／倒序切换按钮。
   const sortOptions = [
     ['title', '歌名'],
@@ -373,7 +369,7 @@ function homeContent(state, view, library) {
   // 先定义 sortPicker，pager 里会用到它 —— 反了就撞上 const 的暂时性死区，
   // 整个音乐页直接白屏。
   const pager = local
-    ? `<nav class="MusicPagination" aria-label="歌曲分页">${sortPicker}<span class="MusicPaginationCount">第 ${pageIndex} / ${pageTotal} 页 · 共 ${library.localTotal||0} 首</span>${control('local-previous','上一页','back',{disabled:!offset||loading})}${control('local-more','下一页','forward',{disabled:!library.localMore||loading})}</nav>`
+    ? `<nav class="MusicPagination" aria-label="歌曲分页">${sortPicker}<span class="MusicPaginationCount">第 ${pageIndex} / ${pageTotal} 页 · 共 ${allVisible.length} 首</span>${control('local-previous','上一页','back',{disabled:!offset||loading})}${control('local-more','下一页','forward',{disabled:pageIndex>=pageTotal||loading})}</nav>`
     : '';
   return `${recommended.length ? recommendations(recommended,library) : `<header class="MusicSectionHeader"><h1${headerArtwork?' style="display:flex;align-items:center;gap:10px"':''}>${headerArtwork}${escapeHtml(title)}</h1><div class="MusicSongTab">歌曲<span>${songCount}</span></div></header>`}
     <div class="MusicToolbar" data-music-home-toolbar><button class="MusicPrimaryButton" type="button" data-music-action="${localTrack(first)?'local-play':onlineTrack(first)?'online-play':'play-now'}" data-music-track="${escapeHtml(first?.id)}" data-music-index="${firstIndex}" ${!first || loading || error || !isLocal&&library.busy || firstIndex<0&&!localTrack(first)&&!onlineTrack(first) ? 'disabled' : ''}>${icon('play')}播放</button>

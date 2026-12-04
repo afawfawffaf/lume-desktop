@@ -77,7 +77,7 @@ void CommandOwnershipAndFailure() {
     command.action = "play"; f.coordinator.Command(command);
     command.action = "enqueue"; f.coordinator.Command(command);
     command.action = "insertNext"; f.coordinator.Command(command);
-    Expect(f.operations == std::vector<std::string>{"visible","page:0:100","page:90:2","remove:track",
+    Expect(f.operations == std::vector<std::string>{"visible","page:0:4096","page:90:2","remove:track",
         "request:track:" + std::to_string(static_cast<int>(Action::Play)),
         "request:track:" + std::to_string(static_cast<int>(Action::Enqueue)),
         "request:track:" + std::to_string(static_cast<int>(Action::InsertNext))},

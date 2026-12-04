@@ -59,7 +59,10 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     bool accepted = false;
     if (command.action == "snapshot") {
         if (import_.lxResolver) state_["lxResolver"] = import_.lxResolver();
-        accepted = library_.page(0, 100);
+        // The UI sorts the complete bounded library before slicing it into
+        // 100-song pages. Returning only the first page here makes every
+        // sort and the page count silently ignore the remaining songs.
+        accepted = library_.page(0, 4096);
     }
     else if (command.action == "page") {
         // 本 fork：带查询时在整库上匹配，不带时保持原来的页窗口语义。

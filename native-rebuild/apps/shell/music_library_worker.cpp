@@ -27,10 +27,10 @@ using Clock = std::chrono::steady_clock;
 using Action = MusicLibraryPlaybackAction;
 using Json = nlohmann::json;
 constexpr std::size_t kMaxRequests = 32;
-constexpr std::size_t kMaxPageArtwork = 100;
-// 本 fork：一页最多 100 首歌的封面。8 MB 不够用 —— 实测一个 109 首的曲库
-// 封面合计 9.6 MB，超出的部分会被静默清空，页面上那些行就只剩占位图标。
-// 取 16 MB，与旧版一致，仍能装下一整页。
+// The UI sorts the complete bounded library before paging. Keeping only the
+// first 100 native-order leases makes covers disappear after a client sort.
+constexpr std::size_t kMaxPageArtwork = music::kMaxLibraryTracks;
+// Keep an independent resident-byte ceiling even when more entries can lease.
 constexpr std::size_t kMaxArtworkBytes = 16 * 1024 * 1024;
 
 bool Id(std::string_view id) {

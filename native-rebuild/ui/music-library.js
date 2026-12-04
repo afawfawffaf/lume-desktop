@@ -1,5 +1,6 @@
 // 本 fork：本地列表每页多少首。
 const PAGE_SIZE=100;
+const LOAD_LIMIT=4096;
 const exact=(value,keys)=>value && typeof value==='object' && !Array.isArray(value) &&
   Object.keys(value).length===keys.length && keys.every(key=>Object.hasOwn(value,key));
 const integer=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
@@ -139,7 +140,9 @@ export function createMusicLibrary({send,onChange,onError}={}) {
       emit();onError?.(state.error);return false;
     },
     // 本 fork：每页 100 首，分页条固定在底部随时可点。
-    page:(offset,query='')=>post('page',query?{offset,limit:PAGE_SIZE,query}:{offset,limit:PAGE_SIZE}),
+    // Load the bounded local library once. The view sorts the whole result
+    // before slicing it into 100-song pages, so sorting never stops at a page.
+    page:(_offset,query='')=>post('page',query?{offset:0,limit:LOAD_LIMIT,query}:{offset:0,limit:LOAD_LIMIT}),
     play:id=>post('play',{id}),
     enqueue:(id,next=false)=>post(next?'insertNext':'enqueue',{id}),
     remove:id=>post('remove',{id}),

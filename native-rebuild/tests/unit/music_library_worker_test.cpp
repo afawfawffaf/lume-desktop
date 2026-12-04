@@ -500,8 +500,8 @@ int main() {
                 origins.insert(url.substr(0, url.find('/', 7)));
                 urls.insert(url);
             }
-            Check(urls.size() == 100 && origins.size() == 1,
-                "current page shares one server and caps leases at 100");
+            Check(urls.size() == 102 && origins.size() == 1,
+                "complete bounded page shares one server without a 100-cover cutoff");
             const auto firstUrl = page.at("tracks")[0].at("artwork").get<std::string>();
             const auto overlapUrl = page.at("tracks")[1].at("artwork").get<std::string>();
             DWORD galleryStatus = 0;

@@ -1,4 +1,4 @@
-import {initialMusicState, normalizeMusicState, musicCommand, musicPage, updateMusicPlayback} from "./music.js";
+import {initialMusicState, normalizeMusicState, musicCommand, musicPage, sortedLocalTracks, updateMusicPlayback} from "./music.js";
 import {lxSyncSummary} from './music-library.js';
 import {DEFAULT_MUSIC_VISUALIZER, mountMusicVisualizer, resolveMusicVisualizer} from "./music-visualizer.js";
 import {musicCollectionKey} from './music-collections.js';
@@ -31,7 +31,7 @@ const loadMaterial=async(surface,options)=>{
 const initialView = () => ({nav:"local", screen:"home", panel:"", query:"", search:"",
   listQuery:"", listSearchOpen:false, playlistGroup:"owned",visualizer:DEFAULT_MUSIC_VISUALIZER,panelTab:'globalSettings',
   // 本 fork：本地列表的排序方式与手动顺序。默认按歌名，拖过之后转自定义。
-  localSort:"title", localDesc:false, localOrder:null});
+  localSort:"title", localDesc:false, localOrder:null,localPage:0});
 function restoreViewState(saved, scrollPositions) {
   const view=initialView();
   if(!saved || typeof saved!=="object")return view;
@@ -698,6 +698,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     // 本 fork：本地列表只是整库上的一个页窗口，匹配必须交给本机去做，
     // 否则只能过滤当前这一页。
     if(view.nav==='local'&&localLibrary){
+      view={...view,localPage:0};
       scheduleLocalSearch();
       return;
     }
@@ -896,9 +897,8 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     else if(action==='local-remove'&&rowId)localLibrary?.remove(rowId);
     else if(action==='local-retry')localLibrary?.load();
     else if(action==='local-previous'||action==='local-more') {
-      const {offset=0,limit=50}=localLibrary?.state||{};
-      // 本 fork：翻页时带上当前搜索词，否则关键词会被丢掉。
-      localLibrary?.page(Math.max(0,offset+(action==='local-more'?limit:-limit)),view.listQuery.trim());
+      const pages=Math.max(1,Math.ceil((localLibrary?.state.tracks?.length||0)/100));
+      render({localPage:Math.max(0,Math.min(pages-1,(view.localPage||0)+(action==='local-more'?1:-1)))});
     } else if(action==='online-retry')online?.retry();
     else if(action==='account-home') {
       render({screen:'home',panel:'',nav:'recommendations',playlistId:'',query:'',search:'',listQuery:'',listSearchOpen:false});
@@ -943,7 +943,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     else if (action === "import-local") surface.querySelector("[data-music-file-input]")?.click();
     // 本 fork：正序／倒序切换按钮（不是 select，所以走 click 不是 change）。
     else if (button.matches?.('[data-music-local-desc]') || action === 'local-desc') {
-      render({ localDesc: !(view.localDesc === true) });
+      render({ localDesc: !(view.localDesc === true), localPage: 0 });
     }
     // 本 fork 新增：同步 LX 歌单。先读歌单列表，让用户挑一个再同步。
     else if (action === "sync-lx" || action === "sync-lx-lyrics") {
@@ -1040,9 +1040,12 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       window.removeEventListener('pointerup', finish);
       window.removeEventListener('pointercancel', finish);
       if (to === from) return;
-      const order = [...list.querySelectorAll('[data-music-track-id]')]
+      const pageOrder = [...list.querySelectorAll('[data-music-track-id]')]
         .map(node => node.dataset.musicTrackId);
-      render({ localSort: 'custom', localDesc: false, localOrder: order });
+      const all=sortedLocalTracks(localLibrary?.state.tracks||[],view).map(track=>track.id);
+      const start=(view.localPage||0)*100;
+      all.splice(start,pageOrder.length,...pageOrder);
+      render({ localSort: 'custom', localDesc: false, localOrder: all });
       notice('已切换为自定义排序');
     };
     window.addEventListener('pointermove', move);
@@ -1065,7 +1068,6 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       const value = target.value;
       if (!LOCAL_SORTS.includes(value)) return;
       render({ localSort: value, localOrder: value === 'custom' ? view.localOrder : null, localPage: 0 });
-      if (localLibrary && value !== 'custom') localLibrary.page(0, view.listQuery.trim());
       return;
     }
     if(target.matches('[data-music-volume]')) {

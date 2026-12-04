@@ -38,7 +38,7 @@ test('本地曲库独立分页和播放，拒绝旧快照，隐藏清除封面',
   assert.equal(library.receive(page()),false);
   assert.equal(library.play('local-1'),true);
   assert.deepEqual(sent.at(-1),{action:'play',id:'local-1'});
-  library.page(100);assert.equal(sent.at(-1).offset,100);
+  library.page(100);assert.deepEqual(sent.at(-1),{action:'page',offset:0,limit:4096});
   library.setVisible(false);
   const count=sent.length;library.setVisible(false);
   assert.equal(sent.length,count);
