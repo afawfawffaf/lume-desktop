@@ -44,13 +44,18 @@ test('music settings route only independent visibility commands and preserve con
       const {initialMusicState}=await import('/music.js');
       const {MUSIC_COMPONENTS,musicComponentControls,createMusicComponentControls}=await import('/music-component-controls.js');
       window.fixture=initialState();window.commands=[];
+      window.resolverCommands=[];
       window.originalState=JSON.stringify(fixture);
       window.controller=createMusicComponentControls({send:(...args)=>{commands.push(args);return true;},onChange:()=>owner?.updateDesktopControls()});
       window.owner=mountMusicView(document.querySelector('#content'),{snapshot:initialMusicState(),viewState:{screen:'desktop'},
         desktopControls:{state:{enabled:true,pending:false},setEnabled(){}},getComponentControls:()=>musicComponentControls(controller.state),
         onComponentToggle:id=>controller.toggle(id),
+        localLibrary:{state:{lxResolver:''},setLxResolver:value=>{resolverCommands.push(value);return true;}},
         createBackground:()=>({update(){},dispose(){}}),createEffects:()=>({update(){},dispose(){}})});
     });
+    await page.locator('[data-music-lx-resolver]').fill('https://resolver.example/{src}?id={id}&level={level}');
+    await page.locator('[data-music-action="save-lx-resolver"]').click();
+    assert.deepEqual(await page.evaluate(()=>resolverCommands),['https://resolver.example/{src}?id={id}&level={level}']);
     for(const item of MUSIC_COMPONENTS){
       const button=page.locator(`[data-music-component-toggle="${item.id}"]`);
       await button.click();

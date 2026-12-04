@@ -739,7 +739,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const target = targetOf(event);
     if (!owned(target)) return;
     if(view.screen==='desktop') {
-      const button=target.closest('[data-action="back"], [data-tab], [data-music-action="desktop-enabled"], [data-music-component-toggle]');
+      const button=target.closest('[data-action="back"], [data-tab], [data-music-action="desktop-enabled"], [data-music-action="save-lx-resolver"], [data-music-component-toggle]');
       if(!button)return;
       event.stopPropagation();
       if(button.disabled)return;
