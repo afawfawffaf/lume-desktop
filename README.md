@@ -12,7 +12,7 @@
 [![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)](#开发与构建)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
-[了解功能](#让桌面按你的习惯工作) · [开始使用](#开始使用) · [从源码构建](BUILDING.md) · [反馈问题](https://github.com/afawfawffaf/lume-desktop/issues)
+[**下载 Lume**](https://afawfawffaf.github.io/lume-desktop/) · [了解功能](#让桌面按你的习惯工作) · [开始使用](#开始使用) · [从源码构建](BUILDING.md) · [反馈问题](https://github.com/afawfawffaf/lume-desktop/issues)
 
 </div>
 
