@@ -371,7 +371,7 @@ if (-not $runtimeRoot.Equals($allowedRuntimeRoot, [StringComparison]::OrdinalIgn
     throw "Wallpaper runtime must remain under the repository validation directory: $runtimeRoot"
 }
 $runtimeExpectedHashes = @{
-    'mpv.exe' = '3BA74E88277E76E830967BEA421E63492A43603F6950858B1217CC57C2D1A4E5'
+    'mpv.exe' = '3EA89FE7A4284B25DFF3C72E1BDE83E27324C90CFC4A074FE679293D19EE7C85'
     'd3dcompiler_43.dll' = '4B074A3976399DC735484F5D43D04B519B7BDEE8AC719D9AB8ED6BD4E6BE0345'
 }
 foreach ($runtimeFile in $runtimeExpectedHashes.Keys) {
