@@ -30,7 +30,8 @@ struct FakeControls {
 }
 namespace lume::platform::windows {
 struct MusicDesktopControls::Impl {};
-MusicDesktopControls::MusicDesktopControls(HINSTANCE, CommandHandler command, WidgetHandler widget, WakeHandler)
+MusicDesktopControls::MusicDesktopControls(HINSTANCE, CommandHandler command, WidgetHandler widget, WakeHandler,
+                                            ExpandHandler)
     : impl_(std::make_unique<Impl>()) {
     fake = {};
     fake.command = std::move(command);
