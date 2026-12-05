@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$BuildDirectory = "$PSScriptRoot/../../../build-artifacts/native-rebuild/debug",
     [string]$OutputDirectory = "$PSScriptRoot/../../../build-artifacts/music-desktop-controls"
 )

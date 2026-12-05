@@ -177,6 +177,9 @@ target_compile_definitions(lume-almanac-view PRIVATE UNICODE _UNICODE WIN32_LEAN
 target_link_libraries(lume-almanac-view PUBLIC lume-widget-window)
 lume_enable_native_warnings(lume-almanac-view)
 target_include_directories(lume-performance-view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# windows.h now arrives via the shared PCH before <algorithm>; without
+# NOMINMAX its min/max macros break std::max/std::min below.
+target_compile_definitions(lume-performance-view PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-performance-view PUBLIC lume-widget-window lume-performance-runtime)
 lume_enable_native_warnings(lume-performance-view)
 

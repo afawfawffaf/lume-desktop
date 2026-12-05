@@ -1,10 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 
 const version = '1.1.6';
 const numericVersion = '1,1,6,0';
 const read = relative => fs.readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+
+test('PowerShell scripts with non-ASCII content carry a UTF-8 BOM', () => {
+  // Windows PowerShell 5.1 reads BOM-less files as ANSI/GBK, which garbles
+  // Chinese strings (release-note text, filenames) — see the 1.1.6 packaging
+  // incident. Any .ps1 containing non-ASCII bytes must declare a BOM so the
+  // parser picks UTF-8 regardless of the host's default codepage.
+  const roots = ['tools/release', 'tests/scripts'];
+  const scanned = [];
+  const hasBom = bytes => bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const hasNonAscii = bytes => bytes.some(b => b > 0x7f);
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) { walk(full); continue; }
+      if (!entry.name.toLowerCase().endsWith('.ps1')) continue;
+      const bytes = fs.readFileSync(full);
+      const relative = path.relative(new URL('../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), full).replaceAll('\\\\', '/');
+      scanned.push(relative);
+      if (hasNonAscii(bytes)) {
+        assert.ok(hasBom(bytes), `${relative} contains non-ASCII text but no UTF-8 BOM`);
+      }
+    }
+  };
+  for (const root of roots) walk(new URL(`../../${root}`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  assert.ok(scanned.length >= 5, `expected to scan the release/test scripts, found ${scanned.length}`);
+});
 
 test('build and update policy identify the 1.1.6 release', () => {
   assert.equal(read('CMakeLists.txt').match(/project\(LumeNativeRebuild VERSION ([\d.]+)/)?.[1], version);

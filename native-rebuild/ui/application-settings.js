@@ -110,6 +110,7 @@ const errorKeys={
   'update-response':'updateInvalid','update-too-large':'updateInvalid','update-redirect':'updateInvalid',
   'update-timeout':'updateTimeout','update-cancelled':'updateCancelled',
   'update-checksum':'updateInvalid','update-cache':'failure','update-installer':'failure','update-install-cancelled':'updateCancelled',
+  busy:'saving',
 };
 // 与原 SettingsWindow 相同的 Font Awesome 图标路径。
 const icon=(name,path,width=512)=>`<svg data-icon="${name}" viewBox="0 0 ${width} 512" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg>`;

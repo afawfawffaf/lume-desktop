@@ -1,4 +1,4 @@
-param([string]$Compiler = "g++", [switch]$LiveProbe, [switch]$LiveLyricsProbe, [switch]$LiveQQLyricsProbe)
+﻿param([string]$Compiler = "g++", [switch]$LiveProbe, [switch]$LiveLyricsProbe, [switch]$LiveQQLyricsProbe)
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "../../..")).Path
 $native = Join-Path $root "native-rebuild"
