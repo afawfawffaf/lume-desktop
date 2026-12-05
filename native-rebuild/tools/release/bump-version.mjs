@@ -49,6 +49,8 @@ const files = [
   'tests/unit/application_settings_service_test.cpp',
   'tests/unit/modal_preview.cpp',
   'tests/unit/update_presenter_test.cpp',
+  'tools/release/Package-CompletePortable.ps1',
+  'tools/release/Package-LxSyncUpdate.ps1',
 ];
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Version text only where it stands alone (not inside 11.0.8 or 1.0.80).

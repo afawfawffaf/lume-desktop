@@ -418,7 +418,14 @@ def convert(src):
                 '-metadata:s:v', 'title=Album cover',
                 '-metadata:s:v', 'comment=Cover (front)', '-disposition:v', 'attached_pic']
     cmd += ['-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', dest]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    # ffmpeg 不是 Lume 的依赖，客户的机器上经常没有。缺它时 subprocess 会在启动
+    # 之前就抛 FileNotFoundError（[WinError 2] 系统找不到指定的文件），异常一路
+    # 冒到 main()，整轮同步被判定为失败——歌其实已经全部下好了。转码只是可选
+    # 步骤，缺工具就保留原文件（m4a 原生端也能播），不要把整轮同步拖垮。
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+    except OSError:
+        return None
     if proc.returncode != 0 or not os.path.exists(dest) or os.path.getsize(dest) < 1024:
         if os.path.exists(dest):
             try:

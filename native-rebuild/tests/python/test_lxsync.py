@@ -240,6 +240,55 @@ class LyricsSyncTests(unittest.TestCase):
         self.assertEqual(self.audio.read_bytes(), b'audio unchanged')
         self.assertEqual(list(self.root.glob('.lume-cover-*')), [])
 
+    def test_missing_ffmpeg_leaves_audio_untouched_instead_of_aborting(self):
+        """A customer machine without ffmpeg must still finish the sync.
+
+        The download path converts m4a/aac to mp3 through ffmpeg. On a machine
+        that has no ffmpeg on PATH, subprocess raises FileNotFoundError
+        ([WinError 2] 系统找不到指定的文件) before the process even starts, so
+        nothing catches it: the helper dies and the page reports the whole sync
+        as incomplete even though every track already downloaded.
+        """
+        source = self.root / 'Convert Me.m4a'
+        source.write_bytes(b'\x00\x00\x00\x18ftypM4A ' + b'\x00' * 4096)
+        original = source.read_bytes()
+        with patch.object(lx.subprocess, 'run', side_effect=FileNotFoundError(2, '系统找不到指定的文件。')):
+            self.assertIsNone(lx.convert(str(source)))
+        self.assertEqual(source.read_bytes(), original, 'audio must survive an unavailable converter')
+        self.assertFalse((self.root / 'Convert Me.mp3').exists())
+
+    def test_missing_ffprobe_duration_probe_still_reports_zero(self):
+        source = self.root / 'Song - Singer.mp3'
+        with patch.object(lx.subprocess, 'run', side_effect=FileNotFoundError(2, '系统找不到指定的文件。')):
+            self.assertEqual(lx.audio_seconds(str(source)), 0.0)
+
+    def test_download_stage_completes_when_the_converter_is_unavailable(self):
+        db = self.root / 'lx.db'
+        conn = sqlite3.connect(db)
+        conn.executescript('CREATE TABLE my_list_music_info(id TEXT,listId TEXT,name TEXT,singer TEXT,source TEXT,interval TEXT,meta TEXT);'
+                           'CREATE TABLE lyric(id TEXT,source TEXT,type TEXT,text TEXT);')
+        conn.execute('INSERT INTO my_list_music_info VALUES(?,?,?,?,?,?,?)',
+                     ('1', 'list', 'Fresh', 'Singer', 'tx', '03:00', json.dumps({'songId': '1'})))
+        conn.commit()
+        conn.close()
+        output = []
+        url = 'https://example.invalid/a.m4a'
+        with patch.object(lx, 'db_path', return_value=str(db)), patch.object(lx, 'load_config', return_value={}), \
+             patch.object(lx, 'emit', side_effect=lambda prefix, value: output.append((prefix, value))), \
+             patch.object(sys, 'argv', ['lxsync', '--list', 'list', '--out', str(self.root),
+                                        '--resolver', 'https://example.invalid/{src}.php?id={id}&level={level}']), \
+             patch.object(lx, 'resolve', return_value=url), \
+             patch.object(lx, 'download', side_effect=lambda u, d: Path(d).write_bytes(b'\x00\x00\x00\x18ftypM4A ')), \
+             patch.object(lx, 'sync_lyrics', return_value='missing'), \
+             patch.object(lx, 'sync_cover', return_value='missing'), \
+             patch.object(lx.subprocess, 'run', side_effect=FileNotFoundError(2, '系统找不到指定的文件。')):
+            self.assertEqual(lx.main(), 0, 'sync must not abort when ffmpeg is missing')
+        result = output[-1][1]
+        self.assertNotIn('error', result)
+        self.assertEqual(result['ok'], 1)
+        self.assertEqual(result['converted'], 0)
+        self.assertTrue(list(self.root.glob('Fresh - Singer.m4a')), 'the downloaded audio is kept as-is')
+
     def test_lyrics_only_also_supplements_cover_without_embedding_or_audio_download(self):
         row=self.row(); row['meta']=json.dumps({'picUrl':'https://example.invalid/cover.jpg'})
         with patch.object(lx, 'sync_cover', return_value='saved') as cover, \
