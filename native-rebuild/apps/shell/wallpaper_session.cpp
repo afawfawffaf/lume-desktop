@@ -222,6 +222,10 @@ struct WallpaperSession::Impl {
     std::string previewId,loadStatus="fresh",error,catalogStatus="idle",catalogError;
     Json download={{"id",""},{"status","idle"},{"received",0},{"total",0},{"error",""}};
     bool writable=true,networkBusy=false,playerAvailable=false,catalogDirty=true,libraryDirty=true;
+    // Whether this session may own the desktop layer. Fixed for the session:
+    // the player is reparented into WorkerW at start, which cannot be undone
+    // safely while Explorer and other wallpaper tools hold it.
+    bool playWallpaper=true;
     bool imageCatalogKnown=false,videoCatalogKnown=false;
     std::vector<std::pair<std::string,std::string>> pendingDownloadRecords;
     struct Admission { std::string id, source; std::uint64_t generation = 0; };
@@ -611,6 +615,9 @@ struct WallpaperSession::Impl {
         auto next=preferences;
         auto pref=std::find_if(next.displays.begin(),next.displays.end(),[&](const auto& p){return p.display==command.display;});
         if(command.action==Action::Apply) {
+            // The feature is off: report it instead of taking the desktop
+            // layer from whatever wallpaper tool the user actually runs.
+            if(!playWallpaper){error="WALLPAPER_DISABLED";Publish();return;}
             if(!library.Find(command.id)){error="WALLPAPER_LIBRARY_NOT_FOUND";Publish();return;}
             const bool hadPrevious=pref!=next.displays.end();
             const auto previousFailure=errors[command.display];
@@ -1160,7 +1167,14 @@ struct WallpaperSession::Impl {
         // Playback first: the saved wallpaper needs only the local library. The
         // online catalog cache (megabytes of JSON) is for the manager page.
         displays=EnumerateMpvDisplays();desktopWaitUntil=GetTickCount64()+DesktopWaitMs;
-        for(const auto& pref:preferences.displays) {
+        if(!playWallpaper){
+            // The saved entries stay on disk so turning the switch back on restores
+            // them, but this session must not keep claiming work: an idle session
+            // that always has work would spin its poll loop for nothing.
+            preferences.displays.clear();
+            retryAfter.clear();
+        }
+        if(playWallpaper) for(const auto& pref:preferences.displays) {
             if(stopping)break;
             if(std::any_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;})) {
                 StartPlayback(pref);
@@ -1206,6 +1220,10 @@ struct WallpaperSession::Impl {
         if(stopping)return false;
         if(actor.joinable())return true;
         if(options.root.empty())return false;
+        // Disabled means disabled: no player and no WorkerW takeover, so the
+        // user's own wallpaper tool keeps the desktop layer it owns. The
+        // actor still runs so the page can enumerate, download and preview.
+        playWallpaper=options.dynamicWallpaper;
         std::error_code ec;fs::create_directories(fs::u8path(options.root)/"media",ec);if(ec)return false;
         wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!wake)return false;
         actorFinished=CreateEventW(nullptr,TRUE,FALSE,nullptr);

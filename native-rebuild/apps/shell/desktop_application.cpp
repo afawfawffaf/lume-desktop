@@ -85,11 +85,13 @@ MinimizeAnimationScope AnimationScope(const DesktopApplicationOptions& options) 
     return scope;
 }
 WallpaperSessionOptions WallpaperOptions(const DesktopApplicationOptions& options,bool balancedMode,
+    bool dynamicWallpaper,
     std::function<void(std::string,std::string)> downloaded,
     std::function<void(std::string,std::string,std::function<void(std::string)>)> authorize) {
     auto wallpaper=options.wallpaperOptions;
     wallpaper.verification=options.verification;
     wallpaper.balancedMode=balancedMode;
+    wallpaper.dynamicWallpaper=dynamicWallpaper;
     if(!wallpaper.downloadCompleted)wallpaper.downloadCompleted=std::move(downloaded);
     if(!options.verification)wallpaper.authorizeDownload=std::move(authorize);
     return wallpaper;
@@ -383,7 +385,7 @@ struct DesktopApplication::State {
                 if(!exiting){dynamicIsland.SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::TodoSheetWindow::SetEnglish(applicationSettings.Preferences().language=="en");lume::platform::windows::ControlCenterWindow::SetEnglish(applicationSettings.Preferences().language=="en");updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Wake();Wake();}
             },
             [this](bool balanced){return wallpaper.SetBalancedMode(balanced);}),
-        wallpaper(instance,WallpaperOptions(this->options,applicationSettings.BalancedMode(),
+        wallpaper(instance,WallpaperOptions(this->options,applicationSettings.BalancedMode(),applicationSettings.DynamicWallpaper(),
             [this](std::string id,std::string source){if(!exiting)account.RecordWallpaperDownload(std::move(id),std::move(source));},
             [this](std::string id,std::string source,std::function<void(std::string)> completed){
                 if(exiting){completed("WALLPAPER_CANCELLED");return;}

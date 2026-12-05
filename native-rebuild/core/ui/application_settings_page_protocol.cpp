@@ -33,6 +33,7 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
         else if (action == "language") { command.action = ApplicationSettingsAction::Language; hasValue = true; }
         else if (action == "balancedMode") { command.action = ApplicationSettingsAction::BalancedMode; hasValue = true; }
         else if (action == "autostart") { command.action = ApplicationSettingsAction::Autostart; hasValue = true; }
+        else if (action == "dynamicWallpaper") { command.action = ApplicationSettingsAction::DynamicWallpaper; hasValue = true; }
         else if (action == "interfaceScale") { command.action = ApplicationSettingsAction::InterfaceScale; hasValue = true; }
         else if (action == "previewInterfaceScale") { command.action = ApplicationSettingsAction::PreviewInterfaceScale; hasValue = true; }
         else return {};

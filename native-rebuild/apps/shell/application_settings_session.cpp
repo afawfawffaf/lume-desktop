@@ -25,7 +25,8 @@ bool SavesPreferences(const Job& job) {
         job.command.action == ApplicationSettingsAction::BalancedMode ||
         job.command.action == ApplicationSettingsAction::InterfaceScale ||
         job.command.action == ApplicationSettingsAction::Autostart ||
-        job.command.action == ApplicationSettingsAction::SetWallpaperDirectory);
+        job.command.action == ApplicationSettingsAction::SetWallpaperDirectory ||
+        job.command.action == ApplicationSettingsAction::DynamicWallpaper);
 }
 struct UpdateCompletion {
     bool manual = true;
@@ -269,6 +270,7 @@ struct ApplicationSettingsSession::Impl {
         case ApplicationSettingsAction::Language: service->SetLanguage(job.command.language); break;
         case ApplicationSettingsAction::BalancedMode: service->SetBalancedMode(job.command.flag); break;
         case ApplicationSettingsAction::Autostart: service->SetAutostart(job.command.flag); break;
+        case ApplicationSettingsAction::DynamicWallpaper: service->SetDynamicWallpaper(job.command.flag); break;
         case ApplicationSettingsAction::SetWallpaperDirectory:
             service->SetWallpaperDirectory(job.command.directory); break;
         case ApplicationSettingsAction::InterfaceScale:
@@ -449,6 +451,7 @@ std::optional<std::wstring> ApplicationSettingsSession::HandlePage(const ui::App
     case ApplicationSettingsAction::InterfaceScale:
     case ApplicationSettingsAction::BalancedMode:
     case ApplicationSettingsAction::Autostart:
+    case ApplicationSettingsAction::DynamicWallpaper:
     case ApplicationSettingsAction::CheckUpdate:
     case ApplicationSettingsAction::DownloadUpdate:
     case ApplicationSettingsAction::InstallUpdate:
@@ -466,6 +469,7 @@ application_settings::Preferences ApplicationSettingsSession::Preferences() cons
     return impl_->snapshot.preferences;
 }
 bool ApplicationSettingsSession::BalancedMode() const { return Preferences().balancedMode; }
+bool ApplicationSettingsSession::DynamicWallpaper() const { return Preferences().dynamicWallpaper; }
 void ApplicationSettingsSession::Shutdown() { impl_->Shutdown(); }
 void ApplicationSettingsSession::FlushPreferences() { impl_->FlushPreferences(); }
 void ApplicationSettingsSession::JoinShutdown() { impl_->JoinShutdown(); }

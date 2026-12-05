@@ -113,19 +113,21 @@ struct ReadGate {
         if(operation.hEvent){CloseHandle(operation.hEvent);operation.hEvent=nullptr;}
     }
 };
-lume::shell::WallpaperSessionOptions ImportOptions(const fs::path& root) {
+lume::shell::WallpaperSessionOptions ImportOptions(const fs::path& root, bool dynamicWallpaper = true) {
     lume::shell::WallpaperSessionOptions options;
     options.root=root.u8string();
     options.executable=(root/"not-a-player.exe").wstring();
     options.verification=true;
+    // These fixtures exercise library import and playback plumbing, not the switch.
+    options.dynamicWallpaper=dynamicWallpaper;
     return options;
 }
 struct ImportFixture {
     fs::path root,sources;
     Session session;
-    explicit ImportFixture(const fs::path& base,bool start=true)
+    explicit ImportFixture(const fs::path& base,bool start=true,bool dynamicWallpaper=true)
         :root(base/"library"),sources(base/"sources"),
-        session(GetModuleHandleW(nullptr),ImportOptions(root),[](const auto&){}) {
+        session(GetModuleHandleW(nullptr),ImportOptions(root,dynamicWallpaper),[](const auto&){}) {
         fs::create_directories(root);
         fs::create_directories(sources);
         Write(root/"not-a-player.exe","not an executable");
@@ -498,7 +500,7 @@ struct PlaybackFixture {
     HWND parent=CreateWindowExW(0,L"STATIC",L"Balanced session verification",
         WS_POPUP,-30000,-30000,320,180,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     std::unique_ptr<Session> session;
-    explicit PlaybackFixture(const fs::path& base,bool balanced,const char* extension=".mp4")
+    explicit PlaybackFixture(const fs::path& base,bool balanced,const char* extension=".mp4",bool dynamicWallpaper=true)
         :root(base/"library") {
         Expect(parent!=nullptr,"create an owned playback verification parent");
         fs::create_directories(base);
@@ -521,7 +523,7 @@ struct PlaybackFixture {
         const auto size=GetModuleFileNameW(nullptr,executable.data(),static_cast<DWORD>(executable.size()));
         const auto stub=fs::path(std::wstring(executable.data(),size)).parent_path()/"lume-mpv-process-controller-test.exe";
         Expect(fs::is_regular_file(stub),"build the sibling mpv controller test to supply the existing IPC stub");
-        auto options=ImportOptions(root);options.executable=stub.wstring();
+        auto options=ImportOptions(root,dynamicWallpaper);options.executable=stub.wstring();
         options.verificationParent=parent;options.balancedMode=balanced;
         session=std::make_unique<Session>(GetModuleHandleW(nullptr),options,[](const auto&){});
     }
@@ -814,6 +816,77 @@ void BalancedDuringImport(const fs::path& base) {
         "mode jobs do not wait for or cancel the independent network worker");
     Expect(fixture.Persisted().size()==1,"network operation finishes normally after mode changes");
 }
+// The switch is the whole point: with it off Lume must not touch Explorer's
+// WorkerW layer at all, because the wallpaper tool the user already runs owns
+// that layer and a second owner leaves Windows Graphics Capture unable to
+// capture the desktop, which is what makes the widget material go transparent.
+// The switch is the whole point: with it off Lume must never reparent a player
+// into Explorer's WorkerW layer. Wallpaper Engine and similar tools own that
+// layer, and while they hold it Windows Graphics Capture refuses the desktop
+// window, which is what leaves the widget material with no backdrop. This runs
+// the real import-and-apply path in both modes, because the playback loop is
+// only ever reached once a display actually has a wallpaper to restore.
+// The switch is the whole point: with it off Lume must never reparent a player
+// into Explorer's WorkerW layer. Wallpaper Engine and similar tools own that
+// layer, and while they hold it Windows Graphics Capture refuses the desktop
+// window, which is what leaves the widget material without a backdrop.
+void DynamicWallpaperSwitch(const fs::path& root) {
+    fs::create_directories(root);
+
+    // 1. An explicit apply must be refused outright, before any player starts.
+    for (const bool enabled : {false, true}) {
+        const auto mode = root / (enabled ? "on" : "off");
+        ImportFixture fixture(mode, true, enabled);
+        fixture.Drop({fixture.Source("photo.jpg").wstring()});
+        Expect(fixture.Persisted().size() == 1, "imports succeed regardless of the switch");
+        const auto state = State(fixture.session);
+        lume::ui::WallpaperPageCommand command;
+        command.action = Action::Apply;
+        command.id = fixture.Persisted().front().item.id;
+        command.display = std::stoull(state["displays"][0]["id"].get<std::string>());
+        fixture.session.HandlePage(command);
+        if (enabled) {
+            Expect(Wait([&] { return fixture.session.State().find(L"WALLPAPER_SYSTEM_EFFECTS_DISABLED") !=
+                             std::wstring::npos; }),
+                "an enabled session reaches the playback path");
+        } else {
+            Expect(Wait([&] { return fixture.session.State().find(L"WALLPAPER_DISABLED") != std::wstring::npos; }),
+                "a disabled session refuses to take the desktop layer");
+            Expect(fixture.session.State().find(L"WALLPAPER_SYSTEM_EFFECTS_DISABLED") == std::wstring::npos,
+                "the switch is checked before any playback attempt");
+            Expect(fixture.Persisted().size() == 1, "a refused apply records no preference");
+        }
+        command.action = Action::StopAll;
+        fixture.session.HandlePage(command);
+        fixture.Idle();
+        fixture.session.Shutdown();
+    }
+
+    // 2. Restoring a saved profile must obey the same switch. Reaching
+    //    StartPlaybackOnce is what records a per-display error, so a disabled
+    //    session must come up with every display still clean.
+    {
+        PlaybackFixture disabled(root / "restore-off", true, ".mp4", false);
+        Expect(disabled.session->Restore(), "a disabled session still restores its page");
+        Expect(Wait([&] { return !disabled.session->HasWork(); }), "a disabled session settles");
+        const auto disabledState = State(*disabled.session);
+        Expect(!disabledState["displays"].empty(), "the display list is published either way");
+        for (const auto& screen : disabledState["displays"])
+            Expect(screen["error"] == "", "a disabled session never attempts playback");
+        disabled.session->Shutdown();
+    }
+    {
+        PlaybackFixture enabled(root / "restore-on", true, ".mp4", true);
+        Expect(enabled.session->Restore(), "an enabled session restores its saved playback");
+        enabled.Ready();
+        const auto enabledState = State(*enabled.session);
+        bool active = false;
+        for (const auto& screen : enabledState["displays"])
+            active = active || screen["state"] != "stopped";
+        Expect(active, "an enabled session restarts the saved player");
+        enabled.session->Shutdown();
+    }
+}
 void SessionLifecycle(const fs::path& root) {
     std::filesystem::create_directories(root);
     lume::wallpaper::CatalogCache cache(root.u8string());
@@ -950,6 +1023,7 @@ int main(int argc,char** argv) {
         run("import-limit-observation",[](const auto& root){ImportLimit(root,45000);});
         fs::remove_all(base);return failures?1:0;
     }
+run("dynamic-wallpaper-switch",DynamicWallpaperSwitch);
     run("session-lifecycle",SessionLifecycle);
     run("desktop-coverage",DesktopCoverage);
     run("multi-file-import",MultiFileImport);

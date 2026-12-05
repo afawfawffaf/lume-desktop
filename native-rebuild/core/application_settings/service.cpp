@@ -175,6 +175,15 @@ bool Service::SetBalancedMode(bool enabled) {
     }
     return false;
 }
+bool Service::SetDynamicWallpaper(bool enabled) {
+    if (!Ready()) return false;
+    // Takes effect at the next start: the player owns the desktop layer, and
+    // reparenting it in place would race Explorer. Recording the intent is
+    // enough for the settings page to report the change truthfully.
+    auto next = state_.preferences;
+    next.dynamicWallpaper = enabled;
+    return Save(next);
+}
 bool Service::SetInterfaceScale(int percent) {
     if (!Ready()) return false;
     if (percent < 50 || percent > 75) { Fail("interface-scale-invalid"); return false; }

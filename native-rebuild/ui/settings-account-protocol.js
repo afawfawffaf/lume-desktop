@@ -50,11 +50,16 @@ export function validAccountState(message) {
 export function validApplicationSettingsState(message) {
   const base = ["version", "type", "revision", "language", "balancedMode", "autostart", "busy",
     "error", "update"];
-  const withPaths = [...base, "dataDirectory", "wallpaperDirectory"];
+  // Hosts that predate the dynamic-wallpaper switch omit the field entirely;
+  // it is validated whenever present so a host upgrade cannot lock the page out.
+  const withDynamic = Object.hasOwn(message||{},'dynamicWallpaper');
+  if (withDynamic && typeof message.dynamicWallpaper !== 'boolean') return false;
+  const dynamicBase = withDynamic ? [...base,'dynamicWallpaper'] : base;
+  const withPaths = [...dynamicBase, "dataDirectory", "wallpaperDirectory"];
   // Older states carry no paths; accept both shapes so a host upgrade cannot
   // lock the page out, but validate the paths whenever they are present.
   const withScale=Object.hasOwn(message||{},'interfaceScale');
-  const keys=withScale?[...base,'interfaceScale']:base;
+  const keys=withScale?[...dynamicBase,'interfaceScale']:dynamicBase;
   const pathKeys=withScale?[...withPaths,'interfaceScale']:withPaths;
   if (!exact(message,pathKeys) && !exact(message,keys)) return false;
   if (withScale && (!Number.isInteger(message.interfaceScale)||message.interfaceScale<50||message.interfaceScale>75))return false;

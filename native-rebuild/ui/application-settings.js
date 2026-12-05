@@ -20,6 +20,8 @@ const text={
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
     supportDone:'已保存到桌面：{file}，请把这个文件发给我们。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
     language:'语言',languageDescription:'选择 Lume 的显示语言。',balancedMode:'均衡模式',
+    dynamicWallpaper:'使用 Lume 的动态壁纸',
+    dynamicWallpaperDescription:'由 Lume 接管桌面壁纸层。若你已在使用 Wallpaper Engine 等壁纸软件，请保持关闭：两者会争用同一层，且会导致组件的玻璃材质失效。开启后需重启 Lume 生效。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
     interfaceScaleDescription:'等比例调整管理界面的窗口、文字和控件大小，默认 75%。',
     balancedDescription:'动态壁纸以 30 fps 播放，全屏时自动暂停。',autostartLabel:'开机时自动启动 Lume',
@@ -59,6 +61,8 @@ const text={
     supportChecks:'Startup self-check',supportChecking:'Checking…',supportCheckOk:'OK',supportCheckProblem:'Problem',supportCheckUnknown:'Unknown',supportFix:'Suggestion: ',
     supportDone:'Saved to your desktop: {file}. Please send this file to us.',supportFailed:'Could not create the report: {error}',supportUnavailable:'The diagnostic report is not available right now.',
     language:'Language',languageDescription:'Choose the display language for Lume.',balancedMode:'Balanced mode',
+    dynamicWallpaper:'Use the Lume animated wallpaper',
+    dynamicWallpaperDescription:'Lets Lume own the desktop wallpaper layer. Keep this off when you already run Wallpaper Engine or a similar tool: both need that layer, and sharing it stops the widget material from working. Restart Lume after changing it.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
     interfaceScaleDescription:'Scale the manager window, text and controls together. Default: 75%.',
     balancedDescription:'Play animated wallpapers at 30 fps and pause them in fullscreen.',autostartLabel:'Start Lume with Windows',
@@ -149,6 +153,9 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="balancedMode"></div>
     <p class="application-settings__description" data-settings-text="balancedDescription"></p><label class="application-settings__switch-row">
     <input type="checkbox" role="switch" data-setting="balancedMode"><span data-settings-text="balancedMode"></span></label></div>
+    <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dynamicWallpaper"></div>
+    <p class="application-settings__description" data-settings-text="dynamicWallpaperDescription"></p><label class="application-settings__switch-row">
+    <input type="checkbox" role="switch" data-setting="dynamicWallpaper"><span data-settings-text="dynamicWallpaper"></span></label></div>
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dataFolder"></div>
     <p class="application-settings__description" data-settings-text="dataFolderDescription"></p>
     <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="data">—</code>
@@ -239,7 +246,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     $('[data-settings-path="data"]').textContent=state.dataDirectory || '—';
     $('[data-settings-path="wallpaper"]').textContent=state.wallpaperDirectory || '—';
     syncSettingsControlBusy($('[data-settings-action="chooseWallpaperDirectory"]'),busy);
-    for(const key of ['language','balancedMode','autostart']) {
+    for(const key of ['language','balancedMode','autostart','dynamicWallpaper']) {
       const control=$(`[data-setting="${key}"]`);
       if(key==='language')control.value=effective(key);
       else {control.checked=effective(key);control.setAttribute('aria-checked',String(effective(key)));}
@@ -498,7 +505,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   };
   const onChange=event=>{
     const key=event.target.dataset.setting;
-    if(!['language','balancedMode','autostart'].includes(key))return;
+    if(!['language','balancedMode','autostart','dynamicWallpaper'].includes(key))return;
     if(event.target.getAttribute('aria-disabled')==='true') {sync();return;}
     const value=key==='language'?event.target.value:event.target.checked;
     if(key==='language' && !['zh-CN','en'].includes(value)) {sync();return;}

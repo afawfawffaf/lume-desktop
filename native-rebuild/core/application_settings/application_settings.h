@@ -18,6 +18,13 @@ struct Preferences {
     std::string language = "zh-CN";
     bool balancedMode = true;
     bool autostart = true;
+    // Lume's own animated wallpaper reparents an mpv host into Explorer's
+    // WorkerW layer. Wallpaper Engine and similar tools own that same layer,
+    // and while they hold it Windows Graphics Capture refuses to capture the
+    // desktop window: the widget material then loses its only backdrop and
+    // stays transparent for the whole session. Most customers already run
+    // such a tool, so this stays off unless the user turns it on.
+    bool dynamicWallpaper = false;
     // Empty follows the installation folder; a value overrides the wallpaper
     // library root for future downloads (read at start-up).
     std::string wallpaperDirectory;
@@ -116,6 +123,7 @@ public:
     bool SetLanguage(const std::string& language);
     bool SetInterfaceScale(int percent);
     bool SetBalancedMode(bool enabled);
+    bool SetDynamicWallpaper(bool enabled);
     bool SetAutostart(bool enabled);
     bool SetWallpaperDirectory(const std::string& directory);
     bool BeginCheck();

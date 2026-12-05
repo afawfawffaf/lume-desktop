@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "core/ui/wallpaper_page_protocol.h"
 #include <windows.h>
 #include <functional>
@@ -30,6 +30,13 @@ struct WallpaperSessionOptions {
     HWND verificationParent=nullptr;
     // Supply the restored AppSettings value before Restore starts any player.
     bool balancedMode=false;
+    // Lume's own wallpaper reparents a player into Explorer's WorkerW layer.
+    // Wallpaper Engine and similar tools own that layer too, and while they
+    // hold it Windows Graphics Capture refuses the desktop window: widget
+    // materials then lose their only backdrop and stay transparent. Most
+    // machines already run such a tool, so this stays off by default and
+    // Restore() does nothing unless the user turns it on.
+    bool dynamicWallpaper=false;
     // UI-thread notification after an official download is successfully registered.
     std::function<void(std::string id,std::string sourceUrl)> downloadCompleted;
     // UI-thread admission; completion is delivered on that same UI thread.

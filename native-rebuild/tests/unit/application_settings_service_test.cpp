@@ -463,7 +463,7 @@ int main(int argc, char** argv) {
     }
     Fixture external;
     Check(external.service.Load(), "load new preferences");
-    external.file.value = {ReadStatus::Loaded, R"({"version":4})"};
+    external.file.value = {ReadStatus::Loaded, R"({"version":5})"};
     Check(!external.service.SetLanguage("en") && external.file.writes == 0 &&
           external.service.State().error == "preferences-version", "revalidate externally upgraded file before every save");
 
@@ -540,7 +540,7 @@ int main(int argc, char** argv) {
     Check(disabledUpdates.service.State().error == "update-disabled", "repeated disabled operations do not mislabel a compatible source");
     const auto jsonText = SerializeSnapshot(startup.service.State());
     const auto json = nlohmann::json::parse(jsonText);
-    Check(json.size() == 12 && json.at("version") == 1 && json.at("type") == "app-settings-state" &&
+    Check(json.size() == 13 && json.at("dynamicWallpaper").is_boolean() && json.at("version") == 1 && json.at("type") == "app-settings-state" &&
           json.at("revision").is_number_unsigned() && json.at("update").size() == 3 &&
           json.at("dataDirectory").is_string() && json.at("wallpaperDirectory").is_string(),
           "fixed public snapshot contract");
@@ -566,6 +566,55 @@ int main(int argc, char** argv) {
     for(const auto* invalid:{"49","76","62.5","true","\"60\"","null","18446744073709551615"}) {
         const auto bytes=std::string(R"({"version":3,"language":"en","balancedMode":true,"autostart":false,"wallpaperDirectory":"","interfaceScale":)")+invalid+"}";
         Check(!DecodePreferences(bytes).error.empty(),"persisted scale is a bounded integer");
+    }
+
+    // Lume's own wallpaper competes with Wallpaper Engine for Explorer's
+    // WorkerW layer, and while another tool owns it the widget material loses
+    // its backdrop. It must therefore be off unless the user asks for it, while
+    // an installation that already played it keeps playing after upgrading.
+    {
+        Preferences fresh;
+        Check(!fresh.dynamicWallpaper, "a fresh profile does not take the desktop layer");
+        const auto encoded = EncodePreferences(fresh);
+        const auto decoded = nlohmann::json::parse(encoded);
+        Check(decoded.at("version") == 4 && decoded.at("dynamicWallpaper").is_boolean() &&
+              !decoded.at("dynamicWallpaper").get<bool>(), "the switch is persisted off by default");
+        Check(!DecodePreferences(encoded).preferences.dynamicWallpaper, "default survives a round trip");
+
+        Preferences enabled;  enabled.dynamicWallpaper = true;
+        const auto enabledBytes = EncodePreferences(enabled);
+        Check(DecodePreferences(enabledBytes).preferences.dynamicWallpaper,
+              "an opt-in survives a round trip instead of silently reverting");
+    }
+    // Files written before version 4 never recorded the intent. Those customers
+    // were already running the wallpaper, so upgrading must not switch it off
+    // underneath them; only a profile that never had the field defaults to off.
+    for (const auto* legacy : {
+             R"({"version":1,"language":"en","balancedMode":true,"autostart":false})",
+             R"({"version":2,"language":"en","balancedMode":true,"autostart":false})",
+             R"({"version":3,"language":"en","balancedMode":true,"autostart":false,"wallpaperDirectory":"","interfaceScale":75})"}) {
+        const auto upgraded = DecodePreferences(legacy);
+        Check(upgraded.error.empty() && upgraded.preferences.dynamicWallpaper,
+              "an upgrade keeps the wallpaper a customer already ran");
+    }
+    // The switch is a stored intent, so it round-trips through the service and
+    // cannot be flipped by a malformed file.
+    {
+        Fixture wallpaperSwitch;
+        Check(wallpaperSwitch.service.Load() && !wallpaperSwitch.service.State().preferences.dynamicWallpaper,
+              "a new installation starts with the wallpaper off");
+        Check(wallpaperSwitch.service.SetDynamicWallpaper(true) &&
+              DecodePreferences(wallpaperSwitch.file.value.bytes).preferences.dynamicWallpaper,
+              "enabling the wallpaper is saved");
+        Check(wallpaperSwitch.service.SetDynamicWallpaper(false) &&
+              !DecodePreferences(wallpaperSwitch.file.value.bytes).preferences.dynamicWallpaper,
+              "disabling the wallpaper is saved");
+        const auto on = std::string(R"({"version":4,"language":"en","balancedMode":true,"autostart":false,"wallpaperDirectory":"","interfaceScale":75,"dynamicWallpaper":)") + "\"yes\"}";
+        Check(DecodePreferences(on).error == "preferences-invalid",
+              "a non-boolean switch is rejected instead of coerced");
+        const auto missing = std::string(R"({"version":4,"language":"en","balancedMode":true,"autostart":false,"wallpaperDirectory":"","interfaceScale":75})");
+        Check(DecodePreferences(missing).error == "preferences-invalid",
+              "version 4 must carry the switch it introduced");
     }
     std::cout << "application settings service passed\n";
 }
