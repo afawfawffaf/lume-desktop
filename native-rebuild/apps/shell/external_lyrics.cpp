@@ -114,8 +114,8 @@ struct ExternalLyrics::Impl {
     std::map<std::string, Entry> cache;
     std::deque<std::string> order;
 
-    // UI-thread state: the current track. Position always belongs to the player,
-    // except when it publishes none — see the clock below.
+    // UI-thread state: the current track. Position belongs to the player when it
+    // publishes one; the fallback clock below covers the case where it does not.
     std::string key;
     bool requested = false;
     // 本 fork：外部播放器的兜底时钟。
@@ -124,8 +124,12 @@ struct ExternalLyrics::Impl {
     // 可能失败（播放器改版、结构变化）。旧版在这种情况下用自己累加的时钟
     // 驱动歌词；新版把这条路去掉了，于是 positionKnown 一直是 false，
     // Apply 开头直接 Clear()，歌词根本不出来。
-    // 这里把旧版的做法恢复：曲目变化时把时钟归零，之后按真实播放状态累加。
-    bool timed = false;          // 时钟是否跟着这首曲目走
+    //
+    // 旧版本恢复这条时钟时用了「是否切过歌」作为启用条件，于是 Lume 启动时
+    // 已经在播的那首歌永远拿不到歌词：它没有可信位置，又不允许兜底。这里改成
+    // 按「这首曲目当前有没有可信位置」判断：没有就由时钟驱动，一旦播放器
+    // 开始给出位置，立刻交还控制权，绝不覆盖可信读数。
+    bool timed = false;          // 这首曲目当前是否由兜底时钟计时
     double clock = 0;            // 秒
     ULONGLONG clockAt = 0;
     bool playing = false;
@@ -227,15 +231,19 @@ void ExternalLyrics::Apply(dynamic_island::Media& media) {
     if (!media.available || media.title.empty()) { Clear(); return; }
     const auto key = media.app + "\n" + text::Utf8(media.title) + "\n" + text::Utf8(media.artist);
     if (key != s.key) {
-        // 曲目变了：时钟从零开始。启动时已经在播的那首位置未知，不装作知道。
-        s.timed = !s.key.empty();
+        // A new track starts its clock at zero. It is not known yet whether the
+        // player will publish a position for it, so the fallback clock is armed
+        // for now and disarmed the moment a real reading arrives.
+        s.timed = true;
         s.key = key;
         s.requested = false;
         s.clock = 0;
         s.clockAt = now;
         s.playing = media.playing;
     }
-    // 按真实播放状态累加时钟；暂停时不动。
+    // A trustworthy player position always wins over the fallback clock. Doing
+    // this after the track check keeps a resumed track on the real reading.
+    if (media.positionKnown) s.timed = false;
     if (s.playing) s.clock += static_cast<double>(now - s.clockAt) / 1000;
     s.clockAt = now;
     s.playing = media.playing;
@@ -254,11 +262,12 @@ void ExternalLyrics::Apply(dynamic_island::Media& media) {
         }
     }
     if (!cues) return;
-    // 播放器不提供时长时，用自己累加的时钟，否则歌词停在第一行。
-    if (media.duration <= 0) {
-        if (!s.timed) return;
-        media.position = s.clock;
-    }
+    // Only the fallback clock may move the reported position, and only while the
+    // player has none of its own. A player that publishes a position keeps it,
+    // even when it reports no total length: the caller must never see a made-up
+    // reading in place of a real one.
+    if (!media.positionKnown && s.timed) media.position = s.clock;
+    else if (!media.positionKnown && !s.timed) return;
     media.lyrics = std::move(cues);
 }
 
