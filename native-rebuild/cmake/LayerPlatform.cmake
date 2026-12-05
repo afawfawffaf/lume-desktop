@@ -211,6 +211,13 @@ lume_enable_native_warnings(lume-native-calendar)
 
 add_library(lume-ui-integrity STATIC platform/windows/ui_integrity.cpp)
 target_include_directories(lume-ui-integrity PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE "${CMAKE_BINARY_DIR}/generated")
+# The manifest is a generated header, so add_dependencies alone only orders the
+# targets: an incremental build keeps the old ui_integrity.cpp object and links
+# stale hashes into every consumer. The binary then reports "界面文件损坏" at
+# startup for files that are actually correct. Naming the header here makes
+# compilation depend on it, so a UI-only edit rebuilds the object too.
+set_source_files_properties(platform/windows/ui_integrity.cpp PROPERTIES
+  OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/generated/ui_integrity_manifest.h")
 target_compile_definitions(lume-ui-integrity PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-ui-integrity PRIVATE bcrypt)
 lume_enable_native_warnings(lume-ui-integrity)
