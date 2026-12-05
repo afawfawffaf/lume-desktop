@@ -11,7 +11,7 @@ if ($script -match 'throw "Missing wallpaper runtime audit input:') {
 if ($script -notmatch 'Wallpaper runtime audit sidecars are unavailable') {
     throw 'Packaging must record when optional wallpaper runtime audit sidecars are unavailable'
 }
-if ($script -notmatch "'mpv\.exe'\s*=\s*'3BA74E") {
+if ($script -notmatch "'mpv\.exe'\s*=\s*'3EA89F") {
     throw 'Packaging must continue to pin the wallpaper runtime executable hash'
 }
 
