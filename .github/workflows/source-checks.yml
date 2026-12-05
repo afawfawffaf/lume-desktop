@@ -1,0 +1,54 @@
+name: source checks
+
+# Fast, environment-independent gates for every push and PR. Windows/MSVC
+# builds and packaging stay on the release machine; this workflow covers the
+# parts that broke silently before: version drift, PowerShell encoding, and
+# the pure-JS UI protocol tests.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-rebuild
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Release version assertions
+        run: node --test ui/tests/release-version.test.js
+
+      - name: UI protocol and settings tests
+        # DOM/browser tests skip themselves without LUME_JSDOM_PATH or a real
+        # browser; the remaining assertions still cover the protocol whitelists.
+        # The same file also enforces the PowerShell BOM lint.
+        run: node --test ui/tests/application-settings.test.js
+
+      - name: Release JSON consistency (if artifacts metadata exists)
+        # docs/release.json must agree with the last packaged version's
+        # CMakeLists version. Without artifacts on CI this checks the tag
+        # format and that asset names embed the product version.
+        run: |
+          node -e "
+          const fs = require('fs');
+          const version = fs.readFileSync('CMakeLists.txt','utf8').match(/project\(LumeNativeRebuild VERSION ([\d.]+)/)?.[1];
+          const r = JSON.parse(fs.readFileSync('../docs/release.json','utf8'));
+          const problems = [];
+          if (r.tag !== 'v' + version) problems.push('tag ' + r.tag + ' != v' + version);
+          if (!r.asset?.name?.startsWith('LumeSetup-' + version)) problems.push('asset name stale: ' + r.asset?.name);
+          if (!r.portable?.name?.includes(version)) problems.push('portable name stale: ' + r.portable?.name);
+          for (const [k, v] of [['asset', r.asset], ['portable', r.portable]]) {
+            if (!/^[0-9a-f]{64}$/.test(v?.sha256 ?? '')) problems.push(k + ' sha256 malformed');
+            if (!Number.isInteger(v?.size) || v.size <= 0) problems.push(k + ' size malformed');
+          }
+          if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
+          console.log('release.json consistent with product version ' + version);
+          "

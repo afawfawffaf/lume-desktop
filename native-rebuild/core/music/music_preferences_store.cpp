@@ -1,4 +1,5 @@
 #include "core/music/music_preferences_store.h"
+#include "core/diagnostics/diagnostics.h"
 
 #include <utility>
 
@@ -45,7 +46,7 @@ Record Read(settings::IFileStore& files, const std::string& path) {
             json.at("version").is_number_integer() && json.at("version") == 1 &&
             detail::MusicPreferencesInteger(json.at("revision"), record.revision) &&
             DecodeMusicPreferences(json.at("preferences"), record.preferences)) record.state = FileState::Valid;
-    } catch (...) { /* A malformed main may be recovered from the independent backup. */ }
+    } catch (...) { /* A malformed main may be recovered from the independent backup. */ lume::diagnostics::Collector::BoundedText("caught: music prefs main decode"); }
     return record;
 }
 
@@ -88,8 +89,8 @@ MusicPreferencesResult MusicPreferencesStore::Save(const MusicPreferences& input
 
     const auto temporary = path_ + ".tmp", backupTemporary = path_ + ".bak.tmp";
     const auto cleanup = [&] {
-        try { files_.Remove(temporary); } catch (...) {}
-        try { files_.Remove(backupTemporary); } catch (...) {}
+        try { files_.Remove(temporary); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: music prefs temp remove"); }
+        try { files_.Remove(backupTemporary); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: music prefs backup temp remove"); }
     };
     try {
         // Recheck disk immediately before writing so an unsupported schema installed after Load stays intact.

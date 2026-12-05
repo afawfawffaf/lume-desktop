@@ -1,4 +1,5 @@
 #include "core/weather/weather_provider.h"
+#include "core/diagnostics/diagnostics.h"
 #include "vendor/nlohmann/json.hpp"
 #include <algorithm>
 #include <iomanip>
@@ -257,7 +258,7 @@ std::optional<std::string> WeatherProvider::SaveCache() const {
                 {"fetchedAt", c.fetchedAt}, {"expires", c.expires}});
         auto text = saved.dump();
         if (text.size() <= CacheLimit) return text;
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: weather cache serialize"); }
     return {};
 }
 void WeatherProvider::RestoreCache(std::string_view text) {
@@ -271,7 +272,7 @@ void WeatherProvider::RestoreCache(std::string_view text) {
             const auto& entries = saved.at(name);
             const std::size_t first = entries.size() > 4 ? entries.size() - 4 : 0;
             for (std::size_t i = first; i < entries.size(); ++i) {
-                try { read(entries[i]); } catch (...) {}
+                try { read(entries[i]); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: weather cache entry restore"); }
             }
         };
         restore("public", [&](const Json& c) {
@@ -288,7 +289,7 @@ void WeatherProvider::RestoreCache(std::string_view text) {
         });
         state_->publicCache = std::move(pages);
         state_->metCache = std::move(forecasts);
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: weather cache restore"); }
 }
 std::size_t WeatherProvider::CachedEntries() const { return state_->publicCache.size() + state_->metCache.size(); }
 std::size_t WeatherProvider::CachedBodyBytes() const {

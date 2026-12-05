@@ -1,4 +1,5 @@
 #include "core/application_settings/application_settings.h"
+#include "core/diagnostics/diagnostics.h"
 #include <utility>
 namespace lume::application_settings {
 Service::Service(IPreferencesFile& file, IStartupRegistration& startup, std::wstring executable,
@@ -13,7 +14,7 @@ void Service::Fail(const char* error) { operationError_ = error; RefreshError();
 bool Service::ReadStartup(StartupEntry& entry) {
     try {
         if (command_ && startup_.Read(entry)) return true;
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: startup registration read"); }
     startupRuntimeError_ = command_ ? "autostart-read" : "autostart-command";
     Fail(startupRuntimeError_.c_str());
     return false;
@@ -202,7 +203,7 @@ bool Service::RollbackStartup(const StartupEntry& entry, const StartupEntry& exp
         const auto kind = ClassifyStartupEntry(actual, executable_);
         if (kind == StartupEntryKind::Foreign || kind == StartupEntryKind::OtherInstallation) return false;
         bool written = false;
-        try { written = startup_.Write(entry); } catch (...) {}
+        try { written = startup_.Write(entry); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: startup registration write"); }
         const bool read = startup_.Read(actual);
         if (read) ObserveStartup(actual);
         return written && read && SameStartupEntry(entry, actual);
@@ -235,13 +236,13 @@ bool Service::ApplyAutostart(bool enabled, bool restoring) {
     bool applied = SameStartupEntry(previous, desired);
     if (!applied) {
         bool written = false;
-        try { written = startup_.Write(desired); } catch (...) {}
+        try { written = startup_.Write(desired); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: startup registration apply write"); }
         StartupEntry actual;
         try {
             const bool read = startup_.Read(actual);
             if (read) ObserveStartup(actual);
             applied = written && read && SameStartupEntry(actual, desired);
-        } catch (...) {}
+        } catch (...) { lume::diagnostics::Collector::BoundedText("caught: startup registration verify"); }
     }
     if (!applied) {
         const bool rolledBack = RollbackStartup(previous, desired);

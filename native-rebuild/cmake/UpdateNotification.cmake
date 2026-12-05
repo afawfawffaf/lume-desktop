@@ -9,7 +9,7 @@ add_library(lume-update-presenter STATIC
   "${_update_notification_root}/platform/windows/update_notification/update_presenter.cpp")
 target_include_directories(lume-update-presenter PUBLIC "${_update_notification_root}")
 target_compile_definitions(lume-update-presenter PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-update-presenter PRIVATE lume-widget-material lume-widget-ui user32 gdi32 gdiplus)
+target_link_libraries(lume-update-presenter PRIVATE lume-widget-material lume-widget-ui lume-platform-windows user32 gdi32 gdiplus)
 lume_enable_native_warnings(lume-update-presenter)
 add_library(lume-update-notification-session STATIC
   "${_update_notification_root}/apps/shell/update_notification_session.cpp")

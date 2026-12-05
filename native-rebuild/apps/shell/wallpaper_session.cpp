@@ -258,7 +258,7 @@ struct WallpaperSession::Impl {
             }
             if(!self->stopping&&self->options.downloadCompleted)for(auto& record:records) {
                 try {self->options.downloadCompleted(std::move(record.first),std::move(record.second));}
-                catch (...) {}
+                catch (...) {lume::platform::windows::diag::Log("wallpaper","caught: wallpaper download completed callback");}
             }
             if (!self->stopping) for (auto& request : admissions) {
                 const auto alive = self->admissionAlive;
@@ -362,7 +362,7 @@ struct WallpaperSession::Impl {
                     request->ready.notify_all();
                 }
                 bool applied=false;
-                try {applied=controller->SetBalancedMode(enabled);}catch(...){}
+                try {applied=controller->SetBalancedMode(enabled);}catch(...){lume::platform::windows::diag::Log("wallpaper","caught: balanced mode toggle callback");}
                 {
                     std::lock_guard<std::mutex> queueLock(queueMutex);
                     if(applied){balancedMode=enabled;balancedConfirmed=true;}
@@ -1149,7 +1149,7 @@ struct WallpaperSession::Impl {
         const auto historyDirectory=!options.verification?diag::Directory():
             options.verificationParent?fs::u8path(options.verificationResourceHistoryDirectory):fs::path{};
         if(!historyDirectory.empty())try{resourceMonitor=std::make_unique<WallpaperResourceMonitor>(historyDirectory,
-            options.verification?options.verificationResourceHistoryIntervalMilliseconds:60000);}catch(...){}
+            options.verification?options.verificationResourceHistoryIntervalMilliseconds:60000);}catch(...){lume::platform::windows::diag::Log("wallpaper","caught: resource monitor start");}
         controller=std::make_unique<MpvProcessController>(options.executable,options.verificationParent);
         controller->SetCancellation(&stopping);
         if(controller->SetBalancedMode(options.balancedMode)) {
@@ -1256,7 +1256,7 @@ struct WallpaperSession::Impl {
                 if(controller){for(auto id:controller->ActiveDisplays())controller->Stop(id);}
                 resourceMonitor.reset();
                 media.Stop();mediaUrls.clear();
-                try{Publish();}catch(...){}
+                try{Publish();}catch(...){lume::platform::windows::diag::Log("wallpaper","caught: publish while stopping wallpaper runtime");}
                 controller.reset();
             }
             {

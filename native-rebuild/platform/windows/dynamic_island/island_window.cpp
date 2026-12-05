@@ -2671,11 +2671,11 @@ struct IslandWindow::Impl {
             musicSeekPendingAt = GetTickCount64();
             if (view.seekTo) {
                 const auto callback = view.seekTo;
-                try { callback(musicSeekPreview); } catch (...) {}
+                try { callback(musicSeekPreview); } catch (...) { diag::Log("island-click", "caught: music seek callback"); }
             }
         } else if (musicVolumeDragging && view.setVolume) {
             const auto callback = view.setVolume;
-            try { callback(musicVolumePreview); } catch (...) {}
+            try { callback(musicVolumePreview); } catch (...) { diag::Log("island-click", "caught: music volume callback"); }
         }
         musicSeekDragging = false;
         musicVolumeDragging = false;
@@ -2706,7 +2706,7 @@ struct IslandWindow::Impl {
             view.pinned=!view.pinned;
             if(view.setPinned){
                 const auto callback=view.setPinned;
-                try{callback(view.pinned);}catch(...){}
+                try{callback(view.pinned);}catch(...){diag::Log("island-click","caught: music pin callback");}
             }
             if(view.pinned)Expand(false);
             else if(expanded&&!hovered)SetTimer(hwnd,CollapseTimer,3500,nullptr);
@@ -2722,7 +2722,7 @@ struct IslandWindow::Impl {
             const std::size_t slot=static_cast<std::size_t>(hit-ShelfPinHit);
             if(slot<static_cast<std::size_t>(ShelfRows)&&shelfSlotHas[slot]&&view.shelfPin){
                 const auto id=shelfSlotIds[slot];
-                const auto callback=view.shelfPin;try{callback(id);}catch(...){}
+                const auto callback=view.shelfPin;try{callback(id);}catch(...){diag::Log("island-shelf","caught: shelf pin callback");}
             }
             return;
         }
@@ -2731,7 +2731,7 @@ struct IslandWindow::Impl {
             const std::size_t slot=static_cast<std::size_t>(hit-ShelfRemoveHit);
             if(slot<static_cast<std::size_t>(ShelfRows)&&shelfSlotHas[slot]&&view.shelfRemove){
                 const auto id=shelfSlotIds[slot];
-                const auto callback=view.shelfRemove;try{callback(id);}catch(...){}
+                const auto callback=view.shelfRemove;try{callback(id);}catch(...){diag::Log("island-shelf","caught: shelf remove callback");}
             }
             return;
         }
@@ -2748,7 +2748,7 @@ struct IslandWindow::Impl {
             const std::size_t slot=static_cast<std::size_t>(hit-ShelfRowHit);
             if(slot<static_cast<std::size_t>(ShelfRows)&&shelfSlotHas[slot]&&view.shelfCopy){
                 const auto id=shelfSlotIds[slot];
-                const auto callback=view.shelfCopy;try{callback(id);}catch(...){}} 
+                const auto callback=view.shelfCopy;try{callback(id);}catch(...){diag::Log("island-shelf","caught: shelf copy callback");}}
             return;
         }
         // 本 fork：架子卡片的标签切换、清空、翻页。
@@ -2759,7 +2759,7 @@ struct IslandWindow::Impl {
         }
         if(hit==ShelfClearHit){
             // 清空当前标签的内容。文件只从暂存列表移除，不删磁盘文件。
-            if(shelfTab==0){if(view.shelfClear){const auto callback=view.shelfClear;try{callback();}catch(...){}}}
+            if(shelfTab==0){if(view.shelfClear){const auto callback=view.shelfClear;try{callback();}catch(...){diag::Log("island-shelf","caught: shelf clear callback");}}}
             else{heldFiles.clear();compactData.files=0;Activity();Animate();}
             return;
         }

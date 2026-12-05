@@ -145,7 +145,7 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* exception) {
 void Initialize(const std::filesystem::path& directory) {
     std::error_code error;
     std::filesystem::create_directories(directory, error);
-    try { PruneDumps(directory / L"crashes"); } catch (...) {}
+    try { PruneDumps(directory / L"crashes"); } catch (...) { CrashLog("caught: dump prune failed"); }
     std::lock_guard<std::mutex> lock(Lock());
     Root() = directory;
     // The material DLL has its own CRT and cannot call the shell logger. Share
@@ -169,7 +169,7 @@ void Log(std::string_view module, std::string_view message) {
         line.append("\r\n");
         std::lock_guard<std::mutex> lock(Lock());
         AppendLocked(line);
-    } catch (...) {}
+    } catch (...) { CrashLog("caught: log write failed"); }
 }
 
 void InstallCrashHandler() {
@@ -210,7 +210,7 @@ void StartHangWatch(HWND window) {
                 Sleep(1000);
             }
         }).detach();
-    } catch (...) {}
+    } catch (...) { Log("hang", "caught: hang watch thread start"); }
 }
 
 std::string ExitCodeText(unsigned long code) {

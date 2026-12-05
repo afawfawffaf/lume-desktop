@@ -2,6 +2,7 @@
 
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/local_settings_file_store.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "vendor/nlohmann/json.hpp"
 
 #include <set>
@@ -50,7 +51,7 @@ std::optional<CardMessage> ParseCard(const std::wstring& input) {
             if (width <= 0 || height <= 0) return {};
             return CardMessage{true, width, height, false};
         }
-    } catch (...) {}
+    } catch (...) { platform::windows::diag::Log("music-page", "caught: music card settings message parse"); }
     return {};
 }
 } // namespace
@@ -76,7 +77,7 @@ struct MusicPageSession::Impl {
                     }
                 }
             }
-        }catch(...){}
+        }catch(...){platform::windows::diag::Log("music-page","caught: music card components load");}
     }
 
     std::wstring ComponentState() const {
@@ -103,7 +104,7 @@ struct MusicPageSession::Impl {
                 componentError="save";return ComponentState();
             }
             components=std::move(next);return ComponentState();
-        }catch(...){return {};}
+        }catch(...){platform::windows::diag::Log("music-page","caught: music card components message");return {};}
     }
 
     ~Impl() { Shutdown(); }
@@ -113,7 +114,7 @@ struct MusicPageSession::Impl {
         if (!widget::Valid(bounds, MusicPageWindow::Limits)) return;
         try {
             if (store.Save(options.path, bounds)) saved = bounds;
-        } catch (...) {}
+        } catch (...) { platform::windows::diag::Log("music-page", "caught: music card bounds save"); }
     }
 
     bool Open() {
@@ -125,7 +126,7 @@ struct MusicPageSession::Impl {
             try {
                 const auto loaded = store.Load(options.path);
                 if (loaded.state != widget::LoadState::Failed) saved = loaded.value;
-            } catch (...) {}
+            } catch (...) { platform::windows::diag::Log("music-page", "caught: music card bounds load"); }
         }
         return window.Open(
             instance,
@@ -137,7 +138,7 @@ struct MusicPageSession::Impl {
                 if (const auto command = ui::ParseMusicPreferencesPageJson(message)) {
                     if (!preferencesHandler) return;
                     const auto callback = preferencesHandler;
-                    try { callback(*command); } catch (...) {}
+                    try { callback(*command); } catch (...) { platform::windows::diag::Log("music-page", "caught: music preferences command callback"); }
                     return;
                 }
                 // Background media is shared with the main window, so the card's
@@ -145,7 +146,7 @@ struct MusicPageSession::Impl {
                 if (const auto command = ui::ParseMusicBackgroundPageJson(message)) {
                     if (!backgroundHandler) return;
                     const auto callback = backgroundHandler;
-                    try { callback(*command); } catch (...) {}
+                    try { callback(*command); } catch (...) { platform::windows::diag::Log("music-page", "caught: music background command callback"); }
                     return;
                 }
                 if (!commandHandler) return;
@@ -156,21 +157,21 @@ struct MusicPageSession::Impl {
                     message.find(L"\"settings\"") != std::wstring::npos) {
                     if (settingsHandler) {
                         const auto callback = settingsHandler;
-                        try { callback(); } catch (...) {}
+                        try { callback(); } catch (...) { platform::windows::diag::Log("music-page", "caught: music settings callback"); }
                     }
                     return;
                 }
                 const auto command = ui::ParseMusicPageJson(message);
                 if (!command) return;
                 const auto callback = commandHandler;
-                try { callback(*command); } catch (...) {}
+                try { callback(*command); } catch (...) { platform::windows::diag::Log("music-page", "caught: music command callback"); }
             },
             [this] {
                 // The page asks for its first frame as soon as its script runs,
                 // so the card paints immediately instead of waiting for a tick.
                 if (stopped || !readyHandler) return;
                 const auto callback = readyHandler;
-                try { callback(); } catch (...) {}
+                try { callback(); } catch (...) { platform::windows::diag::Log("music-page", "caught: music page ready callback"); }
             },
             {},
             [this](const widget::Preferences& bounds) { Persist(bounds); }, L"",

@@ -1,5 +1,6 @@
 #include "platform/windows/music_desktop_controls.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/music_metadata.h"
 #include "platform/windows/music_provider_http.h"
 #include "platform/windows/widget_ui/direct_write_tooltip.h"
@@ -462,7 +463,7 @@ struct MusicDesktopControls::Impl {
         ports.action = [this](WidgetAction action, const widget::Preferences& bounds) {
             const auto request = materialHandler;
             if (request && (action == WidgetAction::Liquid || action == WidgetAction::Frosted)) {
-                try { request(action == WidgetAction::Frosted, window->Handle()); } catch (...) {}
+                try { request(action == WidgetAction::Frosted, window->Handle()); } catch (...) { diag::Log("music-desktop", "caught: material request callback"); }
                 return;
             }
             prefs = bounds;
@@ -478,7 +479,7 @@ struct MusicDesktopControls::Impl {
             }
             const auto callback = this->widgetHandler;
             if (callback) {
-                try { callback(action, prefs); } catch (...) {}
+                try { callback(action, prefs); } catch (...) { diag::Log("music-desktop", "caught: widget action callback"); }
             }
         };
         window = std::make_unique<NativeWidgetWindow>(instance, L"Lume Music",
@@ -860,7 +861,7 @@ struct MusicDesktopControls::Impl {
                     CancelGesture();
                     window->Paint();
                     const auto callback = expandHandler;
-                    try { callback(); } catch (...) {}
+                    try { callback(); } catch (...) { diag::Log("music-desktop", "caught: card expand gesture callback"); }
                     return 0;
                 }
                 return {};

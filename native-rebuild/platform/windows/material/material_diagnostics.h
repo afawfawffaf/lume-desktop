@@ -47,6 +47,6 @@ inline void Write(std::string_view stage,HRESULT result,std::string_view details
         if(handle==INVALID_HANDLE_VALUE)return;
         DWORD written=0;WriteFile(handle,line,static_cast<DWORD>((std::min)(count,static_cast<int>(sizeof(line)-1))),&written,nullptr);
         CloseHandle(handle);
-    }catch(...){}
+    }catch(...){OutputDebugStringA("lume material diagnostics: caught: diagnostic write\n");}
 }
 }

@@ -1,4 +1,5 @@
 #include "platform/windows/weather/weather_http.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <algorithm>
@@ -235,7 +236,7 @@ weather::HttpResponse WeatherHttp::Get(const weather::HttpRequest& request, cons
             if (cancel.Cancelled() || (expected && encoding.empty() && response.body.size() != *expected)) return {};
             return response;
         }
-    } catch (...) {}
+    } catch (...) { diag::Log("weather", "caught: weather http request"); }
     return {};
 }
 }

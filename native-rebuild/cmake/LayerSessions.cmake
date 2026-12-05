@@ -48,7 +48,7 @@ add_library(lume-music-accounts STATIC
 target_include_directories(lume-music-accounts PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-music-accounts PUBLIC cxx_std_17)
 target_compile_definitions(lume-music-accounts PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-music-accounts PRIVATE winhttp bcrypt crypt32 ws2_32)
+target_link_libraries(lume-music-accounts PRIVATE winhttp bcrypt crypt32 ws2_32 lume-platform-windows)
 lume_enable_native_warnings(lume-music-accounts)
 
 add_library(lume-music-online STATIC
@@ -59,7 +59,7 @@ add_library(lume-music-online STATIC
 target_include_directories(lume-music-online PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-music-online PUBLIC cxx_std_17)
 target_compile_definitions(lume-music-online PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-online PUBLIC lume-music-accounts lume-core)
+target_link_libraries(lume-music-online PUBLIC lume-music-accounts lume-core PRIVATE lume-platform-windows)
 lume_enable_native_warnings(lume-music-online)
 
 add_library(lume-music-desktop-session STATIC apps/shell/music_desktop_session.cpp)
@@ -171,7 +171,7 @@ add_library(lume-wallpaper-diagnostics STATIC
   platform/windows/wallpaper_resource_sampler.cpp)
 target_include_directories(lume-wallpaper-diagnostics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-wallpaper-diagnostics PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-wallpaper-diagnostics PRIVATE pdh psapi)
+target_link_libraries(lume-wallpaper-diagnostics PRIVATE pdh psapi lume-platform-windows)
 lume_enable_native_warnings(lume-wallpaper-diagnostics)
 
 add_library(lume-diagnostic-report STATIC

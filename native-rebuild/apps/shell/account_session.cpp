@@ -1,6 +1,7 @@
 #include "apps/shell/account_session.h"
 #include "core/account/backend.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/account/avatar.h"
 #include "platform/windows/account/credentials.h"
 #include "platform/windows/account/http.h"
@@ -189,12 +190,12 @@ struct AccountSession::Impl {
     void PublishEngagement() {
         if (closed) return;
         ++engagementRevision;
-        if (notify) { try { notify(WallpaperState()); } catch (...) {} }
+        if (notify) { try { notify(WallpaperState()); } catch (...) { platform::windows::diag::Log("account", "caught: wallpaper engagement state notify"); } }
     }
     void PublishRecordingNotice(const std::string& id, const std::string& code) {
         if (closed || !notify) return;
         try { notify(Wide(Json{{"version", 1}, {"type", "wallpaper-engagement-notice"},
-            {"id", id}, {"error", code}}.dump())); } catch (...) {}
+            {"id", id}, {"error", code}}.dump())); } catch (...) { platform::windows::diag::Log("account", "caught: wallpaper engagement notice notify"); }
     }
     void CancelSelected() {
         ++selectionGeneration;
@@ -264,7 +265,7 @@ struct AccountSession::Impl {
         }
         if (notify) {
             auto state = State();
-            try { notify(state); } catch (...) {}
+            try { notify(state); } catch (...) { platform::windows::diag::Log("account", "caught: account state notify"); }
         }
         SyncEngagementAccount();
     }

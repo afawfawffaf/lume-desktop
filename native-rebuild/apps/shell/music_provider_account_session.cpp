@@ -2,6 +2,7 @@
 #include "platform/windows/music_provider_credentials.h"
 #include "platform/windows/music_provider_http.h"
 #include "platform/windows/music_login_diagnosis.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -144,7 +145,7 @@ std::optional<MusicProviderAccountCommand> ParseMusicProviderAccountCommand(std:
             command.provider = provider;
             return command;
         }
-    } catch (...) {}
+    } catch (...) { platform::windows::diag::Log("music-accounts", "caught: music provider command parse"); }
     return {};
 }
 
@@ -286,7 +287,7 @@ struct MusicProviderAccountSession::Impl {
         try {
             const auto stored = DeviceIdentity(Load(provider));
             for (auto item = stored.begin(); item != stored.end(); ++item) identity[item.key()] = item.value();
-        } catch (...) {}
+        } catch (...) { platform::windows::diag::Log("music-accounts", "caught: device identity restore"); }
         if (identity.empty()) Clear(provider);
         else Save(provider, identity);
     }

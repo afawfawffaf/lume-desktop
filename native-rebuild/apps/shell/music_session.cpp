@@ -3,6 +3,7 @@
 #include "platform/windows/music_host_client.h"
 #include "platform/windows/music_local_files.h"
 #include "platform/windows/music_local_lyrics.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "vendor/nlohmann/json.hpp"
 
 #include <windows.h>
@@ -530,7 +531,7 @@ struct MusicSession::Impl {
             }
             const auto cancelled = [&] { return scoreGeneration.load() != request.generation; };
             music::MelodyAnalysis analysis;
-            try { analysis = options.analyzeScore(request.source, cancelled); } catch (...) {}
+            try { analysis = options.analyzeScore(request.source, cancelled); } catch (...) { platform::windows::diag::Log("music", "caught: melody score analysis"); }
             std::lock_guard lock(mutex);
             if (closed || cancelled()) continue;
             scoreRunningKey.clear();

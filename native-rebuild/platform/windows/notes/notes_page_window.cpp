@@ -1,5 +1,6 @@
 #include "platform/windows/notes/notes_page_window.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/lume_resource.h"
 #include "platform/windows/webview_com_support.h"
 #include "platform/windows/material/widget_material_runtime.h"
@@ -98,7 +99,7 @@ int WindowAction(const std::wstring &json) {
         if (edge == "sw") return HTBOTTOMLEFT;
         if (edge == "w") return HTLEFT;
         if (edge == "nw") return HTTOPLEFT;
-    } catch (...) {}
+    } catch (...) { diag::Log("notes", "caught: notes window action parse"); }
     return 0;
 }
 } // namespace
@@ -521,7 +522,7 @@ struct NotesPageWindow::State : std::enable_shared_from_this<State> {
                 const auto message = nlohmann::json::parse(json);
                 if (message.value("type", std::string{}) == "notes-state" &&
                     !message.value("savedId", std::string{}).empty() && !message.value("saved", true)) closeRequested = false;
-            } catch (...) {}
+            } catch (...) { diag::Log("notes", "caught: close-request state parse"); }
         }
         if (ready && view && !closing)
             view->PostWebMessageAsJson(json.c_str());

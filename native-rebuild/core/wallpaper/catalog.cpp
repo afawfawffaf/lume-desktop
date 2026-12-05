@@ -1,5 +1,6 @@
 #include "core/wallpaper/catalog.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
+#include "core/diagnostics/diagnostics.h"
 #include "vendor/nlohmann/json.hpp"
 
 #ifdef _WIN32
@@ -253,7 +254,7 @@ CatalogCache::CatalogCache(std::string root) {
     try {
         if (!root.empty() && root.find('\0') == std::string::npos)
             root_ = fs::absolute(fs::u8path(root)).lexically_normal().u8string();
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: catalog cache root resolve"); }
 }
 CatalogCacheStatus CatalogCache::Load() noexcept {
     try {

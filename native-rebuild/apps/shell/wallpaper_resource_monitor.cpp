@@ -1,6 +1,7 @@
 #include "apps/shell/wallpaper_resource_monitor.h"
 #include "apps/shell/wallpaper_resource_history.h"
 #include "platform/windows/wallpaper_resource_sampler.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <algorithm>
 #include <chrono>
@@ -80,7 +81,7 @@ struct WallpaperResourceMonitor::Impl {
                     if (!pid) continue;
                     try {
                         identities.push_back({pid, std::stoull(process.value("createdFileTime", std::string{"0"}))});
-                    } catch (...) {}
+                    } catch (...) { platform::windows::diag::Log("wallpaper-resources", "caught: process identity parse"); }
                 }
                 auto sampled = sampler.Read(identities);
                 // Merge onto the captured policy. Identity matching prevents a
@@ -113,7 +114,7 @@ struct WallpaperResourceMonitor::Impl {
             }
         } catch (...) {
             try { history.Append(Record("event", Json::array({{{"displayId", "0"}, {"pid", 0},
-                {"state", "failed"}, {"error", "WALLPAPER_RESOURCE_MONITOR_FAILED"}}}))); } catch (...) {}
+                {"state", "failed"}, {"error", "WALLPAPER_RESOURCE_MONITOR_FAILED"}}}))); } catch (...) { platform::windows::diag::Log("wallpaper-resources", "caught: failed-state history append"); }
         }
     }
 };
@@ -121,6 +122,6 @@ WallpaperResourceMonitor::WallpaperResourceMonitor(std::filesystem::path directo
     : impl_(std::make_unique<Impl>(std::move(directory), intervalMilliseconds)) {}
 WallpaperResourceMonitor::~WallpaperResourceMonitor() = default;
 void WallpaperResourceMonitor::Update(nlohmann::json processes) noexcept {
-    try { impl_->Update(std::move(processes)); } catch (...) {}
+    try { impl_->Update(std::move(processes)); } catch (...) { platform::windows::diag::Log("wallpaper-resources", "caught: monitor update"); }
 }
 }

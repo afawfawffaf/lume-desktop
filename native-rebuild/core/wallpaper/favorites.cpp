@@ -1,6 +1,7 @@
 #include "core/wallpaper/favorites.h"
 #include "core/wallpaper/catalog.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
+#include "core/diagnostics/diagnostics.h"
 #include "vendor/nlohmann/json.hpp"
 
 #include <algorithm>
@@ -73,7 +74,7 @@ Decoded Decode(const std::string& text) {
         if (!ValidIds(ids)) return result;
         result.ids = std::move(ids);
         result.state = DecodeState::Valid;
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: favorites decode"); }
     return result;
 }
 
@@ -128,8 +129,8 @@ LoadedFavorites FavoritesStore::Load(const std::string& path) const {
 bool FavoritesStore::Save(const std::string& path, const std::vector<std::string>& ids) {
     std::string temporary, backupTemporary;
     const auto fail = [&] {
-        try { if (!temporary.empty()) files_.Remove(temporary); } catch (...) {}
-        try { if (!backupTemporary.empty()) files_.Remove(backupTemporary); } catch (...) {}
+        try { if (!temporary.empty()) files_.Remove(temporary); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: favorites temp remove"); }
+        try { if (!backupTemporary.empty()) files_.Remove(backupTemporary); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: favorites backup temp remove"); }
         return false;
     };
     try {

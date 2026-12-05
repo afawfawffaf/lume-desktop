@@ -1,5 +1,6 @@
 #include "apps/shell/diagnostic_job_session.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <atomic>
 #include <mutex>
 #include <stdexcept>
@@ -81,7 +82,7 @@ DiagnosticJobSession::StartResult DiagnosticJobSession::Start(DiagnosticJob kind
                 shared->result = std::move(result);
             }
             if (const auto target = shared->wakeThread.load()) {
-                try { if (wake) wake(target); } catch (...) {}
+                try { if (wake) wake(target); } catch (...) { platform::windows::diag::Log("diagnostics", "caught: diagnostic job wake post"); }
             }
         });
         if (!state.worker.joinable()) throw std::runtime_error("diagnostic launcher returned no worker");

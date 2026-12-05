@@ -1,5 +1,6 @@
 #include "platform/windows/performance/performance_monitor.h"
 #include "platform/windows/performance/performance_sampler.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -76,7 +77,7 @@ struct PerformanceMonitor::State {
                 std::lock_guard lock(mutex);
                 latest.reset();
             }
-            try { if (notify) notify(); } catch (...) {}
+            try { if (notify) notify(); } catch (...) { diag::Log("performance", "caught: performance failure notify"); }
         }
         std::lock_guard lock(mutex);
         running = false;

@@ -1,4 +1,5 @@
 #include "apps/shell/wallpaper_resource_history.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -215,7 +216,7 @@ std::vector<Json> Parse(ReadData& data){
                         if(depth>12)throw std::runtime_error("depth");
                         return true;},false);
                     value=Redact(parsed);
-                }catch(...){}
+                }catch(...){platform::windows::diag::Log("wallpaper-history","caught: history record parse");}
                 if(!value){if(complete)++data.discarded.invalid;else ++data.discarded.incomplete;}
                 else{const auto at=(*value)["atUnixMs"].get<std::uint64_t>();
                     if(at<oldest)++data.discarded.expired;
@@ -384,7 +385,7 @@ bool WallpaperResourceHistory::Append(const Json& record) noexcept {
         DWORD written=0;if(!WriteFile(file.value,line.data(),static_cast<DWORD>(line.size()),&written,nullptr)||written!=line.size()){
             Failed(key,"file_write_failed");return false;}
         auto& states=Storage();if(states.size()>=32&&!states.count(key))states.erase(states.begin());states[key].lastSuccessAt=Now();return true;
-    }catch(...){try{std::lock_guard<std::mutex> lock(HistoryMutex());Failed(Key(directory_),"unexpected_write_failure");}catch(...){}return false;}
+    }catch(...){try{std::lock_guard<std::mutex> lock(HistoryMutex());Failed(Key(directory_),"unexpected_write_failure");}catch(...){platform::windows::diag::Log("wallpaper-history","caught: write-failure recording");}return false;}
 }
 WallpaperResourceHistoryExport ReadWallpaperResourceHistory(const fs::path& directory) noexcept {
     WallpaperResourceHistoryExport result;
@@ -393,7 +394,7 @@ WallpaperResourceHistoryExport ReadWallpaperResourceHistory(const fs::path& dire
         result.summaryState=Analyze(records,data,result.csv);result.summary=Human(result.summaryState);
     }catch(...){result.records.clear();result.csv.clear();result.summary="壁纸资源历史读取失败；记录不可用，不表示占用为零。\r\n";
         try{result.summaryState={{"schemaVersion",1},{"status","unavailable"},{"recordCount",0},{"sampleCount",0},{"eventCount",0},
-            {"storage",{{"configured",!directory.empty()},{"readFailures",1},{"writeFailures",0},{"lastWriteError",""},{"lastReadError","unexpected_read_failure"}}}};}catch(...){}
+            {"storage",{{"configured",!directory.empty()},{"readFailures",1},{"writeFailures",0},{"lastWriteError",""},{"lastReadError","unexpected_read_failure"}}}};}catch(...){platform::windows::diag::Log("wallpaper-history","caught: unavailable-state build");}
     }return result;
 }
 } // namespace lume::shell

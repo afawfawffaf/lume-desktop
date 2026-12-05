@@ -1,4 +1,5 @@
 #include "core/music/music_background_store.h"
+#include "core/diagnostics/diagnostics.h"
 
 #include <utility>
 
@@ -54,7 +55,7 @@ Record Read(settings::IFileStore& files, const std::string& path) {
         MusicBackgroundMedia media;
         if (!DecodeMusicBackgroundMedia(json.at("media"), media)) return record;
         record.media = std::move(media); record.state = FileState::Valid;
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: background store decode"); }
     return record;
 }
 
@@ -117,8 +118,8 @@ MusicBackgroundResult MusicBackgroundStore::SaveAsset(const std::optional<MusicB
 
     const auto temporary = path_ + ".tmp", backupTemporary = path_ + ".bak.tmp";
     const auto cleanup = [&] {
-        try { files_.Remove(temporary); } catch (...) {}
-        try { files_.Remove(backupTemporary); } catch (...) {}
+        try { files_.Remove(temporary); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: background store temp remove"); }
+        try { files_.Remove(backupTemporary); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: background store backup temp remove"); }
     };
     try {
         const auto main = Read(files_, path_);

@@ -8,6 +8,7 @@
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include "platform/windows/wallpaper/download.h"
 #include "platform/windows/wallpaper/media_server.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 
 #include <shobjidl.h>
 #include <wincodec.h>
@@ -897,7 +898,7 @@ private:
                 std::error_code error;
                 if (SafePath(result.path)) fs::remove(result.path, error);
             }
-        } catch (...) {}
+        } catch (...) { platform::windows::diag::Log("music-background", "caught: outgoing media discard"); }
     }
 
     void Collect() noexcept {
@@ -924,7 +925,7 @@ private:
                 if (it->is_regular_file(error)) fs::remove(path, error);
             }
         }
-        } catch (...) {}
+        } catch (...) { platform::windows::diag::Log("music-background", "caught: media cache collect"); }
     }
 
     Result SaveAsset(const std::optional<Media>& media, Storage storage,
@@ -965,7 +966,7 @@ private:
                     completed = std::move(result);
                 }
                 if (options.wake) {
-                    try { options.wake(); } catch (...) {}
+                    try { options.wake(); } catch (...) { platform::windows::diag::Log("music-background", "caught: background wake post"); }
                 }
             }
         });

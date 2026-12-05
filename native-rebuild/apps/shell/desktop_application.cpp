@@ -1751,7 +1751,7 @@ int RunDesktopApplication(HINSTANCE instance){
             const auto system=lume::shell::DescribeSystem();
             lume::platform::windows::diag::Log("app","environment "+nlohmann::json{{"windows",system["windows"]},{"gpus",system["hardware"]["gpus"]},
                 {"displays",system["displays"]},{"appearance",system["appearance"]},{"shell",system["shell"]}}.dump(-1,' ',false,nlohmann::json::error_handler_t::replace));
-        } catch(...) {}
+        } catch(...) {lume::platform::windows::diag::Log("app","caught: environment snapshot");}
     }).detach();
     options.startHidden=launch.kind==lume::platform::windows::ShellLaunchKind::TrayOnly;
     // Temporary product visibility only; saved radial and notes files remain

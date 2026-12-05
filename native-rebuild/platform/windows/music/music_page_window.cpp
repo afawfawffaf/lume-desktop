@@ -10,6 +10,7 @@
 #include "platform/windows/widget_ui/desktop_level.h"
 #include "platform/windows/widget_ui/widget_snap_controller.h"
 #include "platform/windows/dock/dock_desktop_layer.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "vendor/nlohmann/json.hpp"
 #include <WebView2.h>
 #include <algorithm>
@@ -210,7 +211,7 @@ int WindowAction(const std::wstring &json) {
             if (edge == "w") return HTLEFT;
             if (edge == "nw") return HTTOPLEFT;
         }
-    } catch (...) {}
+    } catch (...) { diag::Log("music-page", "caught: music page window action parse"); }
     return 0;
 }
 } // namespace
@@ -644,7 +645,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                 PostWindowState();
                 if (onReady) {
                     const auto callback = onReady;
-                    try { callback(); } catch (...) {}
+                    try { callback(); } catch (...) { diag::Log("music-page", "caught: music page ready callback"); }
                 }
             }
             const int action = WindowAction(message);
@@ -659,7 +660,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                     // and decides what to open.
                     if (onMessage) {
                         const auto handler = onMessage;
-                        try { handler(message); } catch (...) {}
+                        try { handler(message); } catch (...) { diag::Log("music-page", "caught: music page settings handler"); }
                     }
                 } else if (!desktopFullscreen) {
                     POINT point{};
@@ -754,7 +755,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                 const auto callback = self->boundsChanged;
                 try {
                     callback(self->Bounds());
-                } catch (...) {}
+                } catch (...) { diag::Log("music-page", "caught: music page bounds change callback"); }
             }
             return 0;
         case WM_CANCELMODE:
@@ -841,7 +842,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                 const auto callback = self->boundsChanged;
                 try {
                     callback(bounds);
-                } catch (...) {}
+                } catch (...) { diag::Log("music-page", "caught: music page bounds change callback on destroy"); }
             }
             auto closed = std::move(self->closed);
             self->onMessage = {};

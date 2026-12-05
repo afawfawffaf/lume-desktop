@@ -1,5 +1,6 @@
 #include "core/account/backend.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
+#include "core/diagnostics/diagnostics.h"
 #include <algorithm>
 #include <cctype>
 #include <limits>
@@ -272,7 +273,7 @@ Profile Backend::PublicProfile(Record record, std::string_view, const Cancellati
             auto response = Send(std::move(request), cancel);
             record.profile.avatarUrl = AvatarDataUrl(ValidateAvatar(Bytes(response.body.begin(), response.body.end())));
         } catch (const Failure& e) { if (e.code == Error::Cancelled) throw; }
-        catch (...) {}
+        catch (...) { lume::diagnostics::Collector::BoundedText("caught: avatar download"); }
     }
     cancel.Check(); return record.profile;
 }
@@ -384,7 +385,7 @@ void Backend::AuthorizeWallpaperDownload(std::string_view id, std::string_view s
     catch (...) {
         // No media has been admitted. Undo this local reservation only; never
         // pretend that an uncertain server ticket was refunded server-side.
-        try { store_->ReleaseWallpaperDownload(day,subject); } catch (...) {}
+        try { store_->ReleaseWallpaperDownload(day,subject); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: wallpaper reservation release"); }
         throw;
     }
 }

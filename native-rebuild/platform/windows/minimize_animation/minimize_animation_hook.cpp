@@ -785,7 +785,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARA
             } else if (IsIconic(hwnd) && (command==SW_RESTORE || command==SW_SHOWNORMAL ||
                                         command==SW_SHOWMAXIMIZED || command==SW_SHOW))
                 Start(hwnd,Kind::Restore);
-        } catch (...) {}
+        } catch (...) { OutputDebugStringA("lume minimize hook: caught: minimize hook start\n"); }
     } else if (code==HCBT_DESTROYWND) {
         const auto hwnd=reinterpret_cast<HWND>(w);
         std::lock_guard<std::mutex> lock(activeMutex);
@@ -798,7 +798,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARA
 extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeShown(int code,WPARAM w,LPARAM l) {
     if (code>=0 && l) {
         const auto* message=reinterpret_cast<const CWPRETSTRUCT*>(l);
-        try { Shown(message->hwnd,message->message,message->lParam); } catch (...) {}
+        try { Shown(message->hwnd,message->message,message->lParam); } catch (...) { OutputDebugStringA("lume minimize hook: caught: shown probe\n"); }
     }
     return CallNextHookEx(nullptr,code,w,l);
 }

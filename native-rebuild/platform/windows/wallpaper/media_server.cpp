@@ -5,6 +5,7 @@
 #include <sddl.h>
 #include "platform/windows/wallpaper/media_server.h"
 #include "platform/windows/wallpaper/wallpaper_pipe.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
 #include <algorithm>
 #include <cstring>
@@ -192,7 +193,7 @@ struct WallpaperMediaServer::Impl {
             pipeClients.push_back(std::move(created));
             try {
                 client->thread=std::thread([this,client]{
-                    try{ServePipe(*client);}catch(...){}
+                    try{ServePipe(*client);}catch(...){diag::Log("wallpaper","caught: mpv pipe client serve");}
                     // Cancellation/failure must not wait for a paused client to
                     // drain unread bytes. Successful replies are consumed before
                     // that client sends its next request on this protocol.
@@ -334,7 +335,7 @@ struct WallpaperMediaServer::Impl {
             clients.push_back(std::move(created));
             try {
                 client->thread=std::thread([this,client]{
-                    try{Serve(*client);}catch(...){}
+                    try{Serve(*client);}catch(...){diag::Log("wallpaper","caught: media client serve");}
                     client->Close();
                     {
                         std::lock_guard<std::mutex> lock(mutex);
@@ -367,7 +368,7 @@ struct WallpaperMediaServer::Impl {
         // The pipe is named after the port this process holds exclusively.
         pipeName=wallpaper_pipe::Name(ntohs(address.sin_port));
         pipeStop=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        if(pipeStop){try{pipeAcceptor=std::thread([this]{AcceptPipes();});}catch(...){}}
+        if(pipeStop){try{pipeAcceptor=std::thread([this]{AcceptPipes();});}catch(...){diag::Log("wallpaper","caught: pipe acceptor start");}}
         return true;
     }
     void Stop() {

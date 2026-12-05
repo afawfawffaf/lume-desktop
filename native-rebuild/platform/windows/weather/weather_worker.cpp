@@ -1,4 +1,5 @@
 #include "platform/windows/weather/weather_worker.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <algorithm>
 #include <condition_variable>
 #include <mutex>
@@ -16,7 +17,7 @@ struct WeatherWorker::State {
             now >= value.updatedAt && now - value.updatedAt <= Day;
     }
     void Notify() const noexcept {
-        try { if (notify) notify(); } catch (...) {}
+        try { if (notify) notify(); } catch (...) { diag::Log("weather", "caught: weather notify callback"); }
     }
     void Run() noexcept {
         try {
@@ -46,7 +47,7 @@ struct WeatherWorker::State {
                 }
                 if (loadedGeneration != requestGeneration) {
                     std::optional<Snapshot> cached;
-                    try { cached = backend->Load(requested); } catch (...) {}
+                    try { cached = backend->Load(requested); } catch (...) { diag::Log("weather", "caught: weather cache load"); }
                     {
                         std::lock_guard lock(mutex);
                         if (stop) break;

@@ -51,7 +51,7 @@ struct MaterialCapturePermissionSession::Impl {
         // Retire ownership before cancellation, which may invoke a completion.
         auto stop = std::move(cancel);
         pending.reset(); ReleaseSource();
-        try { if (stop) stop(); } catch (...) {}
+        try { if (stop) stop(); } catch (...) { platform::windows::diag::Log("material-permission", "caught: material permission cancel callback"); }
     }
     bool Defer(Selection selection, bool material, bool glass, HWND window, DWORD wakeThread, bool verification, HWND selected) {
         try {

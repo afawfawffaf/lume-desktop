@@ -178,7 +178,7 @@ struct MusicLibraryWorker::Impl {
     }
 
     void Wake() {
-        try { if (options.wake) options.wake(); } catch (...) {}
+        try { if (options.wake) options.wake(); } catch (...) { platform::windows::diag::Log("music-library", "caught: library wake post"); }
     }
 
     void Cache(MusicLibrarySession& session) {

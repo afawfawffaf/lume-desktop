@@ -1,5 +1,6 @@
 #include "platform/windows/update_notification/update_presenter.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/material/widget_material_runtime.h"
 #include <objidl.h>
@@ -382,7 +383,7 @@ struct UpdatePresenter::Impl : std::enable_shared_from_this<Impl> {
         const auto callback = action == 1 ? openWebsite : std::function<void()>{};
         // 先退休旧窗口；回调可以删除 presenter，或同步 Show 新版本。
         Close();
-        if (callback) { try { callback(); } catch (...) { /* 宿主错误不能穿越 Win32 窗口过程。 */ } }
+        if (callback) { try { callback(); } catch (...) { /* 宿主错误不能穿越 Win32 窗口过程。 */ platform::windows::diag::Log("update-notification", "caught: update presenter action callback"); } }
     }
     void QueueAction(unsigned action) {
         if (!actionPending && action && action <= 3 && window)

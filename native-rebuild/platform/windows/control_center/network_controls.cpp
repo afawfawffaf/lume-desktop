@@ -1,5 +1,6 @@
 #include "platform/windows/control_center/network_controls.h"
 #include "platform/windows/silent_privacy.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <wlanapi.h>
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
@@ -204,7 +205,7 @@ std::vector<Device> PairedDevices() {
                     connected = winrt::unbox_value_or<bool>(value, false);
                 out.push_back({name, connected});
             }
-        } catch (...) {}
+        } catch (...) { diag::Log("control-center", "caught: bluetooth device enumeration"); }
     };
     add(Bluetooth::BluetoothDevice::GetDeviceSelectorFromPairingState(true));
     add(Bluetooth::BluetoothLEDevice::GetDeviceSelectorFromPairingState(true));

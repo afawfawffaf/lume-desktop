@@ -1,4 +1,5 @@
 #include "core/weather/weather_location.h"
+#include "core/diagnostics/diagnostics.h"
 #include "vendor/nlohmann/json.hpp"
 #include <algorithm>
 #include <charconv>
@@ -154,7 +155,7 @@ void WeatherLocation::Restore() {
             return;
         // Restored only as the anchor and fallback; the next Resolve still looks again.
         trusted_ = std::move(trusted);
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: location store restore"); }
 }
 void WeatherLocation::Accept(Location location, Origin origin, Millis now) {
     trusted_ = Trusted{std::move(location), origin, now};
@@ -168,7 +169,7 @@ void WeatherLocation::Accept(Location location, Origin origin, Millis now) {
                          {"timezone", trusted_->location.timezone},
                          {"origin", origin == Origin::Device ? "device" : "ip"}, {"at", now}};
         store_.save(value.dump());
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: location store save"); }
 }
 LocationResult WeatherLocation::Resolve(std::string_view city, const Cancellation& cancel) {
     if (cancel.Cancelled()) return {{}, ProviderError::Cancelled};

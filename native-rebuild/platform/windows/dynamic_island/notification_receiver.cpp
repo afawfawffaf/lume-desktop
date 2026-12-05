@@ -359,7 +359,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
         threadId = GetCurrentThreadId();
         MSG message{}; PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
         bool apartment = false;
-        try { winrt::init_apartment(winrt::apartment_type::multi_threaded); apartment = true; } catch (...) {}
+        try { winrt::init_apartment(winrt::apartment_type::multi_threaded); apartment = true; } catch (...) { diag::Log("island-receiver", "caught: WinRT apartment init"); }
         UserNotificationListener listener{nullptr};
         winrt::event_token subscription{}; bool subscribed = false, eventsUnavailable = false;
         QQNotificationDeduplicator deduplicator;
@@ -376,7 +376,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                     // disable can arrive between the last pump and this lock.
                     lock.unlock();
                     if (attentionWindow) { DeregisterShellHookWindow(attentionWindow); DestroyWindow(attentionWindow); attentionWindow = nullptr; }
-                    if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
+                    if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) { diag::Log("island-receiver", "caught: event unsubscribe while idle"); } subscribed = false; }
                     listener = nullptr; deduplicator.Reset(winrt::clock::now().time_since_epoch().count());
                     lock.lock();
                     wake.wait(lock, [this] { return stopped || (options.enabled && (options.qq || options.wechat)); });
@@ -385,14 +385,14 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                 current = options; expected = generation; listenSince = listeningSince;
             }
             if (observed != expected) {
-                if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
+                if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) { diag::Log("island-receiver", "caught: event unsubscribe on reconfigure"); } subscribed = false; }
                 deduplicator.Reset(listenSince);
                 nextRead = 0; nextAttentionAttempt = 0; observed = expected; lastWechat = lastQQ = 0;
                 eventsUnavailable = false;
                 failures.clear();
             }
             if (!current.qq) {
-                if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
+                if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) { diag::Log("island-receiver", "caught: event unsubscribe on qq disable"); } subscribed = false; }
                 listener = nullptr; deduplicator.Reset(winrt::clock::now().time_since_epoch().count());
                 std::lock_guard lock(mutex);
                 channel = QQNotificationChannel::Disabled;
@@ -461,7 +461,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                                             }
                                             self->Wake();
                                         }
-                                    } catch (...) {}
+                                    } catch (...) { diag::Log("island-receiver", "caught: notification change handler"); }
                                 });
                                 subscribed = true;
                             } catch (...) { eventsUnavailable = true; Failure("subscribe", winrt::to_hresult()); }
@@ -486,7 +486,7 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                         observedAccess = QQNotificationAccess::Denied;
                         InvalidateQQEvents(expected, true);
                     }
-                    if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
+                    if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) { diag::Log("island-receiver", "caught: event unsubscribe on poll failure"); } subscribed = false; }
                     listener = nullptr; deduplicator.Reset(winrt::clock::now().time_since_epoch().count());
                     { std::lock_guard lock(mutex); if (expected == generation) { notificationEvents.clear(); state.qqRealtime = false; } }
                     channel = SelectQQNotificationChannel(true, packaged, observedAccess, false);
@@ -538,12 +538,12 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
             { std::lock_guard lock(mutex); inactive = !options.enabled || (!options.qq && !options.wechat); }
             if (inactive) {
                 if (attentionWindow) { DeregisterShellHookWindow(attentionWindow); DestroyWindow(attentionWindow); attentionWindow = nullptr; }
-                if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} subscribed = false; }
+                if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) { diag::Log("island-receiver", "caught: event unsubscribe while inactive"); } subscribed = false; }
                 listener = nullptr; deduplicator.Reset(winrt::clock::now().time_since_epoch().count());
             }
         }
         if (attentionWindow) { DeregisterShellHookWindow(attentionWindow); DestroyWindow(attentionWindow); }
-        if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) {} }
+        if (subscribed) { try { listener.NotificationChanged(subscription); } catch (...) { diag::Log("island-receiver", "caught: event unsubscribe on shutdown"); } }
         listener = nullptr;
         if (apartment) winrt::uninit_apartment();
         { std::lock_guard lock(mutex); pending.clear(); notificationEvents.clear(); state.qqRealtime = false; wakePosted = false; done = true; }

@@ -1,5 +1,6 @@
 #include "platform/windows/organizer/organizer_icons.h"
 #include "platform/windows/organizer/organizer_icon_client.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <algorithm>
 #include <deque>
@@ -104,7 +105,7 @@ struct OrganizerIconCache::Impl {
                 ++attempts[path];
             }
             std::shared_ptr<const WidgetBitmap> pixels;
-            try{pixels=loader?loader(path,cancelled,pixelSize):extractor.Read(path,cancelled,pixelSize);}catch(...){}
+            try{pixels=loader?loader(path,cancelled,pixelSize):extractor.Read(path,cancelled,pixelSize);}catch(...){diag::Log("organizer","caught: icon extraction");}
             // Keep the bound even for an injected or faulty decoder.
             if(pixels&&(!pixels->width||!pixels->height||pixels->width>256||pixels->height>256||
                 pixels->pixels.size()!=static_cast<std::size_t>(pixels->width)*pixels->height))pixels.reset();
@@ -129,7 +130,7 @@ struct OrganizerIconCache::Impl {
                     }
                 }
             }
-            if(callback){try{callback();}catch(...){}}
+            if(callback){try{callback();}catch(...){diag::Log("organizer","caught: icon notify callback");}}
         }
         extractor.Stop();--workers;
     }

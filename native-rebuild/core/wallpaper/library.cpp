@@ -1,5 +1,6 @@
 #include "core/wallpaper/library.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
+#include "core/diagnostics/diagnostics.h"
 #include "vendor/nlohmann/json.hpp"
 
 #ifdef _WIN32
@@ -437,6 +438,6 @@ LibraryResult Library::Remove(const std::string& id) noexcept {
 }
 
 void Library::SetProtectedResolver(ProtectedResolver resolver) noexcept {
-    try { protectedResolver_ = std::move(resolver); } catch (...) {}
+    try { protectedResolver_ = std::move(resolver); } catch (...) { lume::diagnostics::Collector::BoundedText("caught: protected resolver move"); }
 }
 } // namespace lume::wallpaper

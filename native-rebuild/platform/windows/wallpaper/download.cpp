@@ -1,4 +1,5 @@
 #include "platform/windows/wallpaper/download.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
 
 #ifndef NOMINMAX
@@ -780,7 +781,7 @@ DownloadResult Download(const lume::wallpaper::CatalogItem& item, const std::str
     // exclusive encrypted file before attempting to remove its staging entry.
     struct StagingCleanup {
         fs::path& path;
-        ~StagingCleanup() { try { if(!path.empty()){std::error_code ignored;fs::remove(path,ignored);} } catch(...){} }
+        ~StagingCleanup() { try { if(!path.empty()){std::error_code ignored;fs::remove(path,ignored);} } catch(...){diag::Log("wallpaper","caught: staging file cleanup");} }
     } stagingCleanup{staging};
     auto cleanup = [&] { if (!staging.empty()) { std::error_code ignored; fs::remove(staging, ignored); } };
     try {
@@ -832,7 +833,7 @@ DownloadResult Download(const lume::wallpaper::CatalogItem& item, const std::str
             if (!hash->Add(bytes, size)) { sinkError = "WALLPAPER_SHA256_FAILED"; return false; }
             if (!append(bytes, size, sinkError)) return false;
             received += size;
-            if (progress && !parallel) { try { progress({received, item.sizeBytes, attempt}); } catch (...) {} }
+            if (progress && !parallel) { try { progress({received, item.sizeBytes, attempt}); } catch (...) { diag::Log("wallpaper", "caught: download progress callback"); } }
             return true;
         };
         // An attempt that moved forward does not count against the budget: only
@@ -843,7 +844,7 @@ DownloadResult Download(const lume::wallpaper::CatalogItem& item, const std::str
             if (parallel) {
                 transfer = ParallelTransfer(requestUrl, cancel, options.allowLoopbackForTests, item.sizeBytes, received, feed,
                     [&](std::uint64_t fetched) {
-                        if (progress) { try { progress({fetched, item.sizeBytes, attempt}); } catch (...) {} }
+                        if (progress) { try { progress({fetched, item.sizeBytes, attempt}); } catch (...) { diag::Log("wallpaper", "caught: parallel download progress callback"); } }
                     });
                 if (!transfer.ok && transfer.error == "WALLPAPER_RANGE_UNSUPPORTED") {
                     // The server ignores ranges: start over on one connection.

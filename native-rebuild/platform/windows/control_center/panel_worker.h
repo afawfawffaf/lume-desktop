@@ -1,5 +1,6 @@
 #pragma once
 #include "vendor/nlohmann/json.hpp"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <algorithm>
 #include <condition_variable>
 #include <cstdint>
@@ -73,7 +74,7 @@ private:
                 wake_.wait(lock,[&]{return !notify_||!jobs_.empty();});
                 if(!notify_) {
                     lock.unlock();
-                    try{if(cleanup_)cleanup_();}catch(...){}
+                    try{if(cleanup_)cleanup_();}catch(...){diag::Log("control-center","caught: panel worker cleanup");}
                     initialized=false;lock.lock();
                     // Bind may have arrived while apartment cleanup ran.
                     if(notify_)continue;

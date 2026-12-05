@@ -1,5 +1,6 @@
 #include "core/account/security.h"
 #include "core/wallpaper/wallpaper_id_policy.h"
+#include "core/diagnostics/diagnostics.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -290,7 +291,7 @@ bool ValidTarget(Target target, std::string_view method, std::string_view url, b
                 });
         }
         }
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: request authorization parse"); }
     return false;
 }
 bool ValidAuthorizationUrl(std::string_view s) noexcept {
@@ -311,7 +312,7 @@ Error MapHttpError(unsigned status, std::string_view body, Target target) {
     if (status == 401 || status == 403) return Error::AuthRequired;
     if (status == 400) {
         try { auto j = StrictJson(body); if (j.value("error", "") == "invalid_grant") return Error::AuthRequired; }
-        catch (...) {}
+        catch (...) { lume::diagnostics::Collector::BoundedText("caught: http error body parse"); }
     }
     return Error::Service;
 }

@@ -1,4 +1,5 @@
 #include "core/music/music_lyrics.h"
+#include "core/diagnostics/diagnostics.h"
 
 #include <algorithm>
 #include <charconv>
@@ -224,7 +225,7 @@ LocalLyricsResult ParseLxLyrics(std::string_view original, std::string_view word
             }
         }
         if (ValidateLyrics(result.lines)) return result;
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: enhanced lyrics parse"); }
     return ParseLrc(original, duration);
 }
 

@@ -1,4 +1,5 @@
 #include "core/weather/weather.h"
+#include "core/diagnostics/diagnostics.h"
 #include "vendor/nlohmann/json.hpp"
 #include <algorithm>
 #include <cctype>
@@ -405,7 +406,7 @@ std::optional<Snapshot> ParseQweather(std::string_view html, const Location& loc
                         if(label==u8"日出")result.sunrise=text;else result.sunset=text;
                     }
                 }
-            }catch(...){}
+            }catch(...){lume::diagnostics::Collector::BoundedText("caught: optional weather field parse");}
         }
         if (!humidity) return {};
         const auto icon = page.One(page.One(current, ".current-live"), "img");

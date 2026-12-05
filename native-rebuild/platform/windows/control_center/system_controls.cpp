@@ -3,6 +3,7 @@
 #include <iptypes.h>
 #include "platform/windows/control_center/system_controls.h"
 #include "platform/windows/silent_privacy.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <wlanapi.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
@@ -34,7 +35,7 @@ namespace Connectivity = winrt::Windows::Networking::Connectivity;
 // --- radios ---------------------------------------------------------------
 std::vector<Radios::Radio> AllRadios() {
     std::vector<Radios::Radio> out;
-    try { for (auto radio : Radios::Radio::GetRadiosAsync().get()) out.push_back(radio); } catch (...) {}
+    try { for (auto radio : Radios::Radio::GetRadiosAsync().get()) out.push_back(radio); } catch (...) { diag::Log("control-center", "caught: radio enumeration"); }
     return out;
 }
 bool Wireless(Radios::RadioKind kind) {
@@ -387,7 +388,7 @@ State Read(const std::wstring& display, bool readBrightness) {
     state.ethernet = EthernetUp();
     if (const auto manager = Tethering(state.hotspotReason)) {
         state.hotspotAvailable = true;
-        try { state.hotspotOn = manager->TetheringOperationalState() == Operators::TetheringOperationalState::On; } catch (...) {}
+        try { state.hotspotOn = manager->TetheringOperationalState() == Operators::TetheringOperationalState::On; } catch (...) { diag::Log("control-center", "caught: hotspot state read"); }
     }
     ReadAudio(state);
     if (readBrightness) ReadBrightness();

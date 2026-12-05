@@ -1,4 +1,5 @@
 #include "platform/windows/organizer/organizer_drop_target.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <ole2.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -378,7 +379,7 @@ public:
             if (helper && data) {
                 POINT position{screen.x, screen.y};
                 imageEntered_ = true;
-                try { helper->DragEnter(window_, data, &position, selected); } catch (...) {}
+                try { helper->DragEnter(window_, data, &position, selected); } catch (...) { diag::Log("organizer", "caught: drag enter helper"); }
             }
             if (window_) *effect = selected;
         } catch (...) {
@@ -404,7 +405,7 @@ public:
         const auto helper = helper_;
         if (helper && imageEntered_) {
             POINT position{screen.x, screen.y};
-            try { helper->DragOver(&position, selected); } catch (...) {}
+            try { helper->DragOver(&position, selected); } catch (...) { diag::Log("organizer", "caught: drag over helper"); }
         }
         if (window_) *effect = selected;
         return S_OK;
@@ -435,7 +436,7 @@ public:
         const auto helper = helper_;
         if (helper && std::exchange(imageEntered_, false)) {
             POINT position{screen.x, screen.y};
-            try { helper->Drop(data, &position, selected); } catch (...) {}
+            try { helper->Drop(data, &position, selected); } catch (...) { diag::Log("organizer", "caught: drop helper"); }
         }
         EndDrag();
         *effect = selected;
@@ -466,7 +467,7 @@ private:
         count_ = 0;
         const auto helper = helper_;
         if (helper && hadImage) {
-            try { helper->DragLeave(); } catch (...) {}
+            try { helper->DragLeave(); } catch (...) { diag::Log("organizer", "caught: drag leave helper"); }
         }
         if (wasHovering) Notify(OrganizerDropFeedback::Phase::Leave, false);
     }

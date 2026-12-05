@@ -2,6 +2,7 @@
 // Historical Folia provider protocol port. See music_providers/ONLINE_PROVENANCE.md.
 #include "platform/windows/music_online_provider.h"
 #include "platform/windows/music_providers/catalog_requests.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/music_providers/netease_playback.h"
 #include "core/music/music_online_lyrics.h"
 #include "core/music/music_types.h"
@@ -379,7 +380,7 @@ public:
             auto merged=it->second.fields;merged.merge_patch(delta);
             if(merged.dump().size()>16*1024){deviceStates.erase(it);return;}
             it->second.fields=std::move(merged);it->second.used=std::chrono::steady_clock::now();
-        } catch(...) { /* A disposable device cache must never replace a provider result. */ }
+        } catch(...) { /* A disposable device cache must never replace a provider result. */ platform::windows::diag::Log("music-online", "caught: device cache update"); }
     }
 private:
     Provider provider_;Json& secrets_;const std::string& scope_;const auth::Cancelled& cancelled_;Json before_;

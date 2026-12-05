@@ -1,5 +1,6 @@
 #include "core/application_settings/application_settings.h"
 #include "core/application_settings/json_codec.h"
+#include "core/diagnostics/diagnostics.h"
 #include <algorithm>
 #include <cstring>
 
@@ -129,7 +130,7 @@ StartupEntryKind ClassifyStartupEntry(const StartupEntry& entry, std::wstring_vi
         }
         if (SamePath(name, L"LumeShell.exe") && arguments == L" --tray-only")
             return StartupEntryKind::OtherInstallation;
-    } catch (...) {}
+    } catch (...) { lume::diagnostics::Collector::BoundedText("caught: startup command classify"); }
     return StartupEntryKind::Foreign;
 }
 }

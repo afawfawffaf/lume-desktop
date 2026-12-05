@@ -934,7 +934,7 @@ struct MpvProcessController::Impl {
         while (changed) {
             auto& state = previous[--changed];
             bool restored = false;
-            try { restored = ApplyBalanced(state, rollbackDeadline); } catch (...) {}
+            try { restored = ApplyBalanced(state, rollbackDeadline); } catch (...) { diag::Log("wallpaper", "caught: balanced mode rollback step"); }
             if (!restored) StopPlayer(*state.player, true);
         }
         rollingBack = false;

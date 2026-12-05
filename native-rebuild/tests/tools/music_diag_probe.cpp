@@ -271,7 +271,7 @@ int main(int argc, char** argv) {
     for (const auto provider : {auth::Provider::QQ, auth::Provider::Netease, auth::Provider::Kugou}) {
         const std::string name(auth::Name(provider));
         Json secrets;
-        try { secrets = auth::LoadCredentials(root, provider); } catch (...) {}
+        try { secrets = auth::LoadCredentials(root, provider); } catch (...) { std::cerr << "caught: credential load " << name << '\n'; }
         if (!secrets.is_object() || secrets.empty()) { Note(name, "account", "signed-out"); continue; }
         std::function<void(const Json&)> collect = [&](const Json& value) {
             if (value.is_object()) {

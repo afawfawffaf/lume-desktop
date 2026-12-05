@@ -3,6 +3,7 @@
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/music_desktop_controls.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "vendor/nlohmann/json.hpp"
 
 #include <set>
@@ -41,7 +42,7 @@ std::optional<Message> Parse(const std::wstring& input) {
         if (json["action"] == "setEnabled" && json.size() == 4 &&
             json.contains("value") && json["value"].is_boolean())
             return Message{true, json["value"].get<bool>()};
-    } catch (...) {}
+    } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music desktop message parse"); }
     return {};
 }
 
@@ -82,7 +83,7 @@ struct MusicDesktopSession::Impl {
               // 只上报手势本身。
               if (stopped || this->options.verification || !this->expand) return;
               const auto callback = this->expand;
-              try { callback(); } catch (...) {}
+              try { callback(); } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music card expand callback"); }
           }) {
         notifiedState = State();
     }
@@ -99,7 +100,7 @@ struct MusicDesktopSession::Impl {
         notifiedState = current;
         if (!options.notify) return;
         const auto callback = options.notify;
-        try { callback(current); } catch (...) {}
+        try { callback(current); } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music desktop notify callback"); }
     }
 
     bool Runtime(const widget::Preferences& value) noexcept {
@@ -113,7 +114,7 @@ struct MusicDesktopSession::Impl {
             if (!controls.Configure(value)) return false;
             if (controls.Visible() || controls.Show()) return true;
             controls.Hide();
-        } catch (...) {}
+        } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music desktop runtime configure"); }
         return false;
     }
 
@@ -133,6 +134,7 @@ struct MusicDesktopSession::Impl {
             prefs = loaded.value;
             load = loaded.state;
         } catch (...) {
+            platform::windows::diag::Log("music-desktop", "caught: music desktop prefs load");
             load = widget::LoadState::Failed;
         }
         if (load == widget::LoadState::Failed) error = "load";
@@ -166,7 +168,7 @@ struct MusicDesktopSession::Impl {
         bool saved = false;
         try {
             saved = options.path.find('\0') == std::string::npos && store.Save(options.path, next);
-        } catch (...) {}
+        } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music desktop prefs save"); }
         if (!saved) {
             error = Runtime(previous) ? "save" : "rollback";
             return false;

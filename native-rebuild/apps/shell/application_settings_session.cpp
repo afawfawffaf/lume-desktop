@@ -1,5 +1,6 @@
 #include "apps/shell/application_settings_session.h"
 #include "platform/windows/application_settings/application_settings_ports.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <condition_variable>
 #include <algorithm>
 #include <mutex>
@@ -155,7 +156,7 @@ struct ApplicationSettingsSession::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if ((message == CompletedMessage || (message == WM_TIMER && wparam == CompletionTimer)) && self) {
-            try { self->Drain(); } catch (...) {}
+            try { self->Drain(); } catch (...) { platform::windows::diag::Log("settings", "caught: settings drain"); }
             return 0;
         }
         if (message == WM_NCDESTROY) SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -213,7 +214,7 @@ struct ApplicationSettingsSession::Impl {
         }
         // Only the shared callback gate may be touched after a callback destroys us.
         if (callback) {
-            try { callback(json); } catch (...) {}
+            try { callback(json); } catch (...) { platform::windows::diag::Log("settings", "caught: settings notify callback"); }
         }
         if (callbacks->active && update && callbacks->observer) {
             const auto observer = callbacks->observer;
