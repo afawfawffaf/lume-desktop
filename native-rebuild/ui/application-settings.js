@@ -202,7 +202,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     </div>
     <div class="application-settings__panel application-settings__about" data-settings-panel="about" hidden>
     <div class="application-settings__brand"><div class="application-settings__logo">${LUME_LOGO}</div><div class="application-settings__brand-name">LumeDesktop</div>
-    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.5</div>
+    <div class="application-settings__version"><span data-settings-text="version"></span> 1.1.6</div>
     <div class="application-settings__update-actions">${['checkUpdate','downloadUpdate','installUpdate'].map(action=>`<button type="button" data-settings-action="${action}">${action==='checkUpdate'?REFRESH_ICON:`<span class="application-settings__glyph" aria-hidden="true">${action==='downloadUpdate'?'&#xE896;':'&#xE74E;'}</span>`}<span data-settings-text="${action}"></span></button>`).join('')}</div>
     <div data-update-status role="status" aria-live="polite"></div><progress data-update-progress max="100" hidden></progress></div>
     <div class="application-settings__copyright">Copyright 2026 LumeDesktop · <button type="button" class="application-settings__legal" data-settings-legal data-settings-text="agreement"></button></div><div class="application-settings__legal-text" data-settings-legal-text hidden></div></div></div>
@@ -211,7 +211,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
   const account=mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
   let state={revision:-1,language:'zh-CN',balancedMode:true,autostart:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
-  let confirmed={language:'zh-CN',balancedMode:true,autostart:true,interfaceScale:75};
+  let confirmed={language:'zh-CN',balancedMode:true,autostart:true,interfaceScale:75,dynamicWallpaper:false};
   let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,displayLanguage='zh-CN',pendingDiagnosticClear=null;
   const scroll=new Map();
   // 脱离文档或 display:none 后浏览器会把 scrollTop 读成 0，不能用它覆盖离开前的位置。
@@ -408,7 +408,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     state={...message,update:{...message.update}};
     // settled 快照始终携带 native 已确认值；回滚失败也必须显示实际值，不能捏造恢复成功。
     if(!message.busy)confirmed={language:message.language,balancedMode:message.balancedMode,autostart:message.autostart,
-      interfaceScale:message.interfaceScale??75};
+      interfaceScale:message.interfaceScale??75,dynamicWallpaper:message.dynamicWallpaper??false};
     if(pending && !message.busy && message.revision>pending.revision)pending=null;
     localError='';sync();
     return true;

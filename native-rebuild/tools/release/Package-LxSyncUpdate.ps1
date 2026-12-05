@@ -27,9 +27,9 @@ foreach ($file in @('LICENSE', 'PROVENANCE.md', 'THIRD-PARTY.md')) {
 }
 Copy-Item -LiteralPath (Join-Path $source 'licenses') -Destination (Join-Path $stage 'licenses') -Recurse
 @"
-Lume 1.1.5 x64 — LX 歌词同步更新包
+Lume 1.1.6 x64 — LX 歌词同步更新包
 
-本包用于更新已有的 Lume 1.1.5 x64，不是完整安装程序。
+本包用于更新已有的 Lume 1.1.6 x64，不是完整安装程序。
 1. 完全退出 Lume，备份原安装目录。
 2. 将本包内的 LumeShell.exe、ui、ui-recovery、python-runtime、lxsync.py 等
    文件/目录复制到原安装目录，与原来的 LumeShell.exe 放在一起，允许覆盖。

@@ -21,6 +21,21 @@ test('独立设置模块验证固定快照，不接受旧更新协议或凭据',
   assert.match(css,/grid-template-columns:\s*220px minmax\(0,\s*1fr\)/);
   assert.match(css,/grid-template-columns:\s*190px minmax\(0,\s*1fr\)/);
   assert.match(css,/width:\s*88px/);
+
+  // The switch is the reason the animated wallpaper defaults to off. It must be
+  // accepted as a command, reported in the snapshot, and validated as a boolean.
+  const {validApplicationSettingsCommand}=await import('../settings-account-protocol.js');
+  assert.equal(validApplicationSettingsCommand('dynamicWallpaper',{value:true}),true,
+    'the switch can be saved');
+  assert.equal(validApplicationSettingsCommand('dynamicWallpaper',{value:'true'}),false,
+    'a non-boolean value is rejected');
+  assert.equal(validApplicationSettingsCommand('dynamicWallpaper',{value:true,extra:1}),false,
+    'unexpected fields are rejected');
+  const withSwitch={...message,dynamicWallpaper:false};
+  assert.equal(isApplicationSettingsSnapshot(withSwitch),true,
+    'a host that reports the switch is accepted');
+  assert.equal(isApplicationSettingsSnapshot({...withSwitch,dynamicWallpaper:1}),false,
+    'a non-boolean switch value is rejected');
 });
 test('设置 DOM 的 pending、语言、返回与更新兼容性回归',t=>{
   const jsdom=process.env.LUME_JSDOM_PATH || process.env.LUME_JSDOM;
@@ -38,6 +53,17 @@ test('真实浏览器验证标题栏鼠标退出、头像回退及五种尺寸�
   const output=fileURLToPath(new URL('../../../build-artifacts/native-rebuild/application-settings-browser/',import.meta.url));
   const result=spawnSync(process.execPath,[
     fileURLToPath(new URL('./application-settings-browser.mjs',import.meta.url)),playwright,output,
+  ],{encoding:'utf8',timeout:120000});
+  assert.equal(result.status,0,result.stdout+result.stderr);
+});
+
+test('真实浏览器验证动态壁纸开关渲染、默认值与点击命令',{
+  skip:process.env.LUME_UI_BROWSER_TESTS!=='1',
+},()=>{
+  const playwright=process.env.LUME_PLAYWRIGHT_DIR ||
+    path.join(homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+  const result=spawnSync(process.execPath,[
+    fileURLToPath(new URL('./application-settings-toggle-browser.mjs',import.meta.url)),playwright,
   ],{encoding:'utf8',timeout:120000});
   assert.equal(result.status,0,result.stdout+result.stderr);
 });

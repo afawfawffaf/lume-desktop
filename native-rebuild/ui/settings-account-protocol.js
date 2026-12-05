@@ -23,7 +23,7 @@ export function validApplicationSettingsCommand(action, fields) {
     return exact(fields,["value"]) && Number.isInteger(fields.value) && fields.value>=50 && fields.value<=75;
   if (action === "language")
     return exact(fields, ["value"]) && ["zh-CN", "en"].includes(fields.value);
-  if (["balancedMode", "autostart"].includes(action))
+  if (["balancedMode", "autostart", "dynamicWallpaper"].includes(action))
     return exact(fields, ["value"]) && typeof fields.value === "boolean";
   return ["snapshot", "checkUpdate", "downloadUpdate", "installUpdate",
     "chooseWallpaperDirectory", "chooseDataDirectory"].includes(action) && exact(fields, []);
