@@ -1,12 +1,18 @@
 {
-  "tag": "v1.1.4-complete-library-fix",
-  "name": "Lume 1.1.4 Windows x64 完整便携版",
-  "releaseUrl": "https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.1.4-complete-library-fix",
-  "runtime": "mpv",
-  "asset": {
-    "name": "Lume-Complete-x64-1.1.4-eb495e70.zip",
-    "size": 112356186,
-    "downloadUrl": "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.4-complete-library-fix/Lume-Complete-x64-1.1.4-eb495e70.zip",
-    "sha256": "68377a5d2b04c26233e5a68e3c19fe7c2ff46f9fe0f62033f42205ad7c313630"
-  }
+    "tag":  "v1.1.6",
+    "name":  "Lume 1.1.6 Windows x64",
+    "releaseUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.1.6",
+    "runtime":  "mpv",
+    "asset":  {
+                  "name":  "LumeSetup-1.1.6.exe",
+                  "size":  74008982,
+                  "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/LumeSetup-1.1.6.exe",
+                  "sha256":  "1b2de4d44f2ad25ffc42647dfad1489862cb12a133c6a9296014ef0fb133c25e"
+              },
+    "portable":  {
+                     "name":  "Lume-Complete-x64-1.1.6-8b1c0266.zip",
+                     "size":  110291642,
+                     "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/Lume-Complete-x64-1.1.6-8b1c0266.zip",
+                     "sha256":  "d3a27e71bcda5abc5da26077a4c7cb9ee7833ca351a74de4fb7c94fcfa3614cc"
+                 }
 }
