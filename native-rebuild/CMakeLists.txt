@@ -8,6 +8,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+  # Ninja derives header dependencies from cl's /showIncludes output. CMake
+  # probes that prefix itself, but on a Chinese MSVC with a GBK console it
+  # writes a mojibake prefix into rules.ninja; ninja then matches nothing and
+  # records "#deps 0" for every object. Editing a header never recompiles its
+  # users, which silently ships stale binaries. Pin the exact localized string
+  # (note the trailing spaces: cl prints "注意: 包含文件: <path>") so dependency
+  # tracking works regardless of the console code page CMake was started with.
+  set(CMAKE_CL_SHOWINCLUDES_PREFIX "注意: 包含文件: ")
 endif()
 
 include(CTest)
