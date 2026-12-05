@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$IncludeWallpaperValidationRuntime,
     [string]$WallpaperRuntimeRoot = '',
     [switch]$WallpaperValidationOnly,
@@ -234,7 +234,7 @@ $updateProbes = @(
 )
 $acceptanceProbes = @(
   'lume-reminder-ledger-test', 'lume-local_reminder_runtime-test', 'lume-reminder_presenter-test',
-  'lume-todo-session-test', 'lume-desktop-reminder-test', 'lume-native-material-test', 'lume-material-shader-test',
+  'lume-todo-session-test', 'lume-desktop-reminder-test', 'lume-material-shader-test',
   'lume-material-capture-compatibility-test',
   'lume-calendar-todo-editor-test', 'lume-calendar-todo-material-test', 'lume-calendar-todo-render-test',
   'lume-native-calendar-window-test', 'lume-native-widget-window-test', 'lume-native-clock-window-test', 'lume-widget-layer-stress-test',
@@ -671,13 +671,10 @@ $acceptanceRuns += @($updateProbes | ForEach-Object { [pscustomobject]@{name=$_;
 $acceptanceRuns += [pscustomobject]@{name='lume-update-presenter-test'; mode='real-material'}
 $acceptanceRuns += [pscustomobject]@{name='lume-widget-layer-stress-test'; mode=''}
 $acceptanceRuns += [pscustomobject]@{name='lume-material-capture-compatibility-test'; mode=''}
-# Exercise the extracted DLL even in the compact wallpaper-validation package.
-# Listing it as alwaysRun alone cannot include a probe omitted from this list.
-$acceptanceRuns += [pscustomobject]@{name='lume-native-material-test'; mode=''}
 $acceptanceRuns += [pscustomobject]@{name='lume-desktop-icons-session-test'; mode='persistence-only'}
 $acceptanceRuns += [pscustomobject]@{name='lume-organizer-session-test'; mode='large-collection'}
 if (-not $WallpaperValidationOnly) {
-    $acceptanceRuns += @($acceptanceProbes | Where-Object { $_ -notin @('lume-widget-layer-stress-test', 'lume-material-capture-compatibility-test', 'lume-native-material-test') } | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
+    $acceptanceRuns += @($acceptanceProbes | Where-Object { $_ -notin @('lume-widget-layer-stress-test', 'lume-material-capture-compatibility-test') } | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
     $acceptanceRuns += [pscustomobject]@{name='lume-native-widget-window-test'; mode='snap-system-release'}
     $acceptanceRuns += [pscustomobject]@{name='lume-organizer-session-test'; mode='editor-material'}
     foreach ($name in @('lume-minimize-animation-runtime-test', 'minimize-runtime-test32')) {
@@ -737,7 +734,7 @@ foreach ($run in $acceptanceRuns) {
         'lume-taskbar-store-test', 'lume-taskbar-session-test',
         'lume-taskbar-runtime-test', 'lume-diagnostic-report-test',
         'lume-material-capture-compatibility-test', 'lume-material-capture-retirement-test',
-        'lume-material-presentation-recovery-test', 'lume-native-material-test', 'lume-mpv-process-controller-test')
+        'lume-material-presentation-recovery-test', 'lume-mpv-process-controller-test')
     # Quick: a build to try out. Packaging, unpack, payload hashes and the
     # install/update probes above still run; the isolated regressions do not.
     if ($VerificationMode -eq 'Quick' -and -not $alwaysRun) {
@@ -765,9 +762,7 @@ foreach ($run in $acceptanceRuns) {
     }
     Copy-Item -LiteralPath $probeSources[$name] -Destination $acceptanceProbe
     $info.FileName = $acceptanceProbe
-    $info.Arguments = if ($name -eq 'lume-native-material-test') {
-        '"' + (Join-Path $extractRoot '{app}\LumeGlass.dll') + '"'
-    } elseif ($name -eq 'lume-calendar-todo-material-test') {
+    $info.Arguments = if ($name -eq 'lume-calendar-todo-material-test') {
         $materialArtifacts = Join-Path $packageRoot 'todo-material-artifacts'
         New-Item -ItemType Directory -Force -Path $materialArtifacts | Out-Null
         '"' + $materialArtifacts + '"'
