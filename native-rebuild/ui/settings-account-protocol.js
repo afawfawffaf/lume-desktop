@@ -7,6 +7,9 @@ const text = (value, max) => typeof value === "string" && value.length <= max &&
   ![...value].some((character) => /^[\ud800-\udfff]$/u.test(character));
 const errorCode = (value) => typeof value === "string" && /^[a-z0-9-]{0,64}$/.test(value);
 
+import {APPLICATION_SETTINGS_FIELDS, SETTING_ACTIONS_WITHOUT_VALUE, settingField}
+  from "./application-settings-fields.js";
+
 export function validAccountName(value) {
   return text(value, 64) && [...value.trim()].length >= 2 && [...value].length <= 32;
 }
@@ -18,15 +21,22 @@ export function validAccountCommand(action, fields) {
     exact(fields, []);
 }
 
+// 命令校验按字段表驱动（kind -> 校验规则），表外字段一律拒绝。
+const fieldMatchesKind = (field, value) => field.kind === "boolean" ? typeof value === "boolean" :
+  field.kind === "enum" ? field.values.includes(value) :
+  field.kind === "integer" ? matchesIntegerField(field, value) : false;
+const matchesIntegerField = (field, value) =>
+  Number.isInteger(value) && value >= field.min && value <= field.max;
+
 export function validApplicationSettingsCommand(action, fields) {
-  if (["interfaceScale","previewInterfaceScale"].includes(action))
-    return exact(fields,["value"]) && Number.isInteger(fields.value) && fields.value>=50 && fields.value<=75;
-  if (action === "language")
-    return exact(fields, ["value"]) && ["zh-CN", "en"].includes(fields.value);
-  if (["balancedMode", "autostart", "dynamicWallpaper"].includes(action))
-    return exact(fields, ["value"]) && typeof fields.value === "boolean";
-  return ["snapshot", "checkUpdate", "downloadUpdate", "installUpdate",
-    "chooseWallpaperDirectory", "chooseDataDirectory"].includes(action) && exact(fields, []);
+  // previewInterfaceScale 是 interfaceScale 的预览动作，范围判断复用同一张表的 integer 校验。
+  if (action === "previewInterfaceScale") {
+    const field = settingField("interfaceScale");
+    return exact(fields, ["value"]) && matchesIntegerField(field, fields.value);
+  }
+  const field = APPLICATION_SETTINGS_FIELDS.find((entry) => entry.name === action);
+  if (field) return exact(fields, ["value"]) && fieldMatchesKind(field, fields.value);
+  return SETTING_ACTIONS_WITHOUT_VALUE.includes(action) && exact(fields, []);
 }
 
 function validAvatar(value) {
@@ -48,25 +58,29 @@ export function validAccountState(message) {
 }
 
 export function validApplicationSettingsState(message) {
+  // 语言在旧宿主的必填 base 里；其余字段为可选兼容（旧宿主缺字段放行），在场才按 kind 校验。
   const base = ["version", "type", "revision", "language", "balancedMode", "autostart", "busy",
     "error", "update"];
-  // Hosts that predate the dynamic-wallpaper switch omit the field entirely;
-  // it is validated whenever present so a host upgrade cannot lock the page out.
-  const withDynamic = Object.hasOwn(message||{},'dynamicWallpaper');
-  if (withDynamic && typeof message.dynamicWallpaper !== 'boolean') return false;
-  const dynamicBase = withDynamic ? [...base,'dynamicWallpaper'] : base;
-  const withPaths = [...dynamicBase, "dataDirectory", "wallpaperDirectory"];
-  // Older states carry no paths; accept both shapes so a host upgrade cannot
-  // lock the page out, but validate the paths whenever they are present.
-  const withScale=Object.hasOwn(message||{},'interfaceScale');
-  const keys=withScale?[...dynamicBase,'interfaceScale']:dynamicBase;
-  const pathKeys=withScale?[...withPaths,'interfaceScale']:withPaths;
-  if (!exact(message,pathKeys) && !exact(message,keys)) return false;
-  if (withScale && (!Number.isInteger(message.interfaceScale)||message.interfaceScale<50||message.interfaceScale>75))return false;
-  if (exact(message,pathKeys) &&
+  const optionalKeys = APPLICATION_SETTINGS_FIELDS
+    .map((field) => field.name)
+    .filter((name) => name !== "language" && !base.includes(name));
+  // 兼容规则三条：旧宿主可缺任何可选字段；base 字段必须齐全；
+  // 两个目录路径要么都不带（旧宿主），要么成对出现并在场才校验。
+  const allowed = new Set([...base, ...optionalKeys, "dataDirectory", "wallpaperDirectory"]);
+  if (!Object.keys(message).every((key) => allowed.has(key))) return false;
+  if (!base.every((key) => Object.hasOwn(message, key))) return false;
+  if (Object.hasOwn(message, "dataDirectory") !==
+    Object.hasOwn(message, "wallpaperDirectory")) return false;
+  for (const field of APPLICATION_SETTINGS_FIELDS) {
+    if (field.name === "language") continue;
+    if (Object.hasOwn(message, field.name) && !fieldMatchesKind(field, message[field.name]))
+      return false;
+  }
+  // 旧状态不带目录路径；在场才校验，避免宿主升级把页面锁死。
+  if (Object.hasOwn(message, "dataDirectory") &&
     !(text(message.dataDirectory, 260) && text(message.wallpaperDirectory, 260))) return false;
   if (message.version !== 1 || message.type !== "app-settings-state" || !integer(message.revision) ||
-    !["zh-CN", "en"].includes(message.language) ||
+    !settingField("language").values.includes(message.language) ||
     !["balancedMode", "autostart", "busy"].every((key) => typeof message[key] === "boolean") ||
     !errorCode(message.error)) return false;
   const update = message.update;

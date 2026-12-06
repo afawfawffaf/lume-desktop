@@ -5,6 +5,7 @@ import {validApplicationSettingsState} from './settings-account-protocol.js';
 import {DIAGNOSTICS_ENABLED} from './diagnostics.js';
 import {settingsRange} from './settings-range.js';
 import {mountInterfaceScaleControl} from './interface-scale-control.js';
+import {APPLICATION_SETTINGS_FIELDS} from './application-settings-fields.js';
 
 export {validApplicationSettingsState as isApplicationSettingsSnapshot};
 
@@ -20,11 +21,12 @@ const text={
     supportChecks:'启动自检',supportChecking:'正在检查…',supportCheckOk:'正常',supportCheckProblem:'异常',supportCheckUnknown:'未知',supportFix:'建议：',
     supportDone:'已保存到桌面：{file}，请把这个文件发给我们。',supportFailed:'生成失败：{error}',supportUnavailable:'当前无法生成诊断报告。',
     language:'语言',languageDescription:'选择 Lume 的显示语言。',balancedMode:'均衡模式',
+    balancedModeDescription:'动态壁纸以 30 fps 播放，全屏时自动暂停。',
     dynamicWallpaper:'使用 Lume 的动态壁纸',
     dynamicWallpaperDescription:'由 Lume 接管桌面壁纸层。若你已在使用 Wallpaper Engine 等壁纸软件，请保持关闭：两者会争用同一层，且会导致组件的玻璃材质失效。开启后需重启 Lume 生效。',
     interfaceScale:'界面缩放',interfaceScaleRatio:'缩放比例',
     interfaceScaleDescription:'等比例调整管理界面的窗口、文字和控件大小，默认 75%。',
-    balancedDescription:'动态壁纸以 30 fps 播放，全屏时自动暂停。',autostartLabel:'开机时自动启动 Lume',
+    autostartLabel:'开机时自动启动 Lume',
     dataFolder:'用户数据目录',dataFolderDescription:'账号、待办、音乐库和设置保存在这里；更改后会在下次启动时搬移并生效。',
     wallpaperFolder:'壁纸下载目录',wallpaperFolderDescription:'壁纸文件保存在这里；更改后从下次启动开始，只影响之后下载的壁纸。',
     changeFolder:'更改…',
@@ -65,7 +67,7 @@ const text={
     dynamicWallpaperDescription:'Lets Lume own the desktop wallpaper layer. Keep this off when you already run Wallpaper Engine or a similar tool: both need that layer, and sharing it stops the widget material from working. Restart Lume after changing it.',
     interfaceScale:'Interface scale',interfaceScaleRatio:'Scale',
     interfaceScaleDescription:'Scale the manager window, text and controls together. Default: 75%.',
-    balancedDescription:'Play animated wallpapers at 30 fps and pause them in fullscreen.',autostartLabel:'Start Lume with Windows',
+    balancedModeDescription:'Play animated wallpapers at 30 fps and pause them in fullscreen.',autostartLabel:'Start Lume with Windows',
     dataFolder:'User data folder',dataFolderDescription:'Account, to-dos, music library and settings are stored here. A change is moved and applied at the next launch.',
     wallpaperFolder:'Wallpaper folder',wallpaperFolderDescription:'Wallpaper files are stored here. A change applies from the next launch and only to wallpapers downloaded afterwards.',
     changeFolder:'Change…',
@@ -151,12 +153,10 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     <div class="application-settings__label" data-settings-text="interfaceScale"></div>
     <p class="application-settings__description" data-settings-text="interfaceScaleDescription"></p>
     ${settingsRange('application-interface-scale','缩放比例',75,50,75,'%',true,'app-settings','interfaceScale')}</div>
-    <div class="application-settings__field"><div class="application-settings__label" data-settings-text="balancedMode"></div>
-    <p class="application-settings__description" data-settings-text="balancedDescription"></p><label class="application-settings__switch-row">
-    <input type="checkbox" role="switch" data-setting="balancedMode"><span data-settings-text="balancedMode"></span></label></div>
-    <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dynamicWallpaper"></div>
-    <p class="application-settings__description" data-settings-text="dynamicWallpaperDescription"></p><label class="application-settings__switch-row">
-    <input type="checkbox" role="switch" data-setting="dynamicWallpaper"><span data-settings-text="dynamicWallpaper"></span></label></div>
+    ${APPLICATION_SETTINGS_FIELDS.filter(f=>f.kind==='boolean'&&f.name!=='autostart').map(f=>
+    `<div class="application-settings__field"><div class="application-settings__label" data-settings-text="${f.name}"></div>
+    <p class="application-settings__description" data-settings-text="${f.name}Description"></p><label class="application-settings__switch-row">
+    <input type="checkbox" role="switch" data-setting="${f.name}"><span data-settings-text="${f.name}"></span></label></div>`).join('')}
     <div class="application-settings__field"><div class="application-settings__label" data-settings-text="dataFolder"></div>
     <p class="application-settings__description" data-settings-text="dataFolderDescription"></p>
     <div class="application-settings__path-row"><code class="application-settings__path" data-settings-path="data">—</code>
@@ -212,7 +212,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   const $=selector=>root.querySelector(selector),panels=[...root.querySelectorAll('[data-settings-panel]')];
   const account=mountAccount($('[data-account-host]'),{bridge,onBusyChange:onAccountBusyChange});
   let state={revision:-1,language:'zh-CN',balancedMode:true,autostart:true,busy:false,error:'',update:{status:'idle',version:'',progress:0}};
-  let confirmed={language:'zh-CN',balancedMode:true,autostart:true,interfaceScale:75,dynamicWallpaper:false};
+  let confirmed=Object.fromEntries(APPLICATION_SETTINGS_FIELDS.map(f=>[f.name,f.default]));
   let section='general',pending=null,localError='',localNotice='',disposed=false,requested=false,displayLanguage='zh-CN',pendingDiagnosticClear=null;
   const scroll=new Map();
   // 脱离文档或 display:none 后浏览器会把 scrollTop 读成 0，不能用它覆盖离开前的位置。
@@ -247,10 +247,12 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     $('[data-settings-path="data"]').textContent=state.dataDirectory || '—';
     $('[data-settings-path="wallpaper"]').textContent=state.wallpaperDirectory || '—';
     syncSettingsControlBusy($('[data-settings-action="chooseWallpaperDirectory"]'),busy);
-    for(const key of ['language','balancedMode','autostart','dynamicWallpaper']) {
-      const control=$(`[data-setting="${key}"]`);
-      if(key==='language')control.value=effective(key);
-      else {control.checked=effective(key);control.setAttribute('aria-checked',String(effective(key)));}
+    for(const field of APPLICATION_SETTINGS_FIELDS) {
+      const key=field.name,control=$(`[data-setting="${key}"]`);
+      if(!control)continue;
+      if(field.kind==='enum')control.value=effective(key);
+      else if(field.kind==='boolean'){control.checked=effective(key);control.setAttribute('aria-checked',String(effective(key)));}
+      else continue;
       syncSettingsControlBusy(control,busy);
     }
     const u=state.update,updateBusy=busy || ['checking','downloading','installing'].includes(u.status);
@@ -408,8 +410,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(message.revision<=state.revision)return true;
     state={...message,update:{...message.update}};
     // settled 快照始终携带 native 已确认值；回滚失败也必须显示实际值，不能捏造恢复成功。
-    if(!message.busy)confirmed={language:message.language,balancedMode:message.balancedMode,autostart:message.autostart,
-      interfaceScale:message.interfaceScale??75,dynamicWallpaper:message.dynamicWallpaper??false};
+    if(!message.busy)confirmed=Object.fromEntries(APPLICATION_SETTINGS_FIELDS.map(f=>[f.name,message[f.name] ?? f.default]));
     if(pending && !message.busy && message.revision>pending.revision)pending=null;
     localError='';sync();
     return true;
@@ -506,10 +507,11 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
   };
   const onChange=event=>{
     const key=event.target.dataset.setting;
-    if(!['language','balancedMode','autostart','dynamicWallpaper'].includes(key))return;
+    const field=APPLICATION_SETTINGS_FIELDS.find(f=>f.name===key);
+    if(!field || field.kind==='integer')return;
     if(event.target.getAttribute('aria-disabled')==='true') {sync();return;}
-    const value=key==='language'?event.target.value:event.target.checked;
-    if(key==='language' && !['zh-CN','en'].includes(value)) {sync();return;}
+    const value=field.kind==='enum'?event.target.value:event.target.checked;
+    if(field.kind==='enum' && !field.values.includes(value)) {sync();return;}
     request(key,{value});
   };
   const onInput=event=>{

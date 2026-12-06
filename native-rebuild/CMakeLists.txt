@@ -54,6 +54,7 @@ set(lume_acceptance_probe_targets
   lume-diagnostics-collector-test
   lume-webview-page-window-test lume-organizer-icon-fixture
   lume-application-settings-protocol-test lume-application-settings-service-test
+  lume-application-settings-fields-test
   lume-application-settings-update-test lume-application-settings-file-test lume-application-settings-session-test
   lume-application-settings-installer-test
   lume-application-settings-update-observer-test

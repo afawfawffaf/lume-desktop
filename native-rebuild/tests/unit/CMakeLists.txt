@@ -1576,3 +1576,9 @@ add_test(NAME lume-lx-sync-python-test
   COMMAND "${CMAKE_BINARY_DIR}/python-runtime/python.exe" -I -B -m unittest discover
   -s "${CMAKE_SOURCE_DIR}/tests/python" -p test_lxsync.py -v)
 set_tests_properties(lume-lx-sync-python-test PROPERTIES TIMEOUT 30)
+
+add_executable(lume-application-settings-fields-test application_settings_fields_test.cpp)
+target_link_libraries(lume-application-settings-fields-test PRIVATE lume-application-settings-session)
+lume_enable_native_warnings(lume-application-settings-fields-test)
+add_test(NAME lume-application-settings-fields-test COMMAND lume-application-settings-fields-test)
+set_tests_properties(lume-application-settings-fields-test PROPERTIES TIMEOUT 15 LABELS "application-settings;isolated")
