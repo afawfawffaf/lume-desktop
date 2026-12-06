@@ -1,38 +1,21 @@
-add_executable(lume-external-lyrics-test external_lyrics_test.cpp ../../core/dynamic_island/island_model.cpp)
-target_compile_definitions(lume-external-lyrics-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-external-lyrics-test PRIVATE lume-core lume-music-accounts)
-set_target_properties(lume-external-lyrics-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-external-lyrics-test)
-add_test(NAME lume-external-lyrics-test COMMAND lume-external-lyrics-test)
-set_tests_properties(lume-external-lyrics-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
+lume_add_test(lume-external-lyrics-test external_lyrics_test.cpp ../../core/dynamic_island/island_model.cpp
+  LIBS lume-core lume-music-accounts TIMEOUT 10
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-external-lyrics-test PROPERTIES LABELS "isolated;dynamic-island")
 
-add_executable(lume-island-notification-preferences-test island_notification_preferences_test.cpp
-  ../../apps/shell/island_notification_preferences.cpp)
-target_include_directories(lume-island-notification-preferences-test PRIVATE ../..)
-target_compile_features(lume-island-notification-preferences-test PRIVATE cxx_std_17)
-set_target_properties(lume-island-notification-preferences-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-notification-preferences-test)
-add_test(NAME lume-island-notification-preferences-test COMMAND lume-island-notification-preferences-test)
-set_tests_properties(lume-island-notification-preferences-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
-add_executable(lume-island-reminder-scheduler-test island_reminder_scheduler_test.cpp
-  ../../apps/shell/island_reminder_scheduler.cpp)
-target_include_directories(lume-island-reminder-scheduler-test PRIVATE ../..)
-target_compile_features(lume-island-reminder-scheduler-test PRIVATE cxx_std_17)
-set_target_properties(lume-island-reminder-scheduler-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-reminder-scheduler-test)
-add_test(NAME lume-island-reminder-scheduler-test COMMAND lume-island-reminder-scheduler-test)
-set_tests_properties(lume-island-reminder-scheduler-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
-add_executable(lume-island-notification-receiver-test island_notification_receiver_test.cpp
-  ../../platform/windows/dynamic_island/notification_receiver.cpp
-  ../../platform/windows/diagnostics/runtime_log.cpp)
-target_include_directories(lume-island-notification-receiver-test PRIVATE ../..)
-target_compile_features(lume-island-notification-receiver-test PRIVATE cxx_std_17)
-target_compile_definitions(lume-island-notification-receiver-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-notification-receiver-test PRIVATE runtimeobject user32 ole32 oleaut32 dbghelp)
-set_target_properties(lume-island-notification-receiver-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-notification-receiver-test)
-add_test(NAME lume-island-notification-receiver-test COMMAND lume-island-notification-receiver-test)
-set_tests_properties(lume-island-notification-receiver-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-notification-preferences-test island_notification_preferences_test.cpp ../../apps/shell/island_notification_preferences.cpp
+  TIMEOUT 10
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-notification-preferences-test PROPERTIES LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-reminder-scheduler-test island_reminder_scheduler_test.cpp ../../apps/shell/island_reminder_scheduler.cpp
+  TIMEOUT 10
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-reminder-scheduler-test PROPERTIES LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-notification-receiver-test island_notification_receiver_test.cpp ../../platform/windows/dynamic_island/notification_receiver.cpp ../../platform/windows/diagnostics/runtime_log.cpp
+  LIBS runtimeobject user32 ole32 oleaut32 dbghelp TIMEOUT 10
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-notification-receiver-test PROPERTIES LABELS "isolated;dynamic-island")
+# 手写：add_test COMMAND 带 wav 资产路径参数，lume_add_test 不支持带参 COMMAND
 add_executable(lume-island-notification-audio-test island_notification_audio_test.cpp)
 target_include_directories(lume-island-notification-audio-test PRIVATE ../..)
 target_compile_features(lume-island-notification-audio-test PRIVATE cxx_std_17)
@@ -43,80 +26,54 @@ add_test(NAME lume-island-notification-audio-test COMMAND lume-island-notificati
   "${CMAKE_BINARY_DIR}/ui/assets/notifications/off-work-squidward.wav")
 set_tests_properties(lume-island-notification-audio-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
 
-add_executable(lume-island-notification-session-test island_notification_session_test.cpp)
-target_compile_definitions(lume-island-notification-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-notification-session-test PRIVATE lume-dynamic-island ole32 gdiplus)
-set_target_properties(lume-island-notification-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-notification-session-test)
-add_test(NAME lume-island-notification-session-test COMMAND lume-island-notification-session-test)
-set_tests_properties(lume-island-notification-session-test PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
-add_executable(lume-island-shape-mask-test island_shape_mask_test.cpp)
-target_include_directories(lume-island-shape-mask-test PRIVATE ../..)
-target_compile_features(lume-island-shape-mask-test PRIVATE cxx_std_17)
-set_target_properties(lume-island-shape-mask-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-shape-mask-test)
-add_test(NAME lume-island-shape-mask-test COMMAND lume-island-shape-mask-test)
-set_tests_properties(lume-island-shape-mask-test PROPERTIES TIMEOUT 30 LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-notification-session-test island_notification_session_test.cpp
+  LIBS lume-dynamic-island ole32 gdiplus TIMEOUT 15
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+set_tests_properties(lume-island-notification-session-test PROPERTIES LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-shape-mask-test island_shape_mask_test.cpp
+  TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-shape-mask-test PROPERTIES LABELS "isolated;dynamic-island")
 
-add_executable(lume-island-animation-updates-test island_animation_updates_test.cpp)
-add_executable(lume-island-content-motion-test island_content_motion_test.cpp)
-target_compile_definitions(lume-island-content-motion-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-content-motion-test PRIVATE lume-dynamic-island ole32 gdiplus)
-set_target_properties(lume-island-content-motion-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-content-motion-test)
-add_test(NAME lume-island-content-motion-test COMMAND lume-island-content-motion-test)
-set_tests_properties(lume-island-content-motion-test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
-target_compile_definitions(lume-island-animation-updates-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-animation-updates-test PRIVATE lume-dynamic-island ole32 gdiplus)
+lume_add_test(lume-island-animation-updates-test island_animation_updates_test.cpp
+  LIBS lume-dynamic-island ole32 gdiplus TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-island-animation-updates-test lume-ui-assets)
-set_target_properties(lume-island-animation-updates-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-animation-updates-test)
-add_test(NAME lume-island-animation-updates-test COMMAND lume-island-animation-updates-test)
-set_tests_properties(lume-island-animation-updates-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
+set_tests_properties(lume-island-animation-updates-test PROPERTIES LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-content-motion-test island_content_motion_test.cpp
+  LIBS lume-dynamic-island ole32 gdiplus TIMEOUT 20
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+set_tests_properties(lume-island-content-motion-test PROPERTIES LABELS "isolated;dynamic-island")
 
-add_executable(lume-dynamic-island-test dynamic_island_test.cpp)
-add_executable(lume-island-almanac-test island_almanac_test.cpp)
-target_compile_definitions(lume-island-almanac-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-almanac-test PRIVATE lume-dynamic-island gdiplus ole32)
-set_target_properties(lume-island-almanac-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-almanac-test)
-add_test(NAME lume-island-almanac-test COMMAND lume-island-almanac-test)
-set_tests_properties(lume-island-almanac-test PROPERTIES TIMEOUT 30 LABELS "isolated;dynamic-island")
-target_compile_definitions(lume-dynamic-island-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-dynamic-island-test PRIVATE lume-dynamic-island ole32 gdiplus)
+lume_add_test(lume-dynamic-island-test dynamic_island_test.cpp
+  LIBS lume-dynamic-island ole32 gdiplus TIMEOUT 90
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-dynamic-island-test lume-ui-assets)
-set_target_properties(lume-dynamic-island-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-dynamic-island-test)
-add_test(NAME lume-dynamic-island-test COMMAND lume-dynamic-island-test)
-set_tests_properties(lume-dynamic-island-test PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
+set_tests_properties(lume-dynamic-island-test PROPERTIES LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-almanac-test island_almanac_test.cpp
+  LIBS lume-dynamic-island gdiplus ole32 TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-almanac-test PROPERTIES LABELS "isolated;dynamic-island")
 add_test(NAME lume-island-shelf-controls-test COMMAND lume-dynamic-island-test --shelf-controls-only)
 set_tests_properties(lume-island-shelf-controls-test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
 add_test(NAME lume-island-browser-overlay-test COMMAND lume-dynamic-island-test --browser-overlay-only)
 set_tests_properties(lume-island-browser-overlay-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
-add_executable(lume-dynamic-island-glass-test dynamic_island_glass_test.cpp)
-target_compile_definitions(lume-dynamic-island-glass-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-dynamic-island-glass-test PRIVATE lume-dynamic-island ole32)
-set_target_properties(lume-dynamic-island-glass-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-dynamic-island-glass-test)
+lume_add_test(lume-dynamic-island-glass-test dynamic_island_glass_test.cpp
+  LIBS lume-dynamic-island ole32 TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-dynamic-island-glass-test lume-material-dll)
-add_test(NAME lume-dynamic-island-glass-test COMMAND lume-dynamic-island-glass-test)
-set_tests_properties(lume-dynamic-island-glass-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE LABELS "isolated;dynamic-island")
-add_executable(lume-desktop-dynamic-island-test desktop_dynamic_island_test.cpp)
-target_compile_definitions(lume-desktop-dynamic-island-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-dynamic-island-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-dynamic-island-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-desktop-dynamic-island-test)
+set_tests_properties(lume-dynamic-island-glass-test PROPERTIES LABELS "isolated;dynamic-island")
+lume_add_test(lume-desktop-dynamic-island-test desktop_dynamic_island_test.cpp
+  LIBS lume-desktop-application TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-dynamic-island-test lume-ui-assets)
-add_test(NAME lume-desktop-dynamic-island-test COMMAND lume-desktop-dynamic-island-test)
-set_tests_properties(lume-desktop-dynamic-island-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE LABELS "dynamic-island")
-add_executable(lume-webview-island-release-test webview_island_release_test.cpp)
-target_compile_definitions(lume-webview-island-release-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-webview-island-release-test PRIVATE lume-page-window lume-core ole32 user32)
-set_target_properties(lume-webview-island-release-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-webview-island-release-test)
+set_tests_properties(lume-desktop-dynamic-island-test PROPERTIES LABELS "dynamic-island")
+lume_add_test(lume-webview-island-release-test webview_island_release_test.cpp
+  LIBS lume-page-window lume-core ole32 user32 TIMEOUT 35
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-webview-island-release-test lume-ui-assets)
-add_test(NAME lume-webview-island-release-test COMMAND lume-webview-island-release-test)
-set_tests_properties(lume-webview-island-release-test PROPERTIES TIMEOUT 35 RUN_SERIAL TRUE WORKING_DIRECTORY "${CMAKE_BINARY_DIR}" LABELS "webview2;interactive;dynamic-island")
+set_tests_properties(lume-webview-island-release-test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-webview-island-release-test PROPERTIES LABELS "webview2;interactive;dynamic-island")
 add_executable(lume-island-expand-probe EXCLUDE_FROM_ALL island_expand_probe.cpp)
 target_compile_definitions(lume-island-expand-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-island-expand-probe PRIVATE lume-dynamic-island ole32 dwmapi d3d11 dxgi)
@@ -151,35 +108,18 @@ add_dependencies(lume-island-interaction-probe lume-ui-assets)
 lume_enable_native_warnings(lume-island-interaction-probe)
 
 # 剪贴板列表的滚动规则（滚轮与点击滚动条共用）。
-add_executable(lume-shelf-scroll-test shelf_scroll_test.cpp)
-target_include_directories(lume-shelf-scroll-test PRIVATE ../..)
-target_compile_features(lume-shelf-scroll-test PRIVATE cxx_std_17)
-target_compile_definitions(lume-shelf-scroll-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-set_target_properties(lume-shelf-scroll-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-shelf-scroll-test)
-add_test(NAME lume-shelf-scroll-test COMMAND lume-shelf-scroll-test)
-set_tests_properties(lume-shelf-scroll-test PROPERTIES TIMEOUT 10 LABELS "isolated;dynamic-island")
+lume_add_test(lume-shelf-scroll-test shelf_scroll_test.cpp
+  TIMEOUT 10
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-shelf-scroll-test PROPERTIES LABELS "isolated;dynamic-island")
 
 # 拖出：指针拖动阈值与 CF_HDROP 打包。
-add_executable(lume-island-drag-source-test island_drag_source_test.cpp
-  ../../platform/windows/dynamic_island/island_drag_source.cpp
-  ../../platform/windows/dynamic_island/island_drop_target.cpp)
-target_include_directories(lume-island-drag-source-test PRIVATE ../..)
-target_compile_features(lume-island-drag-source-test PRIVATE cxx_std_17)
-target_compile_definitions(lume-island-drag-source-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-drag-source-test PRIVATE user32 shell32 ole32)
-set_target_properties(lume-island-drag-source-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-drag-source-test)
-add_test(NAME lume-island-drag-source-test COMMAND lume-island-drag-source-test)
-set_tests_properties(lume-island-drag-source-test PROPERTIES TIMEOUT 20 LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-drag-source-test island_drag_source_test.cpp ../../platform/windows/dynamic_island/island_drag_source.cpp ../../platform/windows/dynamic_island/island_drop_target.cpp
+  LIBS user32 shell32 ole32 TIMEOUT 20
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-drag-source-test PROPERTIES LABELS "isolated;dynamic-island")
 
-add_executable(lume-island-drop-target-test island_drop_target_test.cpp
-  ../../platform/windows/dynamic_island/island_drag_source.cpp)
-target_include_directories(lume-island-drop-target-test PRIVATE ../..)
-target_compile_features(lume-island-drop-target-test PRIVATE cxx_std_17)
-target_compile_definitions(lume-island-drop-target-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-island-drop-target-test PRIVATE user32 shell32 ole32)
-set_target_properties(lume-island-drop-target-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-island-drop-target-test)
-add_test(NAME lume-island-drop-target-test COMMAND lume-island-drop-target-test)
-set_tests_properties(lume-island-drop-target-test PROPERTIES TIMEOUT 20 LABELS "isolated;dynamic-island")
+lume_add_test(lume-island-drop-target-test island_drop_target_test.cpp ../../platform/windows/dynamic_island/island_drag_source.cpp
+  LIBS user32 shell32 ole32 TIMEOUT 20
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-island-drop-target-test PROPERTIES LABELS "isolated;dynamic-island")

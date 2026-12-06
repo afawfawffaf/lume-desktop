@@ -1,27 +1,20 @@
-add_executable(lume-desktop-taskbar-test desktop_taskbar_test.cpp)
-target_compile_definitions(lume-desktop-taskbar-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-taskbar-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-taskbar-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-desktop-taskbar-test desktop_taskbar_test.cpp
+  LIBS lume-desktop-application TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-desktop-taskbar-test lume-ui-assets lume-material-dll LumeMinimizeHost)
 if(MINGW)
   target_link_options(lume-desktop-taskbar-test PRIVATE -static)
 endif()
-lume_enable_native_warnings(lume-desktop-taskbar-test)
-add_dependencies(lume-desktop-taskbar-test lume-ui-assets lume-material-dll LumeMinimizeHost)
-add_test(NAME lume-desktop-taskbar-test COMMAND lume-desktop-taskbar-test)
-set_tests_properties(lume-desktop-taskbar-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
 
-add_executable(lume-desktop-minimize-test desktop_minimize_test.cpp)
-target_compile_definitions(lume-desktop-minimize-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-minimize-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-minimize-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-desktop-minimize-test desktop_minimize_test.cpp
+  LIBS lume-desktop-application TIMEOUT 65
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-desktop-minimize-test lume-ui-assets lume-material-dll LumeMinimizeHost)
 if(MINGW)
   target_link_options(lume-desktop-minimize-test PRIVATE -static)
 endif()
-lume_enable_native_warnings(lume-desktop-minimize-test)
-add_dependencies(lume-desktop-minimize-test lume-ui-assets lume-material-dll LumeMinimizeHost)
-add_test(NAME lume-desktop-minimize-test COMMAND lume-desktop-minimize-test)
-set_tests_properties(lume-desktop-minimize-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 65)
 
+# 手写：按 kind 分支链接（controller/store→taskbar-core，session→session+psapi，其余→windows+psapi），lume_add_test 不支持分支 LIBS
 foreach(kind controller store runtime session payload frameworks port visibility)
   set(target "lume-taskbar-${kind}-test")
   add_executable(${target} "taskbar_${kind}_test.cpp")

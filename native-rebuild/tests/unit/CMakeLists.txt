@@ -5,30 +5,16 @@ include(dynamic_island_tests.cmake)
 include(material_permission_tests.cmake)
 include(architecture_tests.cmake)
 include(shell_boundary_tests.cmake)
-add_executable(lume-control-center-worker-test control_center_worker_test.cpp)
-target_include_directories(lume-control-center-worker-test PRIVATE ../..)
-target_compile_definitions(lume-control-center-worker-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-control-center-worker-test PRIVATE lume-platform-windows)
-lume_enable_native_warnings(lume-control-center-worker-test)
-add_test(NAME lume-control-center-worker-test COMMAND lume-control-center-worker-test)
-set_tests_properties(lume-control-center-worker-test PROPERTIES TIMEOUT 15)
-add_executable(lume-control-center-native-test control_center_native_test.cpp)
-target_link_libraries(lume-control-center-native-test PRIVATE lume-control-center lume-platform-windows)
-target_compile_definitions(lume-control-center-native-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-set_target_properties(lume-control-center-native-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-control-center-native-test)
-add_test(NAME lume-control-center-native-test COMMAND lume-control-center-native-test)
-set_tests_properties(lume-control-center-native-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
-add_executable(lume-diagnostics-collector-test diagnostics_collector_test.cpp)
-target_link_libraries(lume-diagnostics-collector-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-diagnostics-collector-test)
-add_test(NAME lume-diagnostics-collector-test COMMAND lume-diagnostics-collector-test)
+lume_add_test(lume-control-center-worker-test control_center_worker_test.cpp
+  LIBS lume-platform-windows TIMEOUT 15)
+lume_add_test(lume-control-center-native-test control_center_native_test.cpp
+  LIBS lume-control-center lume-platform-windows TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+lume_add_test(lume-diagnostics-collector-test diagnostics_collector_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-icon-art-test icon_art_test.cpp)
-target_link_libraries(lume-icon-art-test PRIVATE lume-widget-ui gdiplus)
-target_compile_definitions(lume-icon-art-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-icon-art-test)
-add_test(NAME lume-icon-art-test COMMAND lume-icon-art-test)
+lume_add_test(lume-icon-art-test icon_art_test.cpp
+  LIBS lume-widget-ui gdiplus)
 # 本 fork：封面诊断工具。手动运行，报告 Artwork() 对每首歌的返回。
 add_executable(lume-artwork-probe EXCLUDE_FROM_ALL artwork_probe.cpp)
 target_link_libraries(lume-artwork-probe PRIVATE lume-music-library)
@@ -52,13 +38,10 @@ target_link_libraries(lume-clipboard-probe PRIVATE lume-platform-windows)
 set_target_properties(lume-clipboard-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 lume_enable_native_warnings(lume-clipboard-probe)
 
-add_executable(lume-clipboard-history-test clipboard_history_test.cpp)
-target_compile_definitions(lume-clipboard-history-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-clipboard-history-test PRIVATE lume-platform-windows)
-set_target_properties(lume-clipboard-history-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-clipboard-history-test)
-add_test(NAME lume-clipboard-history-test COMMAND lume-clipboard-history-test)
-set_tests_properties(lume-clipboard-history-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-clipboard-history-test clipboard_history_test.cpp
+  LIBS lume-platform-windows TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+set_tests_properties(lume-clipboard-history-test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 # Explicit visual preview only; never built by default or included in the installer.
 add_executable(lume-modal-preview EXCLUDE_FROM_ALL modal_preview.cpp)
 target_link_libraries(lume-modal-preview PRIVATE lume-page-window lume-core)
@@ -67,6 +50,7 @@ set_target_properties(lume-modal-preview PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${
 lume_enable_native_warnings(lume-modal-preview)
 add_dependencies(lume-modal-preview lume-ui-assets)
 
+# 手写：add_test COMMAND 带 $<TARGET_FILE:LumeSetupShutdown> 参数，lume_add_test 不支持带参 COMMAND
 add_executable(lume-installer-shutdown-test installer_shutdown_test.cpp)
 target_link_libraries(lume-installer-shutdown-test PRIVATE lume-installer-shutdown shell32)
 target_compile_definitions(lume-installer-shutdown-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -78,43 +62,25 @@ lume_enable_native_warnings(lume-installer-shutdown-test)
 add_dependencies(lume-installer-shutdown-test LumeSetupShutdown)
 add_test(NAME lume-installer-shutdown-test COMMAND lume-installer-shutdown-test "$<TARGET_FILE:LumeSetupShutdown>")
 set_tests_properties(lume-installer-shutdown-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
-add_executable(lume-wallpaper-page-protocol-test wallpaper_page_protocol_test.cpp)
-target_link_libraries(lume-wallpaper-page-protocol-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-wallpaper-page-protocol-test)
-add_test(NAME lume-wallpaper-page-protocol-test COMMAND lume-wallpaper-page-protocol-test)
+lume_add_test(lume-wallpaper-page-protocol-test wallpaper_page_protocol_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-static-wallpaper-image-test static_wallpaper_image_test.cpp)
-target_link_libraries(lume-static-wallpaper-image-test PRIVATE lume-platform-windows windowscodecs ole32 uuid)
-target_compile_definitions(lume-static-wallpaper-image-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-static-wallpaper-image-test)
-add_test(NAME lume-static-wallpaper-image-test COMMAND lume-static-wallpaper-image-test)
-set_tests_properties(lume-static-wallpaper-image-test PROPERTIES TIMEOUT 25)
+lume_add_test(lume-static-wallpaper-image-test static_wallpaper_image_test.cpp
+  LIBS lume-platform-windows windowscodecs ole32 uuid TIMEOUT 25)
 
-add_executable(lume-music-model-test music_model_test.cpp)
-target_link_libraries(lume-music-model-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-music-model-test)
-add_test(NAME lume-music-model-test COMMAND lume-music-model-test)
+lume_add_test(lume-music-model-test music_model_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-music-preferences-test music_preferences_test.cpp
-  ../../platform/windows/local_settings_file_store.cpp)
-target_link_libraries(lume-music-preferences-test PRIVATE lume-music-preferences lume-core)
-target_compile_definitions(lume-music-preferences-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-if(MINGW)
-  target_link_options(lume-music-preferences-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-music-preferences-test)
-add_test(NAME lume-music-preferences-test COMMAND lume-music-preferences-test)
+lume_add_test(lume-music-preferences-test music_preferences_test.cpp ../../platform/windows/local_settings_file_store.cpp
+  LIBS lume-music-preferences lume-core)
 
-add_executable(lume-music-cache-test music_cache_test.cpp)
-target_link_libraries(lume-music-cache-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-music-cache-test)
-add_test(NAME lume-music-cache-test COMMAND lume-music-cache-test)
+lume_add_test(lume-music-cache-test music_cache_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-music-provider-test music_provider_test.cpp)
-target_link_libraries(lume-music-provider-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-music-provider-test)
-add_test(NAME lume-music-provider-test COMMAND lume-music-provider-test)
+lume_add_test(lume-music-provider-test music_provider_test.cpp
+  LIBS lume-core)
 
+# 手写：按 probe 分支决定源文件名（music_provider_account_test.cpp / music_<probe>_test.cpp），lume_add_test 不支持分支 SOURCES
 foreach(probe IN ITEMS account http credentials netease_account qq_account kugou_account)
   if(probe STREQUAL "account")
     set(music_auth_test "music_provider_account_test.cpp")
@@ -142,40 +108,23 @@ if(MINGW)
 endif()
 lume_enable_native_warnings(lume-music-auth-live-probe)
 
-add_executable(lume-music-local-files-test music_local_files_test.cpp)
-target_link_libraries(lume-music-local-files-test PRIVATE lume-music-local)
-target_compile_definitions(lume-music-local-files-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-music-local-files-test)
-add_test(NAME lume-music-local-files-test COMMAND lume-music-local-files-test)
+lume_add_test(lume-music-local-files-test music_local_files_test.cpp
+  LIBS lume-music-local)
 
-add_executable(lume-music-host-protocol-test music_host_protocol_test.cpp)
-target_link_libraries(lume-music-host-protocol-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-music-host-protocol-test)
-add_test(NAME lume-music-host-protocol-test COMMAND lume-music-host-protocol-test)
+lume_add_test(lume-music-host-protocol-test music_host_protocol_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-music-host-runtime-test music_host_runtime_test.cpp)
-target_link_libraries(lume-music-host-runtime-test PRIVATE lume-music-host-runtime)
-lume_enable_native_warnings(lume-music-host-runtime-test)
-add_test(NAME lume-music-host-runtime-test COMMAND lume-music-host-runtime-test)
+lume_add_test(lume-music-host-runtime-test music_host_runtime_test.cpp
+  LIBS lume-music-host-runtime)
 
-add_executable(lume-music-audio-engine-test music_audio_engine_test.cpp)
-target_link_libraries(lume-music-audio-engine-test PRIVATE lume-music-host-audio)
-target_compile_definitions(lume-music-audio-engine-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-music-audio-engine-test)
-add_test(NAME lume-music-audio-engine-test COMMAND lume-music-audio-engine-test)
+lume_add_test(lume-music-audio-engine-test music_audio_engine_test.cpp
+  LIBS lume-music-host-audio)
 
-add_executable(lume-music-http-stream-test music_http_stream_test.cpp)
-target_link_libraries(lume-music-http-stream-test PRIVATE lume-music-host-audio ws2_32)
-target_compile_definitions(lume-music-http-stream-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-music-http-stream-test)
-add_test(NAME lume-music-http-stream-test COMMAND lume-music-http-stream-test)
-set_tests_properties(lume-music-http-stream-test PROPERTIES TIMEOUT 20)
+lume_add_test(lume-music-http-stream-test music_http_stream_test.cpp
+  LIBS lume-music-host-audio ws2_32 TIMEOUT 20)
 
-add_executable(lume-music-host-client-test music_host_client_test.cpp)
-target_link_libraries(lume-music-host-client-test PRIVATE lume-music-host-client)
-target_compile_definitions(lume-music-host-client-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-music-host-client-test)
-add_test(NAME lume-music-host-client-test COMMAND lume-music-host-client-test)
+lume_add_test(lume-music-host-client-test music_host_client_test.cpp
+  LIBS lume-music-host-client)
 
 add_executable(lume-music-host-integration-test music_host_integration_test.cpp)
 target_link_libraries(lume-music-host-integration-test PRIVATE lume-music-host-client)
@@ -185,20 +134,14 @@ add_dependencies(lume-music-host-integration-test LumeMusicHost)
 add_test(NAME lume-music-host-integration-test COMMAND lume-music-host-integration-test "$<TARGET_FILE:LumeMusicHost>")
 set_tests_properties(lume-music-host-integration-test PROPERTIES TIMEOUT 10 RUN_SERIAL TRUE)
 
-add_executable(lume-music-session-test music_session_test.cpp)
-target_link_libraries(lume-music-session-test PRIVATE lume-desktop-application)
-target_compile_definitions(lume-music-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-set_target_properties(lume-music-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-music-session-test)
-add_test(NAME lume-music-session-test COMMAND lume-music-session-test)
+lume_add_test(lume-music-session-test music_session_test.cpp
+  LIBS lume-desktop-application TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 # Includes each provider's real eight-second buffering timeout and rollback.
-set_tests_properties(lume-music-session-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
-add_executable(lume-music-lyrics-test music_lyrics_test.cpp)
-target_link_libraries(lume-music-lyrics-test PRIVATE lume-music-local)
-target_compile_definitions(lume-music-lyrics-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-music-lyrics-test)
-add_test(NAME lume-music-lyrics-test COMMAND lume-music-lyrics-test)
+lume_add_test(lume-music-lyrics-test music_lyrics_test.cpp
+  LIBS lume-music-local)
 
+# 手写：按 probe 分支链接不同库集（desktop_controls/library_worker/online_* 各异），lume_add_test 不支持分支 LIBS
 foreach(probe IN ITEMS library library_session library_worker library_protocol metadata online_lyrics online_provider online_session desktop_controls desktop_session provider_credential_lease)
   add_executable(lume-music-${probe}-test music_${probe}_test.cpp)
   target_compile_definitions(lume-music-${probe}-test PRIVATE
@@ -235,14 +178,10 @@ if(MINGW)
     target_link_options(${probe} PRIVATE -static)
   endforeach()
 endif()
-add_executable(lume-wallpaper-preferences-test wallpaper_preferences_test.cpp)
-target_link_libraries(lume-wallpaper-preferences-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-wallpaper-preferences-test)
-add_test(NAME lume-wallpaper-preferences-test COMMAND lume-wallpaper-preferences-test)
-add_executable(lume-wallpaper-favorites-test wallpaper_favorites_test.cpp)
-target_link_libraries(lume-wallpaper-favorites-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-wallpaper-favorites-test)
-add_test(NAME lume-wallpaper-favorites-test COMMAND lume-wallpaper-favorites-test)
+lume_add_test(lume-wallpaper-preferences-test wallpaper_preferences_test.cpp
+  LIBS lume-core)
+lume_add_test(lume-wallpaper-favorites-test wallpaper_favorites_test.cpp
+  LIBS lume-core)
 add_executable(lume-wallpaper-media-server-test wallpaper_media_server_test.cpp)
 target_link_libraries(lume-wallpaper-media-server-test PRIVATE lume-platform-windows ws2_32)
 target_compile_definitions(lume-wallpaper-media-server-test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -256,10 +195,8 @@ target_compile_definitions(lume-wallpaper-session-test PRIVATE WIN32_LEAN_AND_ME
 lume_enable_native_warnings(lume-wallpaper-session-test)
 add_test(NAME lume-wallpaper-session-test COMMAND lume-wallpaper-session-test)
 set_tests_properties(lume-wallpaper-session-test PROPERTIES TIMEOUT 45)
-add_executable(lume-wallpaper-catalog-library-test wallpaper_catalog_library_test.cpp)
-target_link_libraries(lume-wallpaper-catalog-library-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-wallpaper-catalog-library-test)
-add_test(NAME lume-wallpaper-catalog-library-test COMMAND lume-wallpaper-catalog-library-test)
+lume_add_test(lume-wallpaper-catalog-library-test wallpaper_catalog_library_test.cpp
+  LIBS lume-core)
 add_executable(lume-wallpaper-download-test wallpaper_download_test.cpp)
 target_link_libraries(lume-wallpaper-download-test PRIVATE lume-wallpaper-session ws2_32)
 target_compile_definitions(lume-wallpaper-download-test PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -302,103 +239,58 @@ endif()
 lume_enable_native_warnings(lume-desktop-wallpaper-test)
 add_dependencies(lume-desktop-wallpaper-test lume-ui-assets lume-material-dll)
 
-add_executable(lume-desktop-icons-policy-test desktop_icons_policy_test.cpp)
-target_link_libraries(lume-desktop-icons-policy-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-desktop-icons-policy-test)
-add_test(NAME lume-desktop-icons-policy-test COMMAND lume-desktop-icons-policy-test)
+lume_add_test(lume-desktop-icons-policy-test desktop_icons_policy_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-desktop-icons-store-test desktop_icons_store_test.cpp)
-target_link_libraries(lume-desktop-icons-store-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-desktop-icons-store-test)
-add_test(NAME lume-desktop-icons-store-test COMMAND lume-desktop-icons-store-test)
+lume_add_test(lume-desktop-icons-store-test desktop_icons_store_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-desktop-icons-windows-test desktop_icons_windows_test.cpp)
-target_compile_definitions(lume-desktop-icons-windows-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-icons-windows-test PRIVATE lume-desktop-icons-windows user32 comctl32 ole32)
-lume_enable_native_warnings(lume-desktop-icons-windows-test)
-add_test(NAME lume-desktop-icons-windows-test COMMAND lume-desktop-icons-windows-test)
-set_tests_properties(lume-desktop-icons-windows-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 20)
+lume_add_test(lume-desktop-icons-windows-test desktop_icons_windows_test.cpp
+  LIBS lume-desktop-icons-windows user32 comctl32 ole32 TIMEOUT 20
+  RUN_SERIAL)
 
-add_executable(lume-desktop-icons-runtime-test desktop_icons_runtime_test.cpp)
-target_compile_definitions(lume-desktop-icons-runtime-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-icons-runtime-test PRIVATE lume-desktop-icons-windows user32 comctl32 ole32 psapi)
-lume_enable_native_warnings(lume-desktop-icons-runtime-test)
-add_test(NAME lume-desktop-icons-runtime-test COMMAND lume-desktop-icons-runtime-test)
-set_tests_properties(lume-desktop-icons-runtime-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
+lume_add_test(lume-desktop-icons-runtime-test desktop_icons_runtime_test.cpp
+  LIBS lume-desktop-icons-windows user32 comctl32 ole32 psapi TIMEOUT 60
+  RUN_SERIAL)
 
-add_executable(lume-desktop-icons-session-test desktop_icons_session_test.cpp)
-target_compile_definitions(lume-desktop-icons-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-icons-session-test PRIVATE lume-desktop-icons-session user32 comctl32 ole32)
-lume_enable_native_warnings(lume-desktop-icons-session-test)
-add_test(NAME lume-desktop-icons-session-test COMMAND lume-desktop-icons-session-test)
+lume_add_test(lume-desktop-icons-session-test desktop_icons_session_test.cpp
+  LIBS lume-desktop-icons-session user32 comctl32 ole32 TIMEOUT 60
+  RUN_SERIAL)
 add_test(NAME lume-desktop-icons-persistence-test COMMAND lume-desktop-icons-session-test --persistence-only)
 set_tests_properties(lume-desktop-icons-persistence-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 30)
-set_tests_properties(lume-desktop-icons-session-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 60)
-if(MINGW)
-  target_link_options(lume-desktop-icons-runtime-test PRIVATE -static)
-  target_link_options(lume-desktop-icons-session-test PRIVATE -static)
-endif()
 
-add_executable(lume-desktop-icons-manager-test desktop_icons_manager_test.cpp)
-target_compile_definitions(lume-desktop-icons-manager-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-icons-manager-test PRIVATE lume-desktop-application comctl32)
-set_target_properties(lume-desktop-icons-manager-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-icons-manager-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-icons-manager-test)
+lume_add_test(lume-desktop-icons-manager-test desktop_icons_manager_test.cpp
+  LIBS lume-desktop-application comctl32 TIMEOUT 55
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-icons-manager-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-icons-manager-test COMMAND lume-desktop-icons-manager-test)
-set_tests_properties(lume-desktop-icons-manager-test PROPERTIES RUN_SERIAL TRUE TIMEOUT 55)
 
-add_executable(lume-organizer-model-test organizer_model_test.cpp)
-add_executable(lume-organizer-interaction-test organizer_interaction_test.cpp)
-target_link_libraries(lume-organizer-interaction-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-organizer-interaction-test)
-add_test(NAME lume-organizer-interaction-test COMMAND lume-organizer-interaction-test)
+lume_add_test(lume-organizer-model-test organizer_model_test.cpp
+  LIBS lume-core)
+lume_add_test(lume-organizer-interaction-test organizer_interaction_test.cpp
+  LIBS lume-core
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
 
-add_executable(lume-organizer-motion-test organizer_motion_test.cpp)
-target_link_libraries(lume-organizer-motion-test PRIVATE lume-organizer-view)
-target_compile_definitions(lume-organizer-motion-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-organizer-motion-test)
-add_test(NAME lume-organizer-motion-test COMMAND lume-organizer-motion-test)
+lume_add_test(lume-organizer-motion-test organizer_motion_test.cpp
+  LIBS lume-organizer-view
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
 
-add_executable(lume-organizer-drop-target-test organizer_drop_target_test.cpp)
-target_include_directories(lume-organizer-drop-target-test PRIVATE "${PROJECT_SOURCE_DIR}")
-target_link_libraries(lume-organizer-drop-target-test PRIVATE lume-platform-windows user32 shell32 ole32 uuid)
-target_compile_definitions(lume-organizer-drop-target-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-lume_enable_native_warnings(lume-organizer-drop-target-test)
-add_test(NAME lume-organizer-drop-target-test COMMAND lume-organizer-drop-target-test)
-set_tests_properties(lume-organizer-drop-target-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+lume_add_test(lume-organizer-drop-target-test organizer_drop_target_test.cpp
+  LIBS lume-platform-windows user32 shell32 ole32 uuid TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 
-add_executable(lume-widget-menu-native-test widget_menu_native_test.cpp)
-target_compile_definitions(lume-widget-menu-native-test PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_include_directories(lume-widget-menu-native-test PRIVATE "${PROJECT_SOURCE_DIR}")
-target_link_libraries(lume-widget-menu-native-test PRIVATE lume-widget-ui)
-target_compile_definitions(lume-widget-menu-native-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-widget-menu-native-test)
-add_test(NAME lume-widget-menu-native-test COMMAND lume-widget-menu-native-test)
+lume_add_test(lume-widget-menu-native-test widget_menu_native_test.cpp
+  LIBS lume-widget-ui
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
 
-add_executable(lume-widget-menu-font-test widget_menu_font_test.cpp)
-target_include_directories(lume-widget-menu-font-test PRIVATE "${PROJECT_SOURCE_DIR}")
-target_compile_definitions(lume-widget-menu-font-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-widget-menu-font-test PRIVATE lume-widget-ui gdiplus dwmapi user32 gdi32)
-lume_enable_native_warnings(lume-widget-menu-font-test)
-add_test(NAME lume-widget-menu-font-test COMMAND lume-widget-menu-font-test)
+lume_add_test(lume-widget-menu-font-test widget_menu_font_test.cpp
+  LIBS lume-widget-ui gdiplus dwmapi user32 gdi32)
 
-add_executable(lume-widget-typography-test widget_typography_test.cpp)
-target_include_directories(lume-widget-typography-test PRIVATE "${PROJECT_SOURCE_DIR}")
-target_compile_definitions(lume-widget-typography-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-widget-typography-test PRIVATE lume-widget-ui dwrite ole32)
-lume_enable_native_warnings(lume-widget-typography-test)
-add_test(NAME lume-widget-typography-test COMMAND lume-widget-typography-test)
+lume_add_test(lume-widget-typography-test widget_typography_test.cpp
+  LIBS lume-widget-ui dwrite ole32)
 
 foreach(item IN ITEMS text edit tooltip)
-  add_executable(lume-direct-write-${item}-test direct_write_${item}_test.cpp)
-  target_link_libraries(lume-direct-write-${item}-test PRIVATE lume-widget-ui)
-  target_compile_definitions(lume-direct-write-${item}-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-  lume_enable_native_warnings(lume-direct-write-${item}-test)
-  add_test(NAME lume-direct-write-${item}-test COMMAND lume-direct-write-${item}-test)
+  lume_add_test(lume-direct-write-${item}-test direct_write_${item}_test.cpp
+    LIBS lume-widget-ui)
 endforeach()
 
 foreach(probe IN ITEMS lume-organizer-interaction-test lume-organizer-motion-test
@@ -408,22 +300,15 @@ foreach(probe IN ITEMS lume-organizer-interaction-test lume-organizer-motion-tes
     target_link_options(${probe} PRIVATE -static)
   endif()
 endforeach()
-target_link_libraries(lume-organizer-model-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-organizer-model-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-organizer-model-test)
-add_test(NAME lume-organizer-model-test COMMAND lume-organizer-model-test)
 
-add_executable(lume-organizer-session-test organizer_session_test.cpp)
-add_executable(lume-organizer-desktop-test organizer_desktop_test.cpp)
-target_compile_definitions(lume-organizer-desktop-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-organizer-desktop-test PRIVATE lume-organizer-session shell32 ole32 uuid)
-set_target_properties(lume-organizer-desktop-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-organizer-desktop-test)
+lume_add_test(lume-organizer-session-test organizer_session_test.cpp
+  LIBS lume-organizer-session TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-organizer-session-test lume-material-dll)
+lume_add_test(lume-organizer-desktop-test organizer_desktop_test.cpp
+  LIBS lume-organizer-session shell32 ole32 uuid TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-organizer-desktop-test lume-material-dll)
-add_test(NAME lume-organizer-desktop-test COMMAND lume-organizer-desktop-test)
-set_tests_properties(lume-organizer-desktop-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_executable(lume-organizer-icons-test organizer_icons_test.cpp)
 set_target_properties(lume-organizer-icons-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 target_compile_definitions(lume-organizer-icons-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -450,217 +335,89 @@ lume_enable_native_warnings(lume-organizer-icon-fixture)
 lume_enable_native_warnings(lume-organizer-icon-host-test)
 add_test(NAME lume-organizer-icon-host-test COMMAND lume-organizer-icon-host-test)
 set_tests_properties(lume-organizer-icon-host-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
-target_compile_definitions(lume-organizer-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-organizer-session-test PRIVATE lume-organizer-session)
-set_target_properties(lume-organizer-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-organizer-session-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-organizer-session-test)
-add_dependencies(lume-organizer-session-test lume-material-dll)
-add_test(NAME lume-organizer-session-test COMMAND lume-organizer-session-test)
-set_tests_properties(lume-organizer-session-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_test(NAME lume-organizer-editor-material-test COMMAND lume-organizer-session-test --editor-material)
 set_tests_properties(lume-organizer-editor-material-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_test(NAME lume-organizer-selection-dismiss-test COMMAND lume-organizer-session-test --selection-dismiss)
 set_tests_properties(lume-organizer-selection-dismiss-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_test(NAME lume-organizer-large-collection-test COMMAND lume-organizer-session-test --large-collection)
 set_tests_properties(lume-organizer-large-collection-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
-add_executable(lume-organizer-collapse-test organizer_collapse_test.cpp)
-target_compile_definitions(lume-organizer-collapse-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-organizer-collapse-test PRIVATE lume-organizer-session)
-set_target_properties(lume-organizer-collapse-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-organizer-collapse-test)
+lume_add_test(lume-organizer-collapse-test organizer_collapse_test.cpp
+  LIBS lume-organizer-session TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-organizer-collapse-test lume-material-dll)
-add_test(NAME lume-organizer-collapse-test COMMAND lume-organizer-collapse-test)
-set_tests_properties(lume-organizer-collapse-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
-add_executable(lume-desktop-organizer-test desktop_organizer_test.cpp)
-target_compile_definitions(lume-desktop-organizer-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-organizer-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-organizer-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-organizer-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-organizer-test)
+lume_add_test(lume-desktop-organizer-test desktop_organizer_test.cpp
+  LIBS lume-desktop-application TIMEOUT 40
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-organizer-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-organizer-test COMMAND lume-desktop-organizer-test)
-set_tests_properties(lume-desktop-organizer-test PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
 add_test(NAME lume-desktop-organizer-narrow-state-test COMMAND lume-desktop-organizer-test --narrow)
 set_tests_properties(lume-desktop-organizer-narrow-state-test PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
 
-add_executable(lume-weather-session-test weather_session_test.cpp)
-target_compile_definitions(lume-weather-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-weather-session-test PRIVATE lume-weather-session lume-performance-session lume-almanac-session ole32)
-set_target_properties(lume-weather-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-weather-session-test weather_session_test.cpp
+  LIBS lume-weather-session lume-performance-session lume-almanac-session ole32 TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-weather-session-test lume-material-dll)
-if(MINGW)
-  target_link_options(lume-weather-session-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-session-test)
-add_test(NAME lume-weather-session-test COMMAND lume-weather-session-test)
-set_tests_properties(lume-weather-session-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
 
-add_executable(lume-desktop-weather-test desktop_weather_test.cpp)
-target_compile_definitions(lume-desktop-weather-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-weather-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-weather-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-weather-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-weather-test)
+lume_add_test(lume-desktop-weather-test desktop_weather_test.cpp
+  LIBS lume-desktop-application TIMEOUT 50
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-weather-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-weather-test COMMAND lume-desktop-weather-test)
-set_tests_properties(lume-desktop-weather-test PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE)
 
-add_executable(lume-weather-view-test weather_view_test.cpp)
-target_compile_definitions(lume-weather-view-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-weather-view-test PRIVATE lume-weather-view ole32)
-if(MINGW)
-  target_link_options(lume-weather-view-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-view-test)
-add_test(NAME lume-weather-view-test COMMAND lume-weather-view-test)
+lume_add_test(lume-weather-view-test weather_view_test.cpp
+  LIBS lume-weather-view ole32)
 
-add_executable(lume-weather-preferences-test weather_preferences_test.cpp)
-target_link_libraries(lume-weather-preferences-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-weather-preferences-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-preferences-test)
-add_test(NAME lume-weather-preferences-test COMMAND lume-weather-preferences-test)
+lume_add_test(lume-weather-preferences-test weather_preferences_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-weather-backend-test weather_backend_test.cpp)
-target_compile_definitions(lume-weather-backend-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-weather-backend-test PRIVATE lume-weather-runtime lume-platform-windows)
-if(MINGW)
-  target_link_options(lume-weather-backend-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-backend-test)
-add_test(NAME lume-weather-backend-test COMMAND lume-weather-backend-test)
+lume_add_test(lume-weather-backend-test weather_backend_test.cpp
+  LIBS lume-weather-runtime lume-platform-windows)
 
-add_executable(lume-weather-places-test weather_places_test.cpp)
-target_link_libraries(lume-weather-places-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-weather-places-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-places-test)
-add_test(NAME lume-weather-places-test COMMAND lume-weather-places-test)
+lume_add_test(lume-weather-places-test weather_places_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-weather-worker-test weather_worker_test.cpp)
-target_link_libraries(lume-weather-worker-test PRIVATE lume-weather-runtime lume-platform-windows)
-if(MINGW)
-  target_link_options(lume-weather-worker-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-worker-test)
-add_test(NAME lume-weather-worker-test COMMAND lume-weather-worker-test)
-set_tests_properties(lume-weather-worker-test PROPERTIES TIMEOUT 30)
+lume_add_test(lume-weather-worker-test weather_worker_test.cpp
+  LIBS lume-weather-runtime lume-platform-windows TIMEOUT 30)
 
-add_executable(lume-weather-location-test weather_location_test.cpp)
-target_link_libraries(lume-weather-location-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-weather-location-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-location-test)
-add_test(NAME lume-weather-location-test COMMAND lume-weather-location-test)
+lume_add_test(lume-weather-location-test weather_location_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-weather-timezone-test weather_timezone_test.cpp)
-target_link_libraries(lume-weather-timezone-test PRIVATE lume-weather-runtime)
-if(MINGW)
-  target_link_options(lume-weather-timezone-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-timezone-test)
-add_test(NAME lume-weather-timezone-test COMMAND lume-weather-timezone-test)
+lume_add_test(lume-weather-timezone-test weather_timezone_test.cpp
+  LIBS lume-weather-runtime)
 
-add_executable(lume-weather-http-test weather_http_test.cpp)
-target_compile_definitions(lume-weather-http-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-weather-http-test PRIVATE lume-weather-runtime lume-platform-windows ws2_32)
-if(MINGW)
-  target_link_options(lume-weather-http-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-http-test)
-add_test(NAME lume-weather-http-test COMMAND lume-weather-http-test)
-set_tests_properties(lume-weather-http-test PROPERTIES TIMEOUT 30)
+lume_add_test(lume-weather-http-test weather_http_test.cpp
+  LIBS lume-weather-runtime lume-platform-windows ws2_32 TIMEOUT 30)
 
-add_executable(lume-weather-provider-test weather_provider_test.cpp)
-target_link_libraries(lume-weather-provider-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-weather-provider-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-provider-test)
-add_test(NAME lume-weather-provider-test COMMAND lume-weather-provider-test)
+lume_add_test(lume-weather-provider-test weather_provider_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-weather-test weather_test.cpp)
-target_link_libraries(lume-weather-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-weather-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-weather-test)
-add_test(NAME lume-weather-test COMMAND lume-weather-test)
+lume_add_test(lume-weather-test weather_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-widget-preferences-test widget_preferences_test.cpp)
-target_link_libraries(lume-widget-preferences-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-widget-preferences-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-widget-preferences-test)
-add_test(NAME lume-widget-preferences-test COMMAND lume-widget-preferences-test)
+lume_add_test(lume-widget-preferences-test widget_preferences_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-performance-metrics-test performance_metrics_test.cpp)
-target_link_libraries(lume-performance-metrics-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-performance-metrics-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-performance-metrics-test)
-add_test(NAME lume-performance-metrics-test COMMAND lume-performance-metrics-test)
+lume_add_test(lume-performance-metrics-test performance_metrics_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-performance-view-test performance_view_test.cpp)
-target_compile_definitions(lume-performance-view-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-performance-view-test PRIVATE lume-performance-view ole32)
-if(MINGW)
-  target_link_options(lume-performance-view-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-performance-view-test)
-add_test(NAME lume-performance-view-test COMMAND lume-performance-view-test)
+lume_add_test(lume-performance-view-test performance_view_test.cpp
+  LIBS lume-performance-view ole32)
 
-add_executable(lume-performance-session-test performance_session_test.cpp)
-target_compile_definitions(lume-performance-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-performance-session-test PRIVATE lume-performance-session ole32)
-set_target_properties(lume-performance-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-performance-session-test performance_session_test.cpp
+  LIBS lume-performance-session ole32 TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-performance-session-test lume-material-dll)
-if(MINGW)
-  target_link_options(lume-performance-session-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-performance-session-test)
-add_test(NAME lume-performance-session-test COMMAND lume-performance-session-test)
-set_tests_properties(lume-performance-session-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
-add_executable(lume-spectrum-capture-test spectrum_capture_test.cpp)
-target_compile_definitions(lume-spectrum-capture-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-spectrum-capture-test PRIVATE lume-core ole32 uuid)
-set_target_properties(lume-spectrum-capture-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-spectrum-capture-test)
-add_test(NAME lume-spectrum-capture-test COMMAND lume-spectrum-capture-test)
-set_tests_properties(lume-spectrum-capture-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+lume_add_test(lume-spectrum-capture-test spectrum_capture_test.cpp
+  LIBS lume-core ole32 uuid TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 
-add_executable(lume-spectrum-session-test spectrum_session_test.cpp)
-target_compile_definitions(lume-spectrum-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-spectrum-session-test PRIVATE lume-spectrum-session ole32 windowscodecs)
-set_target_properties(lume-spectrum-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-spectrum-session-test spectrum_session_test.cpp
+  LIBS lume-spectrum-session ole32 windowscodecs TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-spectrum-session-test lume-material-dll)
-lume_enable_native_warnings(lume-spectrum-session-test)
-add_test(NAME lume-spectrum-session-test COMMAND lume-spectrum-session-test)
-set_tests_properties(lume-spectrum-session-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
-add_executable(lume-performance-runtime-test performance_runtime_test.cpp)
-target_link_libraries(lume-performance-runtime-test PRIVATE lume-performance-runtime lume-platform-windows)
-target_compile_definitions(lume-performance-runtime-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-if(MINGW)
-  target_link_options(lume-performance-runtime-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-performance-runtime-test)
-add_test(NAME lume-performance-runtime-test COMMAND lume-performance-runtime-test)
-set_tests_properties(lume-performance-runtime-test PROPERTIES TIMEOUT 90)
+lume_add_test(lume-performance-runtime-test performance_runtime_test.cpp
+  LIBS lume-performance-runtime lume-platform-windows TIMEOUT 90)
 
 add_executable(lume-native-smoke
   smoke_test.cpp
@@ -677,77 +434,38 @@ target_link_libraries(lume-native-smoke PRIVATE lume-music-host-runtime lume-mus
 lume_enable_native_warnings(lume-native-smoke)
 add_test(NAME lume-native-smoke COMMAND lume-native-smoke)
 
-add_executable(lume-service-container-test
-  service_container_test.cpp
-)
+lume_add_test(lume-service-container-test service_container_test.cpp
+  LIBS lume-core)
 
-target_compile_features(lume-service-container-test PRIVATE cxx_std_17)
-target_link_libraries(lume-service-container-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-service-container-test)
-add_test(NAME lume-service-container-test COMMAND lume-service-container-test)
 
 foreach(todo_test IN ITEMS core repository)
-  add_executable(lume-todo-${todo_test}-test todo_${todo_test}_test.cpp)
-  target_link_libraries(lume-todo-${todo_test}-test PRIVATE lume-core)
-  if(MINGW)
-    target_link_options(lume-todo-${todo_test}-test PRIVATE -static)
-  endif()
-  lume_enable_native_warnings(lume-todo-${todo_test}-test)
-  add_test(NAME lume-todo-${todo_test}-test COMMAND lume-todo-${todo_test}-test)
+  lume_add_test(lume-todo-${todo_test}-test todo_${todo_test}_test.cpp
+    LIBS lume-core)
 endforeach()
 
+# 手写：定义带生成期 TODO_TEST_ARTIFACT_ROOT 路径宏，lume_add_test 不支持自定义 target_compile_definitions
 add_executable(lume-todo-file-test todo_file_test.cpp)
-add_executable(lume-reminder-ledger-test reminder_ledger_test.cpp)
-target_link_libraries(lume-reminder-ledger-test PRIVATE lume-core)
-if(MINGW)
-  target_link_options(lume-reminder-ledger-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-reminder-ledger-test)
-add_test(NAME lume-reminder-ledger-test COMMAND lume-reminder-ledger-test)
+lume_add_test(lume-reminder-ledger-test reminder_ledger_test.cpp
+  LIBS lume-core)
 foreach(item IN ITEMS local_reminder_runtime reminder_presenter)
-  add_executable(lume-${item}-test ${item}_test.cpp)
-  target_link_libraries(lume-${item}-test PRIVATE lume-native-reminder)
-  target_compile_definitions(lume-${item}-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-  if(MINGW)
-    target_link_options(lume-${item}-test PRIVATE -static)
-  endif()
-  lume_enable_native_warnings(lume-${item}-test)
-  add_test(NAME lume-${item}-test COMMAND lume-${item}-test)
-  set_tests_properties(lume-${item}-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+  lume_add_test(lume-${item}-test ${item}_test.cpp
+    LIBS lume-native-reminder TIMEOUT 30
+  RUN_SERIAL)
 endforeach()
 foreach(item IN ITEMS editor window session)
-  add_executable(lume-calendar-todo-${item}-test calendar_todo_${item}_test.cpp)
-  target_link_libraries(lume-calendar-todo-${item}-test PRIVATE lume-calendar-session)
-  target_compile_definitions(lume-calendar-todo-${item}-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-  set_target_properties(lume-calendar-todo-${item}-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-  if(MINGW)
-    target_link_options(lume-calendar-todo-${item}-test PRIVATE -static)
-  endif()
-  lume_enable_native_warnings(lume-calendar-todo-${item}-test)
-  add_test(NAME lume-calendar-todo-${item}-test COMMAND lume-calendar-todo-${item}-test)
-  set_tests_properties(lume-calendar-todo-${item}-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+  lume_add_test(lume-calendar-todo-${item}-test calendar_todo_${item}_test.cpp
+    LIBS lume-calendar-session TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 endforeach()
-add_executable(lume-todo-sheet-native-test todo_sheet_native_test.cpp)
-target_link_libraries(lume-todo-sheet-native-test PRIVATE lume-calendar-session)
-target_compile_definitions(lume-todo-sheet-native-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-set_target_properties(lume-todo-sheet-native-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-todo-sheet-native-test)
-add_test(NAME lume-todo-sheet-native-test COMMAND lume-todo-sheet-native-test)
-set_tests_properties(lume-todo-sheet-native-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+lume_add_test(lume-todo-sheet-native-test todo_sheet_native_test.cpp
+  LIBS lume-calendar-session TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 foreach(item IN ITEMS draft form_layout render)
-  add_executable(lume-calendar-todo-${item}-test calendar_todo_${item}_test.cpp)
-  target_link_libraries(lume-calendar-todo-${item}-test PRIVATE lume-native-calendar)
-  lume_enable_native_warnings(lume-calendar-todo-${item}-test)
-  if(MINGW)
-    target_link_options(lume-calendar-todo-${item}-test PRIVATE -static)
-  endif()
-  add_test(NAME lume-calendar-todo-${item}-test COMMAND lume-calendar-todo-${item}-test)
+  lume_add_test(lume-calendar-todo-${item}-test calendar_todo_${item}_test.cpp
+    LIBS lume-native-calendar)
 endforeach()
-add_executable(lume-calendar-todo-text-test calendar_todo_text_test.cpp)
-target_link_libraries(lume-calendar-todo-text-test PRIVATE lume-native-calendar)
-target_compile_definitions(lume-calendar-todo-text-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-lume_enable_native_warnings(lume-calendar-todo-text-test)
-add_test(NAME lume-calendar-todo-text-test COMMAND lume-calendar-todo-text-test)
+lume_add_test(lume-calendar-todo-text-test calendar_todo_text_test.cpp
+  LIBS lume-native-calendar)
 add_executable(lume-calendar-todo-material-test calendar_todo_material_test.cpp)
 target_link_libraries(lume-calendar-todo-material-test PRIVATE lume-native-calendar dwmapi)
 target_compile_definitions(lume-calendar-todo-material-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
@@ -768,13 +486,8 @@ if(MINGW)
   target_link_options(lume-todo-session-test PRIVATE -static)
 endif()
 add_test(NAME lume-todo-session-test COMMAND lume-todo-session-test)
-add_executable(lume-calendar-todo-view-test calendar_todo_view_test.cpp)
-target_link_libraries(lume-calendar-todo-view-test PRIVATE lume-native-calendar)
-lume_enable_native_warnings(lume-calendar-todo-view-test)
-if(MINGW)
-  target_link_options(lume-calendar-todo-view-test PRIVATE -static)
-endif()
-add_test(NAME lume-calendar-todo-view-test COMMAND lume-calendar-todo-view-test)
+lume_add_test(lume-calendar-todo-view-test calendar_todo_view_test.cpp
+  LIBS lume-native-calendar)
 target_compile_definitions(lume-todo-file-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
   TODO_TEST_ARTIFACT_ROOT="${CMAKE_SOURCE_DIR}/../build-artifacts/native-rebuild/verification/calendar-c-todo-core/files")
 target_link_libraries(lume-todo-file-test PRIVATE lume-platform-windows lume-core)
@@ -784,147 +497,77 @@ endif()
 lume_enable_native_warnings(lume-todo-file-test)
 add_test(NAME lume-todo-file-test COMMAND lume-todo-file-test)
 
-add_executable(lume-windows-local-time-test windows_local_time_test.cpp)
-target_compile_definitions(lume-windows-local-time-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-windows-local-time-test PRIVATE lume-platform-windows lume-core)
-if(MINGW)
-  target_link_options(lume-windows-local-time-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-windows-local-time-test)
-add_test(NAME lume-windows-local-time-test COMMAND lume-windows-local-time-test)
+lume_add_test(lume-windows-local-time-test windows_local_time_test.cpp
+  LIBS lume-platform-windows lume-core)
 
-add_executable(lume-window-service-test
-  window_service_test.cpp
-)
+lume_add_test(lume-window-service-test window_service_test.cpp
+  LIBS lume-core)
 
-target_compile_features(lume-window-service-test PRIVATE cxx_std_17)
-target_link_libraries(lume-window-service-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-window-service-test)
-add_test(NAME lume-window-service-test COMMAND lume-window-service-test)
 
-add_executable(lume-glass-service-test
-  glass_service_test.cpp
-)
+lume_add_test(lume-glass-service-test glass_service_test.cpp
+  LIBS lume-core)
 
-target_compile_features(lume-glass-service-test PRIVATE cxx_std_17)
-target_link_libraries(lume-glass-service-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-glass-service-test)
-add_test(NAME lume-glass-service-test COMMAND lume-glass-service-test)
 
-add_executable(lume-settings-store-test settings_store_test.cpp)
-target_compile_features(lume-settings-store-test PRIVATE cxx_std_17)
-target_link_libraries(lume-settings-store-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-settings-store-test)
-add_test(NAME lume-settings-store-test COMMAND lume-settings-store-test)
+lume_add_test(lume-settings-store-test settings_store_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-widget-service-test widget_service_test.cpp)
-target_compile_features(lume-widget-service-test PRIVATE cxx_std_17)
-target_link_libraries(lume-widget-service-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-widget-service-test)
-add_test(NAME lume-widget-service-test COMMAND lume-widget-service-test)
+lume_add_test(lume-widget-service-test widget_service_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-clock-interaction-test clock_interaction_test.cpp)
-target_compile_definitions(lume-clock-interaction-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-clock-interaction-test PRIVATE lume-native-clock lume-platform-windows lume-core)
-set_target_properties(lume-clock-interaction-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-clock-interaction-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-clock-interaction-test)
+lume_add_test(lume-clock-interaction-test clock_interaction_test.cpp
+  LIBS lume-native-clock lume-platform-windows lume-core TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-clock-interaction-test lume-ui-assets)
-add_test(NAME lume-clock-interaction-test COMMAND lume-clock-interaction-test)
-set_tests_properties(lume-clock-interaction-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
 add_test(NAME lume-clock-reset-test COMMAND lume-clock-interaction-test --reset-only)
 set_tests_properties(lume-clock-reset-test PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE)
 
-add_executable(lume-clock-controller-test clock_controller_test.cpp)
-target_link_libraries(lume-clock-controller-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-clock-controller-test)
-add_test(NAME lume-clock-controller-test COMMAND lume-clock-controller-test)
+lume_add_test(lume-clock-controller-test clock_controller_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-model-test calendar_model_test.cpp)
-target_link_libraries(lume-calendar-model-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-calendar-model-test)
-add_test(NAME lume-calendar-model-test COMMAND lume-calendar-model-test)
+lume_add_test(lume-calendar-model-test calendar_model_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-lunar-calendar-test lunar_calendar_test.cpp)
-add_executable(lume-almanac-test almanac_test.cpp)
-target_link_libraries(lume-almanac-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-almanac-test)
-add_test(NAME lume-almanac-test COMMAND lume-almanac-test)
-target_link_libraries(lume-lunar-calendar-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-lunar-calendar-test)
-add_test(NAME lume-lunar-calendar-test COMMAND lume-lunar-calendar-test)
+lume_add_test(lume-lunar-calendar-test lunar_calendar_test.cpp
+  LIBS lume-core)
+lume_add_test(lume-almanac-test almanac_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-layout-test calendar_layout_test.cpp)
-target_link_libraries(lume-calendar-layout-test PRIVATE lume-native-calendar)
-lume_enable_native_warnings(lume-calendar-layout-test)
-add_test(NAME lume-calendar-layout-test COMMAND lume-calendar-layout-test)
+lume_add_test(lume-calendar-layout-test calendar_layout_test.cpp
+  LIBS lume-native-calendar)
 
-add_executable(lume-native-calendar-window-test native_calendar_window_test.cpp)
-target_compile_definitions(lume-native-calendar-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-native-calendar-window-test PRIVATE lume-native-calendar)
-set_target_properties(lume-native-calendar-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-native-calendar-window-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-native-calendar-window-test)
-add_test(NAME lume-native-calendar-window-test COMMAND lume-native-calendar-window-test)
-set_tests_properties(lume-native-calendar-window-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+lume_add_test(lume-native-calendar-window-test native_calendar_window_test.cpp
+  LIBS lume-native-calendar TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 
-add_executable(lume-calendar-settings-test calendar_settings_test.cpp)
-target_link_libraries(lume-calendar-settings-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-calendar-settings-test)
-add_test(NAME lume-calendar-settings-test COMMAND lume-calendar-settings-test)
+lume_add_test(lume-calendar-settings-test calendar_settings_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-controller-test calendar_controller_test.cpp)
-target_link_libraries(lume-calendar-controller-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-calendar-controller-test)
-add_test(NAME lume-calendar-controller-test COMMAND lume-calendar-controller-test)
+lume_add_test(lume-calendar-controller-test calendar_controller_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-page-state-test calendar_page_state_test.cpp)
-target_link_libraries(lume-calendar-page-state-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-calendar-page-state-test)
-add_test(NAME lume-calendar-page-state-test COMMAND lume-calendar-page-state-test)
+lume_add_test(lume-calendar-page-state-test calendar_page_state_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-preferences-codec-test calendar_preferences_codec_test.cpp)
-target_link_libraries(lume-calendar-preferences-codec-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-calendar-preferences-codec-test)
-add_test(NAME lume-calendar-preferences-codec-test COMMAND lume-calendar-preferences-codec-test)
+lume_add_test(lume-calendar-preferences-codec-test calendar_preferences_codec_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-preferences-store-test calendar_preferences_store_test.cpp)
-target_link_libraries(lume-calendar-preferences-store-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-calendar-preferences-store-test)
-add_test(NAME lume-calendar-preferences-store-test COMMAND lume-calendar-preferences-store-test)
+lume_add_test(lume-calendar-preferences-store-test calendar_preferences_store_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-calendar-preferences-file-test calendar_preferences_file_test.cpp)
-target_compile_definitions(lume-calendar-preferences-file-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-calendar-preferences-file-test PRIVATE lume-platform-windows lume-core)
-lume_enable_native_warnings(lume-calendar-preferences-file-test)
-add_test(NAME lume-calendar-preferences-file-test COMMAND lume-calendar-preferences-file-test)
+lume_add_test(lume-calendar-preferences-file-test calendar_preferences_file_test.cpp
+  LIBS lume-platform-windows lume-core)
 
-add_executable(lume-calendar-session-test calendar_session_test.cpp)
-target_compile_definitions(lume-calendar-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-calendar-session-test PRIVATE lume-calendar-session)
-set_target_properties(lume-calendar-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-calendar-session-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-calendar-session-test)
-add_test(NAME lume-calendar-session-test COMMAND lume-calendar-session-test)
-set_tests_properties(lume-calendar-session-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
+lume_add_test(lume-calendar-session-test calendar_session_test.cpp
+  LIBS lume-calendar-session TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 
-add_executable(lume-desktop-application-test desktop_application_test.cpp)
-add_executable(lume-resource-snapshot-test resource_snapshot_test.cpp)
-target_compile_definitions(lume-resource-snapshot-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-resource-snapshot-test PRIVATE lume-desktop-application)
-set_target_properties(lume-resource-snapshot-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-resource-snapshot-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-resource-snapshot-test)
-add_test(NAME lume-resource-snapshot-test COMMAND lume-resource-snapshot-test)
-set_tests_properties(lume-resource-snapshot-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+lume_add_test(lume-desktop-application-test desktop_application_test.cpp
+  LIBS lume-desktop-application psapi TIMEOUT 180
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-desktop-application-test lume-ui-assets)
+lume_add_test(lume-resource-snapshot-test resource_snapshot_test.cpp
+  LIBS lume-desktop-application TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 # Explicit public, read-only network probe; never run by CTest or packaging.
 add_executable(lume-application-public-endpoints-test EXCLUDE_FROM_ALL application_public_endpoints_test.cpp)
 target_link_libraries(lume-application-public-endpoints-test PRIVATE lume-account-session lume-application-settings-session)
@@ -933,50 +576,26 @@ if(MINGW)
 endif()
 lume_enable_native_warnings(lume-application-public-endpoints-test)
 
-add_executable(lume-desktop-settings-account-test desktop_settings_account_test.cpp)
-target_compile_definitions(lume-desktop-settings-account-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-desktop-settings-account-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-settings-account-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-settings-account-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-settings-account-test)
+lume_add_test(lume-desktop-settings-account-test desktop_settings_account_test.cpp
+  LIBS lume-desktop-application TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-settings-account-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-settings-account-test COMMAND lume-desktop-settings-account-test)
-set_tests_properties(lume-desktop-settings-account-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE
-  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_executable(lume-shell-activation-test shell_activation_test.cpp)
-target_compile_definitions(lume-shell-activation-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-shell-activation-test PRIVATE lume-desktop-application)
-set_target_properties(lume-shell-activation-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-shell-activation-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-shell-activation-test)
-add_test(NAME lume-shell-activation-test COMMAND lume-shell-activation-test)
-set_tests_properties(lume-shell-activation-test PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE)
-add_executable(lume-application-tray-menu-test application_tray_menu_test.cpp)
-target_compile_definitions(lume-application-tray-menu-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-application-tray-menu-test PRIVATE lume-desktop-application)
-set_target_properties(lume-application-tray-menu-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-application-tray-menu-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-application-tray-menu-test)
-add_test(NAME lume-application-tray-menu-test COMMAND lume-application-tray-menu-test)
-set_tests_properties(lume-application-tray-menu-test PROPERTIES TIMEOUT 15 RUN_SERIAL TRUE LABELS "isolated;tray;window-policy")
-add_executable(lume-desktop-performance-test desktop_performance_test.cpp)
-target_compile_definitions(lume-desktop-performance-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-performance-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-performance-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-performance-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-performance-test)
+set_tests_properties(lume-desktop-settings-account-test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-shell-activation-test shell_activation_test.cpp
+  LIBS lume-desktop-application TIMEOUT 15
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+lume_add_test(lume-application-tray-menu-test application_tray_menu_test.cpp
+  LIBS lume-desktop-application TIMEOUT 15
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+set_tests_properties(lume-application-tray-menu-test PROPERTIES LABELS "isolated;tray;window-policy")
+lume_add_test(lume-desktop-performance-test desktop_performance_test.cpp
+  LIBS lume-desktop-application TIMEOUT 50
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-performance-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-performance-test COMMAND lume-desktop-performance-test)
-set_tests_properties(lume-desktop-performance-test PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE)
-add_executable(lume-desktop-reminder-test desktop_reminder_test.cpp)
+lume_add_test(lume-desktop-reminder-test desktop_reminder_test.cpp
+  LIBS lume-desktop-application TIMEOUT 40
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-desktop-reminder-test lume-ui-assets lume-material-dll)
 add_executable(lume-native-material-test native_material_test.cpp)
 target_link_libraries(lume-native-material-test PRIVATE lume-widget-material user32 ole32)
 target_compile_definitions(lume-native-material-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -987,269 +606,111 @@ lume_enable_native_warnings(lume-native-material-test)
 add_dependencies(lume-native-material-test lume-material-dll)
 add_test(NAME lume-native-material-test COMMAND lume-native-material-test "${CMAKE_BINARY_DIR}/LumeGlass.dll")
 set_tests_properties(lume-native-material-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
-add_executable(lume-material-presentation-recovery-test material_presentation_recovery_test.cpp)
-target_include_directories(lume-material-presentation-recovery-test PRIVATE "${PROJECT_SOURCE_DIR}")
-set_target_properties(lume-material-presentation-recovery-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-material-presentation-recovery-test)
-add_test(NAME lume-material-presentation-recovery-test COMMAND lume-material-presentation-recovery-test)
-set_tests_properties(lume-material-presentation-recovery-test PROPERTIES TIMEOUT 5 LABELS "isolated;material")
-add_executable(lume-material-capture-retirement-test material_capture_retirement_test.cpp)
-target_include_directories(lume-material-capture-retirement-test PRIVATE "${PROJECT_SOURCE_DIR}")
-target_compile_definitions(lume-material-capture-retirement-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-material-capture-retirement-test PRIVATE kernel32)
-set_target_properties(lume-material-capture-retirement-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-material-capture-retirement-test)
-add_test(NAME lume-material-capture-retirement-test COMMAND lume-material-capture-retirement-test)
-set_tests_properties(lume-material-capture-retirement-test PROPERTIES TIMEOUT 12 RUN_SERIAL TRUE LABELS "isolated;material")
-add_executable(lume-material-capture-compatibility-test material_capture_compatibility_test.cpp)
-target_include_directories(lume-material-capture-compatibility-test PRIVATE "${PROJECT_SOURCE_DIR}")
-target_compile_definitions(lume-material-capture-compatibility-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-if(MINGW)
-  target_link_options(lume-material-capture-compatibility-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-material-capture-compatibility-test)
-add_test(NAME lume-material-capture-compatibility-test COMMAND lume-material-capture-compatibility-test)
-set_tests_properties(lume-material-capture-compatibility-test PROPERTIES TIMEOUT 10)
-target_compile_definitions(lume-desktop-reminder-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-reminder-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-reminder-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-reminder-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-reminder-test)
-add_dependencies(lume-desktop-reminder-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-reminder-test COMMAND lume-desktop-reminder-test)
-set_tests_properties(lume-desktop-reminder-test PROPERTIES TIMEOUT 40 RUN_SERIAL TRUE)
-target_compile_definitions(lume-desktop-application-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-application-test PRIVATE lume-desktop-application psapi)
-set_target_properties(lume-desktop-application-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-application-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-application-test)
-add_dependencies(lume-desktop-application-test lume-ui-assets)
-add_test(NAME lume-desktop-application-test COMMAND lume-desktop-application-test)
-set_tests_properties(lume-desktop-application-test PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
+lume_add_test(lume-material-presentation-recovery-test material_presentation_recovery_test.cpp
+  TIMEOUT 5
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-material-presentation-recovery-test PROPERTIES LABELS "isolated;material")
+lume_add_test(lume-material-capture-retirement-test material_capture_retirement_test.cpp
+  LIBS kernel32 TIMEOUT 12
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+set_tests_properties(lume-material-capture-retirement-test PROPERTIES LABELS "isolated;material")
+lume_add_test(lume-material-capture-compatibility-test material_capture_compatibility_test.cpp
+  TIMEOUT 10)
 
-add_executable(lume-desktop-music-preferences-test desktop_music_preferences_test.cpp)
-add_executable(lume-desktop-music-library-test desktop_music_library_test.cpp)
-target_compile_definitions(lume-desktop-music-library-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-desktop-music-library-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-music-library-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-music-library-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-music-library-test)
-add_dependencies(lume-desktop-music-library-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-music-library-test COMMAND lume-desktop-music-library-test)
-set_tests_properties(lume-desktop-music-library-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
-target_compile_definitions(lume-desktop-music-preferences-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-desktop-music-preferences-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-music-preferences-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-music-preferences-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-music-preferences-test)
+lume_add_test(lume-desktop-music-preferences-test desktop_music_preferences_test.cpp
+  LIBS lume-desktop-application TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-music-preferences-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-music-preferences-test COMMAND lume-desktop-music-preferences-test)
-set_tests_properties(lume-desktop-music-preferences-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
+lume_add_test(lume-desktop-music-library-test desktop_music_library_test.cpp
+  LIBS lume-desktop-application TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-desktop-music-library-test lume-ui-assets lume-material-dll)
+set_tests_properties(lume-desktop-music-library-test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
-add_executable(lume-desktop-music-account-test desktop_music_account_test.cpp)
-target_compile_definitions(lume-desktop-music-account-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-desktop-music-account-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-music-account-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-music-account-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-music-account-test)
+lume_add_test(lume-desktop-music-account-test desktop_music_account_test.cpp
+  LIBS lume-desktop-application TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-music-account-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-music-account-test COMMAND lume-desktop-music-account-test)
-set_tests_properties(lume-desktop-music-account-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
-add_executable(lume-music-system-fonts-test music_system_fonts_test.cpp)
-target_compile_definitions(lume-music-system-fonts-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-system-fonts-test PRIVATE lume-desktop-application)
-if(MINGW)
-  target_link_options(lume-music-system-fonts-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-music-system-fonts-test)
-add_test(NAME lume-music-system-fonts-test COMMAND lume-music-system-fonts-test)
+lume_add_test(lume-music-system-fonts-test music_system_fonts_test.cpp
+  LIBS lume-desktop-application)
 
-add_executable(lume-music-font-assets-test music_font_asset_session_test.cpp)
-target_compile_definitions(lume-music-font-assets-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-font-assets-test PRIVATE lume-desktop-application)
-if(MINGW)
-  target_link_options(lume-music-font-assets-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-music-font-assets-test)
-add_test(NAME lume-music-font-assets-test COMMAND lume-music-font-assets-test)
-set_tests_properties(lume-music-font-assets-test PROPERTIES TIMEOUT 60)
+lume_add_test(lume-music-font-assets-test music_font_asset_session_test.cpp
+  LIBS lume-desktop-application TIMEOUT 60)
 
-add_executable(lume-music-webview-resources-test music_webview_resources_test.cpp)
-target_compile_definitions(lume-music-webview-resources-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-webview-resources-test PRIVATE lume-desktop-application)
-set_target_properties(lume-music-webview-resources-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-music-webview-resources-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-music-webview-resources-test)
+lume_add_test(lume-music-webview-resources-test music_webview_resources_test.cpp
+  LIBS lume-desktop-application TIMEOUT 20
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-music-webview-resources-test lume-ui-assets)
-add_test(NAME lume-music-webview-resources-test COMMAND lume-music-webview-resources-test)
-set_tests_properties(lume-music-webview-resources-test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
 
-add_executable(lume-music-background-session-test music_background_session_test.cpp)
-target_compile_definitions(lume-music-background-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-background-session-test PRIVATE lume-desktop-application)
-set_target_properties(lume-music-background-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-music-background-session-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-music-background-session-test)
-add_test(NAME lume-music-background-session-test COMMAND lume-music-background-session-test)
-set_tests_properties(lume-music-background-session-test PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+lume_add_test(lume-music-background-session-test music_background_session_test.cpp
+  LIBS lume-desktop-application TIMEOUT 90
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 
-add_executable(lume-message-router-test message_router_test.cpp)
-target_compile_features(lume-message-router-test PRIVATE cxx_std_17)
-target_link_libraries(lume-message-router-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-message-router-test)
-add_test(NAME lume-message-router-test COMMAND lume-message-router-test)
+lume_add_test(lume-message-router-test message_router_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-webview-host-test webview_host_test.cpp)
-target_compile_features(lume-webview-host-test PRIVATE cxx_std_17)
-target_link_libraries(lume-webview-host-test PRIVATE lume-core lume-platform-windows)
-lume_enable_native_warnings(lume-webview-host-test)
-add_test(NAME lume-webview-host-test COMMAND lume-webview-host-test)
+lume_add_test(lume-webview-host-test webview_host_test.cpp
+  LIBS lume-core lume-platform-windows)
 
-add_executable(lume-wallpaper-service-test wallpaper_service_test.cpp)
-target_compile_features(lume-wallpaper-service-test PRIVATE cxx_std_17)
-target_link_libraries(lume-wallpaper-service-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-wallpaper-service-test)
-add_test(NAME lume-wallpaper-service-test COMMAND lume-wallpaper-service-test)
+lume_add_test(lume-wallpaper-service-test wallpaper_service_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-mpv-process-controller-test mpv_process_controller_test.cpp)
-target_compile_features(lume-mpv-process-controller-test PRIVATE cxx_std_17)
-target_link_libraries(lume-mpv-process-controller-test PRIVATE lume-core lume-platform-windows)
-lume_enable_native_warnings(lume-mpv-process-controller-test)
-add_test(NAME lume-mpv-process-controller-test COMMAND lume-mpv-process-controller-test)
+lume_add_test(lume-mpv-process-controller-test mpv_process_controller_test.cpp
+  LIBS lume-core lume-platform-windows)
 
-add_executable(lume-home-screen-model-test
-  home_screen_model_test.cpp
-)
-target_compile_features(lume-home-screen-model-test PRIVATE cxx_std_17)
-target_link_libraries(lume-home-screen-model-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-home-screen-model-test)
-add_test(NAME lume-home-screen-model-test COMMAND lume-home-screen-model-test)
+lume_add_test(lume-home-screen-model-test home_screen_model_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-json-settings-codec-test
-  json_settings_codec_test.cpp
-)
-target_compile_features(lume-json-settings-codec-test PRIVATE cxx_std_17)
-target_link_libraries(lume-json-settings-codec-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-json-settings-codec-test)
-add_test(NAME lume-json-settings-codec-test COMMAND lume-json-settings-codec-test)
+lume_add_test(lume-json-settings-codec-test json_settings_codec_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-native-home-window-test native_home_window_test.cpp)
-target_compile_definitions(lume-native-home-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-native-home-window-test PRIVATE lume-platform-windows lume-core)
-lume_enable_native_warnings(lume-native-home-window-test)
-add_test(NAME lume-native-home-window-test COMMAND lume-native-home-window-test)
+lume_add_test(lume-native-home-window-test native_home_window_test.cpp
+  LIBS lume-platform-windows lume-core)
 
-add_executable(lume-local-settings-file-store-test local_settings_file_store_test.cpp)
-target_compile_definitions(lume-local-settings-file-store-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-local-settings-file-store-test PRIVATE lume-platform-windows lume-core)
-lume_enable_native_warnings(lume-local-settings-file-store-test)
-add_test(NAME lume-local-settings-file-store-test COMMAND lume-local-settings-file-store-test)
+lume_add_test(lume-local-settings-file-store-test local_settings_file_store_test.cpp
+  LIBS lume-platform-windows lume-core)
 
 foreach(test_name IN ITEMS page_bridge original_window_layout screen_fit)
-  add_executable(lume-${test_name}-test ${test_name}_test.cpp)
-  target_link_libraries(lume-${test_name}-test PRIVATE lume-core)
-  lume_enable_native_warnings(lume-${test_name}-test)
-  add_test(NAME lume-${test_name}-test COMMAND lume-${test_name}-test)
+  lume_add_test(lume-${test_name}-test ${test_name}_test.cpp
+    LIBS lume-core)
 endforeach()
 
-add_executable(lume-webview-lifecycle-test webview_lifecycle_test.cpp)
-target_link_libraries(lume-webview-lifecycle-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-webview-lifecycle-test)
-add_test(NAME lume-webview-lifecycle-test COMMAND lume-webview-lifecycle-test)
+lume_add_test(lume-webview-lifecycle-test webview_lifecycle_test.cpp
+  LIBS lume-core)
 
-add_executable(lume-webview-page-window-test webview_page_window_test.cpp)
-add_executable(lume-ui-integrity-test ui_integrity_test.cpp)
-target_compile_definitions(lume-ui-integrity-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-ui-integrity-test PRIVATE lume-ui-integrity)
-set_target_properties(lume-ui-integrity-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-ui-integrity-test)
-add_test(NAME lume-ui-integrity-test COMMAND lume-ui-integrity-test)
-set_tests_properties(lume-ui-integrity-test PROPERTIES TIMEOUT 20)
-add_executable(lume-webview-application-commands-test webview_application_commands_test.cpp)
-target_compile_definitions(lume-webview-application-commands-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-webview-application-commands-test PRIVATE lume-page-window)
-set_target_properties(lume-webview-application-commands-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-webview-application-commands-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-webview-application-commands-test)
-add_dependencies(lume-webview-application-commands-test lume-ui-assets)
-add_test(NAME lume-webview-application-commands-test COMMAND lume-webview-application-commands-test)
-set_tests_properties(lume-webview-application-commands-test PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
-target_compile_definitions(lume-webview-page-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-webview-page-window-test PRIVATE lume-page-window lume-core)
-set_target_properties(lume-webview-page-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-webview-page-window-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-webview-page-window-test)
+lume_add_test(lume-webview-page-window-test webview_page_window_test.cpp
+  LIBS lume-page-window lume-core TIMEOUT 25
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-webview-page-window-test lume-ui-assets)
-add_test(NAME lume-webview-page-window-test COMMAND lume-webview-page-window-test)
-add_executable(lume-interface-scale-window-test interface_scale_window_test.cpp)
-target_compile_definitions(lume-interface-scale-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-interface-scale-window-test PRIVATE lume-page-window lume-core)
-set_target_properties(lume-interface-scale-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-interface-scale-window-test)
+lume_add_test(lume-ui-integrity-test ui_integrity_test.cpp
+  LIBS lume-ui-integrity TIMEOUT 20
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-webview-application-commands-test webview_application_commands_test.cpp
+  LIBS lume-page-window TIMEOUT 20
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+add_dependencies(lume-webview-application-commands-test lume-ui-assets)
+lume_add_test(lume-interface-scale-window-test interface_scale_window_test.cpp
+  LIBS lume-page-window lume-core TIMEOUT 100
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-interface-scale-window-test lume-ui-assets)
-add_test(NAME lume-interface-scale-window-test COMMAND lume-interface-scale-window-test)
-set_tests_properties(lume-interface-scale-window-test PROPERTIES TIMEOUT 100 RUN_SERIAL TRUE)
-set_tests_properties(lume-webview-page-window-test PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE)
 
-add_executable(lume-webview-wallpaper-interaction-test webview_wallpaper_interaction_test.cpp)
-target_compile_definitions(lume-webview-wallpaper-interaction-test PRIVATE
-  UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-webview-wallpaper-interaction-test PRIVATE
-  lume-page-window lume-core ole32 shell32 uuid user32 comctl32)
-set_target_properties(lume-webview-wallpaper-interaction-test PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-webview-wallpaper-interaction-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-webview-wallpaper-interaction-test)
+lume_add_test(lume-webview-wallpaper-interaction-test webview_wallpaper_interaction_test.cpp
+  LIBS lume-page-window lume-core ole32 shell32 uuid user32 comctl32 TIMEOUT 80
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-webview-wallpaper-interaction-test lume-ui-assets)
-add_test(NAME lume-webview-wallpaper-interaction-test COMMAND lume-webview-wallpaper-interaction-test)
-set_tests_properties(lume-webview-wallpaper-interaction-test PROPERTIES
-  TIMEOUT 80 RUN_SERIAL TRUE WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-  LABELS "webview2;interactive;ole")
+set_tests_properties(lume-webview-wallpaper-interaction-test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_tests_properties(lume-webview-wallpaper-interaction-test PROPERTIES LABELS "webview2;interactive;ole")
 
-add_executable(lume-native-clock-window-test native_clock_window_test.cpp)
-target_compile_definitions(lume-native-clock-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-native-clock-window-test PRIVATE lume-native-clock lume-native-calendar lume-widget-ui lume-core)
-set_target_properties(lume-native-clock-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-native-clock-window-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-native-clock-window-test)
+lume_add_test(lume-native-clock-window-test native_clock_window_test.cpp
+  LIBS lume-native-clock lume-native-calendar lume-widget-ui lume-core TIMEOUT 25
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-native-clock-window-test lume-ui-assets)
-add_test(NAME lume-native-clock-window-test COMMAND lume-native-clock-window-test)
-set_tests_properties(lume-native-clock-window-test PROPERTIES TIMEOUT 25 RUN_SERIAL TRUE)
 
-add_executable(lume-clock-application-lifecycle-test clock_application_lifecycle_test.cpp)
-target_compile_definitions(lume-clock-application-lifecycle-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-clock-application-lifecycle-test PRIVATE lume-native-clock lume-page-window lume-core)
-set_target_properties(lume-clock-application-lifecycle-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-clock-application-lifecycle-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-clock-application-lifecycle-test)
+lume_add_test(lume-clock-application-lifecycle-test clock_application_lifecycle_test.cpp
+  LIBS lume-native-clock lume-page-window lume-core TIMEOUT 45
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-clock-application-lifecycle-test lume-ui-assets)
-add_test(NAME lume-clock-application-lifecycle-test COMMAND lume-clock-application-lifecycle-test)
-set_tests_properties(lume-clock-application-lifecycle-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
 
 # Explicit acceptance probe: never part of the default build, CTest run, or package.
 add_executable(lume-music-resource-probe EXCLUDE_FROM_ALL
@@ -1311,15 +772,9 @@ endif()
 lume_enable_native_warnings(lume-process-memory-snapshot-test)
 
 # Native calendar resource sampling is an explicit developer tool, never shipped.
-add_executable(lume-calendar-antialias-test calendar_antialias_test.cpp)
-target_compile_definitions(lume-calendar-antialias-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-calendar-antialias-test PRIVATE lume-native-calendar)
-set_target_properties(lume-calendar-antialias-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-calendar-antialias-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-calendar-antialias-test)
-add_test(NAME lume-calendar-antialias-test COMMAND lume-calendar-antialias-test)
+lume_add_test(lume-calendar-antialias-test calendar_antialias_test.cpp
+  LIBS lume-native-calendar
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
 
 add_executable(lume-calendar-resource-probe EXCLUDE_FROM_ALL
   calendar_resource_probe.cpp process_memory_snapshot.cpp)
@@ -1342,8 +797,11 @@ endif()
 lume_enable_native_warnings(lume-calendar-todo-resource-probe)
 
 # Offscreen production-HLSL regression; WARP makes this independent of capture
-add_executable(lume-widget-canvas-test widget_canvas_test.cpp)
-add_executable(lume-almanac-view-test almanac_view_test.cpp)
+lume_add_test(lume-widget-canvas-test widget_canvas_test.cpp
+  LIBS lume-widget-ui ole32
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-almanac-view-test almanac_view_test.cpp
+  LIBS lume-almanac-view ole32)
 add_executable(lume-today-todo-session-test today_todo_session_test.cpp)
 target_compile_definitions(lume-today-todo-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00 TODO_TEST_ARTIFACT_ROOT="${CMAKE_SOURCE_DIR}/../build-artifacts/native-rebuild/verification/today-todo")
 target_link_libraries(lume-today-todo-session-test PRIVATE lume-today-todo-session lume-calendar-session ole32 gdi32)
@@ -1353,69 +811,29 @@ lume_enable_native_warnings(lume-today-todo-session-test)
 add_test(NAME lume-today-todo-session-test COMMAND lume-today-todo-session-test)
 set_tests_properties(lume-today-todo-session-test PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
 
-add_executable(lume-desktop-today-todo-test desktop_today_todo_test.cpp)
-target_compile_definitions(lume-desktop-today-todo-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-today-todo-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-today-todo-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-desktop-today-todo-test desktop_today_todo_test.cpp
+  LIBS lume-desktop-application TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-today-todo-test lume-ui-assets lume-material-dll)
-lume_enable_native_warnings(lume-desktop-today-todo-test)
-add_test(NAME lume-desktop-today-todo-test COMMAND lume-desktop-today-todo-test)
-set_tests_properties(lume-desktop-today-todo-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
-add_executable(lume-almanac-session-test almanac_session_test.cpp)
-target_compile_definitions(lume-almanac-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-almanac-session-test PRIVATE lume-almanac-session lume-performance-session ole32)
-set_target_properties(lume-almanac-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-almanac-session-test almanac_session_test.cpp
+  LIBS lume-almanac-session lume-performance-session ole32 TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-almanac-session-test lume-material-dll)
-if(MINGW)
-  target_link_options(lume-almanac-session-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-almanac-session-test)
-add_test(NAME lume-almanac-session-test COMMAND lume-almanac-session-test)
-set_tests_properties(lume-almanac-session-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
-target_compile_definitions(lume-almanac-view-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-almanac-view-test PRIVATE lume-almanac-view ole32)
-if(MINGW)
-  target_link_options(lume-almanac-view-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-almanac-view-test)
-add_test(NAME lume-almanac-view-test COMMAND lume-almanac-view-test)
-target_compile_definitions(lume-widget-canvas-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-widget-canvas-test PRIVATE lume-widget-ui ole32)
-set_target_properties(lume-widget-canvas-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-widget-canvas-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-widget-canvas-test)
-add_test(NAME lume-widget-canvas-test COMMAND lume-widget-canvas-test)
 
-add_executable(lume-native-widget-window-test native_widget_window_test.cpp)
-target_compile_definitions(lume-native-widget-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-native-widget-window-test PRIVATE lume-widget-window ole32)
-set_target_properties(lume-native-widget-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-native-widget-window-test native_widget_window_test.cpp
+  LIBS lume-widget-window ole32 TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-native-widget-window-test lume-material-dll)
-if(MINGW)
-  target_link_options(lume-native-widget-window-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-native-widget-window-test)
-add_test(NAME lume-native-widget-window-test COMMAND lume-native-widget-window-test)
-set_tests_properties(lume-native-widget-window-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 add_test(NAME lume-native-widget-drag-release-test COMMAND lume-native-widget-window-test --snap-system-release)
 set_tests_properties(lume-native-widget-drag-release-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 add_test(NAME lume-native-widget-desktop-level-test COMMAND lume-native-widget-window-test --desktop-level)
 set_tests_properties(lume-native-widget-desktop-level-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
-add_executable(lume-widget-layer-stress-test widget_layer_stress_test.cpp)
-target_compile_definitions(lume-widget-layer-stress-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-widget-layer-stress-test PRIVATE lume-widget-window lume-native-calendar lume-native-clock lume-weather-session ole32)
-set_target_properties(lume-widget-layer-stress-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-widget-layer-stress-test widget_layer_stress_test.cpp
+  LIBS lume-widget-window lume-native-calendar lume-native-clock lume-weather-session ole32 TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-widget-layer-stress-test lume-material-dll)
-if(MINGW)
-  target_link_options(lume-widget-layer-stress-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-widget-layer-stress-test)
-add_test(NAME lume-widget-layer-stress-test COMMAND lume-widget-layer-stress-test)
-set_tests_properties(lume-widget-layer-stress-test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 
 # Explicit visual probe: fixed inputs reach production painters. No service or
 # test-only dependency is shipped, and capture does not run in normal ctest.
@@ -1446,17 +864,10 @@ endif()
 lume_enable_native_warnings(lume-material-shader-test)
 add_test(NAME lume-material-shader-test COMMAND lume-material-shader-test)
 set_tests_properties(lume-material-shader-test PROPERTIES TIMEOUT 30)
-add_executable(lume-desktop-almanac-test desktop_almanac_test.cpp)
-target_compile_definitions(lume-desktop-almanac-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-almanac-test PRIVATE lume-desktop-application)
-set_target_properties(lume-desktop-almanac-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-if(MINGW)
-  target_link_options(lume-desktop-almanac-test PRIVATE -static)
-endif()
-lume_enable_native_warnings(lume-desktop-almanac-test)
+lume_add_test(lume-desktop-almanac-test desktop_almanac_test.cpp
+  LIBS lume-desktop-application TIMEOUT 50
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-almanac-test lume-ui-assets lume-material-dll)
-add_test(NAME lume-desktop-almanac-test COMMAND lume-desktop-almanac-test)
-set_tests_properties(lume-desktop-almanac-test PROPERTIES TIMEOUT 50 RUN_SERIAL TRUE)
 
 # Local diagnostic probe (not a test, not packaged): read-only provider queries
 # against the signed-in accounts, written redacted to a JSON lines file.
@@ -1467,14 +878,10 @@ if(MSVC)
   target_compile_options(lume-music-diag-probe PRIVATE /utf-8)
 endif()
 
-add_executable(lume-notes-session-test notes_session_test.cpp)
-target_compile_definitions(lume-notes-session-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-notes-session-test PRIVATE lume-notes-session ole32)
-set_target_properties(lume-notes-session-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-notes-session-test notes_session_test.cpp
+  LIBS lume-notes-session ole32 TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
 add_dependencies(lume-notes-session-test lume-material-dll)
-lume_enable_native_warnings(lume-notes-session-test)
-add_test(NAME lume-notes-session-test COMMAND lume-notes-session-test)
-set_tests_properties(lume-notes-session-test PROPERTIES TIMEOUT 60)
 add_executable(lume-notes-window-preview EXCLUDE_FROM_ALL notes_window_preview.cpp)
 target_compile_definitions(lume-notes-window-preview PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-notes-window-preview PRIVATE lume-notes-session ole32 gdi32 user32)
@@ -1482,59 +889,33 @@ set_target_properties(lume-notes-window-preview PROPERTIES RUNTIME_OUTPUT_DIRECT
 lume_enable_native_warnings(lume-notes-window-preview)
 
 # Shared window names and cross-window messages (platform/windows/lume_window_ids.h).
-add_executable(lume-window-ids-test window_ids_test.cpp)
-target_compile_definitions(lume-window-ids-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_include_directories(lume-window-ids-test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(lume-window-ids-test PRIVATE user32)
-lume_enable_native_warnings(lume-window-ids-test)
-add_test(NAME lume-window-ids-test COMMAND lume-window-ids-test)
+lume_add_test(lume-window-ids-test window_ids_test.cpp
+  LIBS user32)
 
-add_executable(lume-widget-session-common-test widget_session_common_test.cpp)
-target_compile_definitions(lume-widget-session-common-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_include_directories(lume-widget-session-common-test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(lume-widget-session-common-test PRIVATE lume-core user32)
-lume_enable_native_warnings(lume-widget-session-common-test)
-add_test(NAME lume-widget-session-common-test COMMAND lume-widget-session-common-test)
+lume_add_test(lume-widget-session-common-test widget_session_common_test.cpp
+  LIBS lume-core user32)
 
-add_executable(lume-diagnostic-operations-test diagnostic_operations_test.cpp ${PROJECT_SOURCE_DIR}/apps/shell/diagnostic_operations.cpp)
-target_compile_definitions(lume-diagnostic-operations-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_include_directories(lume-diagnostic-operations-test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(lume-diagnostic-operations-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-diagnostic-operations-test)
-add_test(NAME lume-diagnostic-operations-test COMMAND lume-diagnostic-operations-test)
+lume_add_test(lume-diagnostic-operations-test diagnostic_operations_test.cpp ${PROJECT_SOURCE_DIR}/apps/shell/diagnostic_operations.cpp
+  LIBS lume-core)
 
-add_executable(lume-diagnostic-report-test diagnostic_report_test.cpp)
-target_compile_definitions(lume-diagnostic-report-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_include_directories(lume-diagnostic-report-test PRIVATE ${PROJECT_SOURCE_DIR})
-target_link_libraries(lume-diagnostic-report-test PRIVATE lume-diagnostic-report)
-lume_enable_native_warnings(lume-diagnostic-report-test)
-add_test(NAME lume-diagnostic-report-test COMMAND lume-diagnostic-report-test)
+lume_add_test(lume-diagnostic-report-test diagnostic_report_test.cpp
+  LIBS lume-diagnostic-report)
 
 foreach(check IN ITEMS sampler history monitor)
-  add_executable(lume-wallpaper-resource-${check}-test wallpaper_resource_${check}_test.cpp)
-  target_link_libraries(lume-wallpaper-resource-${check}-test PRIVATE lume-wallpaper-diagnostics lume-platform-windows)
-  target_compile_definitions(lume-wallpaper-resource-${check}-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-  lume_enable_native_warnings(lume-wallpaper-resource-${check}-test)
-  add_test(NAME lume-wallpaper-resource-${check}-test COMMAND lume-wallpaper-resource-${check}-test)
-  set_tests_properties(lume-wallpaper-resource-${check}-test PROPERTIES TIMEOUT 30)
+  lume_add_test(lume-wallpaper-resource-${check}-test wallpaper_resource_${check}_test.cpp
+    LIBS lume-wallpaper-diagnostics lume-platform-windows TIMEOUT 30)
 endforeach()
 
-add_executable(lume-diagnostic-storage-bounds-test diagnostic_storage_bounds_test.cpp)
-target_link_libraries(lume-diagnostic-storage-bounds-test PRIVATE lume-platform-windows)
-target_compile_definitions(lume-diagnostic-storage-bounds-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-lume_enable_native_warnings(lume-diagnostic-storage-bounds-test)
-add_test(NAME lume-diagnostic-storage-bounds-test COMMAND lume-diagnostic-storage-bounds-test)
+lume_add_test(lume-diagnostic-storage-bounds-test diagnostic_storage_bounds_test.cpp
+  LIBS lume-platform-windows)
 
 add_executable(lume-private-messages-test private_messages_test.cpp)
 target_compile_definitions(lume-private-messages-test PRIVATE LUME_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
 lume_enable_native_warnings(lume-private-messages-test)
 add_test(NAME lume-private-messages-test COMMAND lume-private-messages-test)
 
-add_executable(lume-music-melody-analysis-test music_melody_analysis_test.cpp)
-target_link_libraries(lume-music-melody-analysis-test PRIVATE lume-core)
-lume_enable_native_warnings(lume-music-melody-analysis-test)
-add_test(NAME lume-music-melody-analysis-test COMMAND lume-music-melody-analysis-test)
-set_tests_properties(lume-music-melody-analysis-test PROPERTIES TIMEOUT 60)
+lume_add_test(lume-music-melody-analysis-test music_melody_analysis_test.cpp
+  LIBS lume-core TIMEOUT 60)
 
 add_executable(lume-music-score-probe music_score_probe.cpp)
 target_link_libraries(lume-music-score-probe PRIVATE lume-music-score-source)
@@ -1554,31 +935,20 @@ target_compile_definitions(lume-control-center-probe PRIVATE UNICODE _UNICODE WI
 target_link_libraries(lume-control-center-probe PRIVATE lume-control-center lume-dock-runtime ole32 gdi32 user32)
 target_compile_options(lume-control-center-probe PRIVATE /utf-8)
 
-add_executable(lume-music-page-window-test music_page_window_test.cpp)
-target_compile_definitions(lume-music-page-window-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-music-page-window-test PRIVATE lume-music-page-session ole32)
-set_target_properties(lume-music-page-window-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+lume_add_test(lume-music-page-window-test music_page_window_test.cpp
+  LIBS lume-music-page-session ole32 TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-music-page-window-test lume-ui-assets)
-lume_enable_native_warnings(lume-music-page-window-test)
-add_test(NAME lume-music-page-window-test COMMAND lume-music-page-window-test)
-set_tests_properties(lume-music-page-window-test PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 
-add_executable(lume-lx-sync-runner-test lx_sync_runner_test.cpp ../../platform/windows/lx_sync_runner.cpp)
-target_include_directories(lume-lx-sync-runner-test PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(lume-lx-sync-runner-test PRIVATE advapi32)
-target_compile_definitions(lume-lx-sync-runner-test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-set_target_properties(lume-lx-sync-runner-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-lume_enable_native_warnings(lume-lx-sync-runner-test)
+lume_add_test(lume-lx-sync-runner-test lx_sync_runner_test.cpp ../../platform/windows/lx_sync_runner.cpp
+  LIBS advapi32 TIMEOUT 30
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}")
 add_dependencies(lume-lx-sync-runner-test lume-lx-sync-assets)
-add_test(NAME lume-lx-sync-runner-test COMMAND lume-lx-sync-runner-test)
-set_tests_properties(lume-lx-sync-runner-test PROPERTIES TIMEOUT 30)
 add_test(NAME lume-lx-sync-python-test
   COMMAND "${CMAKE_BINARY_DIR}/python-runtime/python.exe" -I -B -m unittest discover
   -s "${CMAKE_SOURCE_DIR}/tests/python" -p test_lxsync.py -v)
 set_tests_properties(lume-lx-sync-python-test PROPERTIES TIMEOUT 30)
 
-add_executable(lume-application-settings-fields-test application_settings_fields_test.cpp)
-target_link_libraries(lume-application-settings-fields-test PRIVATE lume-application-settings-session)
-lume_enable_native_warnings(lume-application-settings-fields-test)
-add_test(NAME lume-application-settings-fields-test COMMAND lume-application-settings-fields-test)
-set_tests_properties(lume-application-settings-fields-test PROPERTIES TIMEOUT 15 LABELS "application-settings;isolated")
+lume_add_test(lume-application-settings-fields-test application_settings_fields_test.cpp
+  LIBS lume-application-settings-session TIMEOUT 15)
+set_tests_properties(lume-application-settings-fields-test PROPERTIES LABELS "application-settings;isolated")
