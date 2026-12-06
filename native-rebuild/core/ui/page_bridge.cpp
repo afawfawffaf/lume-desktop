@@ -1,4 +1,5 @@
 #include "core/ui/page_bridge.h"
+#include "core/dock/dock_model.h"
 #include "core/dynamic_island/expanded_widgets.h"
 
 namespace lume::ui {
@@ -42,6 +43,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|minimize|durationMs|",50,2000,PageCommand::MinimizeDurationFirst},
         {L"v1|minimize|unhideDurationMs|",0,5000,PageCommand::MinimizeUnhideDurationFirst},
         {L"v1|radial|shortcut|",1,4095,PageCommand::RadialShortcutFirst},
+        {L"v1|dock|summonShortcut|",0,4095,PageCommand::DockSummonShortcutFirst},
         {L"v1|dock|iconScale|",50,120,PageCommand::DockIconScaleFirst},
         {L"v1|organizer|iconScale|",50,120,PageCommand::OrganizerIconScaleFirst},
         {L"v1|dock|position|",0,100,PageCommand::DockPositionFirst},
@@ -70,6 +72,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         }
         if(value<command.minimum||value>command.maximum)return PageCommand::Invalid;
         if(command.first==PageCommand::RadialShortcutFirst&&!ValidRadialShortcut(value))return PageCommand::Invalid;
+        if(command.first==PageCommand::DockSummonShortcutFirst&&!dock::ValidSummonShortcut(static_cast<unsigned>(value)))return PageCommand::Invalid;
         if(command.first==PageCommand::IslandExpandedLayoutFirst){
             std::vector<dynamic_island::ExpandedWidget> layout;
             if(!dynamic_island::DecodeExpandedLayout(static_cast<unsigned>(value),layout))return PageCommand::Invalid;
@@ -256,6 +259,12 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|dock|showRunning|false", PageCommand::DockShowRunningOff},
         {L"v1|dock|systemTray|true", PageCommand::DockSystemTrayOn},
         {L"v1|dock|systemTray|false", PageCommand::DockSystemTrayOff},
+        {L"v1|dock|summonEnabled|true", PageCommand::DockSummonEnable},
+        {L"v1|dock|summonEnabled|false", PageCommand::DockSummonDisable},
+        {L"v1|dock|summonMode|shortcut", PageCommand::DockSummonShortcutMode},
+        {L"v1|dock|summonMode|edge", PageCommand::DockSummonEdgeMode},
+        {L"v1|dock|summonCapture|true", PageCommand::DockSummonCaptureBegin},
+        {L"v1|dock|summonCapture|false", PageCommand::DockSummonCaptureEnd},
     };
     // Exact string_view equality also rejects embedded NUL and other controls.
     for (const auto& entry : commands) {

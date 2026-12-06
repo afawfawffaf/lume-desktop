@@ -37,6 +37,7 @@ import {
 } from "./pages.js";
 import {updateClockPreview} from './clock.js';
 import {mountRadialShortcut} from './radial.js';
+import {mountDockSummonShortcut} from './dock.js';
 import {islandStatus,syncIslandControls,validIslandHoverDelay,previewIslandHoverDelay} from './dynamic-island.js';
 import {createComponentSettingsController} from './component-settings.js';
 import {createComponentSettingsCommands} from './component-settings-commands.js';
@@ -82,10 +83,15 @@ const radialShortcut=mountRadialShortcut(content,{
   getState:()=>state,onShortcut:code=>request('radial','shortcut',code),
   onCaptureChange:active=>bridge.send('radial','capture',active),
 });
+const dockSummonShortcut=mountDockSummonShortcut(content,{
+  getState:()=>state,onShortcut:code=>request('dock','summonShortcut',code),
+  onCaptureChange:active=>bridge.send('dock','summonCapture',active),
+});
 const componentSettings=createComponentSettingsController({
   root:content,showNotice,
   afterSync:(scope,nextState)=>{
     if(scope==='radial'||scope==='all')radialShortcut.sync();
+    if(scope==='dock'||scope==='all')dockSummonShortcut.sync();
     if(scope==='all')wallpaper.syncControls(nextState);
     unmountChoice.refresh();
   },
@@ -244,6 +250,7 @@ function receiveNotes(message) {
 function render() {
   interactionMotion.capture();
   radialShortcut.cancel();
+  dockSummonShortcut.cancel();
   wallpaper.renderPrelude();
   if (state.view !== "music") music.closeMusicPage();
   if (state.view !== "applicationSettings") applicationSettings.hide();
@@ -431,6 +438,9 @@ content.addEventListener("click", (event) => {
     if(['click','hover'].includes(mode)&&state.dynamicIsland.hover!==(mode==='hover'))request('dynamicIsland','hover',mode==='hover');
   } else if (button.matches('button[data-island-shape]')) {
     if(button.dataset.islandShape!==state.dynamicIsland.shape)request('dynamicIsland','shape',button.dataset.islandShape);
+  } else if (button.dataset.dockSummonMode) {
+    const mode=button.dataset.dockSummonMode;
+    if(state.dock.summonEnabled&&mode!==state.dock.summonMode)request('dock','summonMode',mode);
   } else if (componentCommands.action(button.dataset.action)) return;
   else if (button.dataset.action === "music-toggle")
     music.toggleDesktop();
@@ -554,6 +564,7 @@ const unsubscribe = bridge.subscribe((message) => {
 window.addEventListener("beforeunload", () => {
   clearTimeout(islandNotificationTimeout);unmountIslandNotifications();
   interactionMotion.dispose();
+  dockSummonShortcut.dispose();
   wallpaper.dispose();
   unmountExpandedWidgets();
   todoBoards.dispose();

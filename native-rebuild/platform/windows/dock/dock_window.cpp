@@ -12,6 +12,7 @@
 #include "core/window/screen_fit.h"
 #include "platform/windows/dock/dock_slots.h"
 #include "platform/windows/dock/dock_sources.h"
+#include "platform/windows/widget_ui/window_layer_policy.h"
 #include <dwmapi.h>
 #include <shellscalingapi.h>
 #include <windowsx.h>
@@ -1417,6 +1418,23 @@ void DockWindow::Stop() { impl_->Stop(); }
 bool DockWindow::Paint() { return impl_->Paint(); }
 void DockWindow::RequestPaint() {
     if(impl_->icons&&!impl_->paintPending)impl_->paintPending=PostMessageW(impl_->icons,PaintMessage,0,0)!=FALSE;
+}
+bool DockWindow::SummonTemporarily(bool allowFullscreen) {
+    if (!impl_->visible || !impl_->icons || !impl_->bar || !impl_->desktopLayer.Summon(allowFullscreen)) return false;
+    if (impl_->Paint()) return true;
+    impl_->desktopLayer.Restore();
+    return false;
+}
+bool DockWindow::IsTemporarilySummoned() const { return impl_->desktopLayer.Summoned(); }
+bool DockWindow::OwnsInputWindow(HWND window) const {
+    return window && (window == impl_->icons || window == impl_->bar || window == impl_->preview);
+}
+void DockWindow::RestoreDesktopLayer() {
+    if (impl_->desktopLayer.Summoned() && impl_->preview) {
+        impl_->HidePreview();
+        window_layer::SetFullscreenBypass(impl_->preview, false);
+    }
+    impl_->desktopLayer.Restore();
 }
 HWND DockWindow::Handle() const { return impl_->icons; }
 HWND DockWindow::BarHandle() const { return impl_->bar; }

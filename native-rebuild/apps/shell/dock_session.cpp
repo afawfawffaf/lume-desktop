@@ -3,6 +3,7 @@
 #include "apps/shell/dock_session.h"
 #include "platform/windows/control_center/control_center_window.h"
 #include "platform/windows/dock/dock_sources.h"
+#include "platform/windows/dock/dock_summon_edge.h"
 #include "platform/windows/dock/dock_window.h"
 #include "platform/windows/dock/launchpad_window.h"
 #include "platform/windows/local_settings_file_store.h"
@@ -36,8 +37,10 @@
 namespace lume::shell {
 using namespace platform::windows;
 namespace {
-constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5;
+constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5,
+    SummonedDockDismissed = WM_APP + 0x7b6, EdgeSummonRequested = WM_APP + 0x7b7;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
+constexpr UINT SummonHotkeyId = 0x7b6;
 // Minimized windows as live thumbnails at the end of the Dock. Off: running
 // programs show as icons instead. Turning it on also needs RunningApp::asWindows.
 constexpr bool WindowThumbnails = false;
@@ -104,6 +107,27 @@ bool SameItems(const std::vector<dock::Item>& a, const std::vector<dock::Item>& 
                x.orderIndex == y.orderIndex && x.previewPaths == y.previewPaths && x.window == y.window;
     });
 }
+bool CurrentDesktopAcceptsInput() {
+    const HDESK input = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!input) return false;
+    const HDESK thread = GetThreadDesktop(GetCurrentThreadId());
+    wchar_t inputName[256]{}, threadName[256]{};
+    DWORD bytes = 0;
+    const bool active = thread && GetUserObjectInformationW(input, UOI_NAME, inputName, sizeof(inputName), &bytes) &&
+        GetUserObjectInformationW(thread, UOI_NAME, threadName, sizeof(threadName), &bytes) && _wcsicmp(inputName, threadName) == 0;
+    CloseDesktop(input);
+    return active;
+}
+std::vector<RECT> MonitorBounds() {
+    std::vector<RECT> bounds;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        MONITORINFO info{sizeof(info)};
+        if (GetMonitorInfoW(monitor, &info) && !IsRectEmpty(&info.rcMonitor))
+            reinterpret_cast<std::vector<RECT>*>(data)->push_back(info.rcMonitor);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&bounds));
+    return bounds;
+}
 }  // namespace
 
 struct DockSession::Impl {
@@ -126,6 +150,16 @@ struct DockSession::Impl {
     bool stopped = false, applying = false, ready = false;
     HWND helper = nullptr;
     HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr;
+    // Edge summon: a low-level mouse hook watches for the pointer touching the
+    // Dock's screen edge, and a hotkey handles the shortcut mode. Both raise
+    // the resident desktop Dock temporarily above ordinary applications.
+    HHOOK summonMouseHook = nullptr;
+    bool summonCapturing = false, summoned = false, summonHotkeyRegistered = false;
+    DockSummonEdge summonEdge;
+    std::optional<std::size_t> pendingEdgeSummon;
+    // Cached monitor inventory: the low-level mouse hook must stay syscall-free,
+    // so the edge check reads this projection refreshed outside the hook.
+    std::vector<RECT> summonScreens;
     // Cover of the music playing elsewhere, polled at most once a second.
     std::optional<NowPlaying> playing;
     ULONGLONG playingCheckedAt = 0;
@@ -354,6 +388,9 @@ struct DockSession::Impl {
     static void ResetLook(dock::Preferences& value) {
         value.frosted = value.transparent = value.reflection = false;
         value.showRunning = true;
+        value.summonEnabled = false;
+        value.summonMode = dock::SummonMode::Shortcut;
+        value.summonShortcutCode = dock::DefaultSummonShortcutCode;
         value.iconScale = dock::DefaultIconScale;
         value.position = dock::DefaultPosition;
         value.bottomOffset = dock::DefaultBottomOffset;
@@ -377,6 +414,9 @@ struct DockSession::Impl {
             {"material", prefs.transparent ? "none" : prefs.frosted ? "frosted-glass" : "liquid-glass"},
             {"reflection", prefs.reflection}, {"showRunning", prefs.showRunning}, {"iconScale", prefs.iconScale},
             {"systemTray", dock::SystemTrayAvailable && prefs.controlCenter},
+            {"summonEnabled",prefs.summonEnabled}, {"summonShortcutCode",prefs.summonShortcutCode},
+            {"summonMode",dock::SummonModeName(prefs.summonMode)},
+            {"summonHotkeyRegistered",summonHotkeyRegistered},
             {"launchpadScale",prefs.launchpadScale},{"launchpadIconScale",prefs.launchpadIconScale},
             {"launchpadMaximized",prefs.launchpadMaximized},{"launchpadRemoved",prefs.removed.size()},
             {"position", prefs.position}, {"bottomOffset", prefs.bottomOffset}, {"iconSpacing", prefs.iconSpacing},
@@ -440,6 +480,8 @@ struct DockSession::Impl {
     }
     void Refresh(bool force = false) {
         if (!ready) return;
+        // The periodic poll also tracks monitor changes for the edge summon.
+        summonScreens = MonitorBounds();
         auto running = dock_sources::RunningApps();
         // The right side represents open apps independently of pinned shortcuts
         // and collections on the left.
@@ -468,6 +510,106 @@ struct DockSession::Impl {
         if (prefs.controlCenter) controlCenter.Prewarm(instance, dock.Handle(), ControlCenterLook());
         UpdateIcons();
     }
+    bool WantsEdgeSummon() const {
+        return ready && helper && !stopped && !summonCapturing && prefs.enabled && prefs.summonEnabled &&
+            prefs.summonMode == dock::SummonMode::Edge;
+    }
+    bool EnsureSummonMouseHook() {
+        if (!summonMouseHook)
+            summonMouseHook = SetWindowsHookExW(WH_MOUSE_LL, SummonMouse, GetModuleHandleW(nullptr), 0);
+        return summonMouseHook != nullptr;
+    }
+    void ReleaseSummonMouseHook() {
+        if (summonMouseHook) { UnhookWindowsHookEx(summonMouseHook); summonMouseHook = nullptr; }
+    }
+    void ResetSummonEdge() {
+        pendingEdgeSummon.reset();
+        if (!WantsEdgeSummon()) return;
+        summonScreens = MonitorBounds();
+        POINT cursor{};
+        summonEdge.Reset(GetCursorPos(&cursor) ? std::optional<POINT>{cursor} : std::nullopt, summonScreens);
+    }
+    void UpdateSummonTriggers(bool resetEdge = false) {
+        if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
+        summonHotkeyRegistered = false;
+        const auto code = prefs.summonShortcutCode;
+        if (!prefs.enabled || !prefs.summonEnabled || (prefs.summonMode == dock::SummonMode::Shortcut && !code)) EndSummon();
+        if (WantsEdgeSummon()) {
+            if (resetEdge || !summonMouseHook) ResetSummonEdge();
+            EnsureSummonMouseHook();
+            return;
+        }
+        pendingEdgeSummon.reset();
+        if (!summoned) ReleaseSummonMouseHook();
+        if (!helper || !ready || !prefs.enabled || !prefs.summonEnabled || !code || summonCapturing ||
+            prefs.summonMode != dock::SummonMode::Shortcut) return;
+        const unsigned encoded = code / 256;
+        UINT modifiers = MOD_NOREPEAT;
+        if (encoded & 1) modifiers |= MOD_ALT;
+        if (encoded & 2) modifiers |= MOD_CONTROL;
+        if (encoded & 4) modifiers |= MOD_SHIFT;
+        if (encoded & 8) modifiers |= MOD_WIN;
+        summonHotkeyRegistered = RegisterHotKey(helper, SummonHotkeyId, modifiers, code % 256) != FALSE;
+    }
+    void EndSummon() {
+        const bool wasSummoned = summoned;
+        summoned = false;
+        if (!WantsEdgeSummon()) ReleaseSummonMouseHook();
+        if (wasSummoned) dock.RestoreDesktopLayer();
+    }
+    void RaiseDock(bool allowFullscreen) {
+        if (!dock.SummonTemporarily(allowFullscreen)) return;
+        if (!EnsureSummonMouseHook()) { dock.RestoreDesktopLayer(); return; }
+        summoned = true;
+    }
+    void BeginShortcutSummon() {
+        if (stopped || summonCapturing || !prefs.enabled || !prefs.summonEnabled ||
+            prefs.summonMode != dock::SummonMode::Shortcut || !prefs.summonShortcutCode || !summonHotkeyRegistered) return;
+        if (summoned) {
+            EndSummon();
+            return;
+        }
+        RaiseDock(true);
+    }
+    void BeginEdgeSummon() {
+        const auto slot = std::exchange(pendingEdgeSummon, std::nullopt);
+        if (!slot || !WantsEdgeSummon()) return;
+        for (const auto button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2})
+            if (GetAsyncKeyState(button) < 0) return;
+        // A crossing into an adjacent screen can pass its neighbor's last
+        // pixel. The cursor must still be on the candidate monitor here.
+        POINT cursor{};
+        if (*slot >= summonScreens.size() || !GetCursorPos(&cursor) ||
+            !PtInRect(&summonScreens[*slot], cursor) || !CurrentDesktopAcceptsInput()) return;
+        if (summoned && dock.IsTemporarilySummoned()) return;
+        summoned = false;
+        RaiseDock(false);
+    }
+    bool HitSummonedDock(POINT point) const {
+        // The icon window includes transparent room for enlarged icons. Use
+        // the actual hit so a click through this area dismisses the Dock.
+        const HWND hit = GetAncestor(WindowFromPoint(point), GA_ROOT);
+        return hit && (dock.OwnsInputWindow(hit) ||
+                       hit == launchpad.Handle() || hit == launchpad.SearchHandle() ||
+                       hit == collectionPopup.Handle() || hit == controlCenter.Handle());
+    }
+    static LRESULT CALLBACK SummonMouse(int code, WPARAM message, LPARAM data) {
+        auto* self = current;
+        const bool click = message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
+                           message == WM_MBUTTONDOWN || message == WM_XBUTTONDOWN;
+        if (code == HC_ACTION && self && self->helper) {
+            const auto& mouse = *reinterpret_cast<const MSLLHOOKSTRUCT*>(data);
+            if (message == WM_MOUSEMOVE && self->WantsEdgeSummon()) {
+                const auto slot = self->summonEdge.Move(mouse.pt, self->summonScreens);
+                if (slot && !self->pendingEdgeSummon &&
+                    (!self->summoned || !self->dock.IsTemporarilySummoned()) &&
+                    PostMessageW(self->helper, EdgeSummonRequested, 0, 0)) self->pendingEdgeSummon = slot;
+            } else if (click && self->summoned && !self->HitSummonedDock(mouse.pt)) {
+                PostMessageW(self->helper, SummonedDockDismissed, 0, 0);
+            }
+        }
+        return CallNextHookEx(self ? self->summonMouseHook : nullptr, code, message, data);
+    }
     bool CreateHelper() {
         if (helper) return true;
         WNDCLASSEXW wc{};
@@ -489,6 +631,11 @@ struct DockSession::Impl {
         return true;
     }
     void DestroyHelper() {
+        if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
+        summonHotkeyRegistered = false;
+        EndSummon();
+        ReleaseSummonMouseHook();
+        pendingEdgeSummon.reset();
         if (hook) { UnhookWinEvent(hook); hook = nullptr; }
         if (minimizeHook) { UnhookWinEvent(minimizeHook); minimizeHook = nullptr; }
         icons.Stop();
@@ -528,6 +675,9 @@ struct DockSession::Impl {
             self = static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
+        if (self && message == WM_HOTKEY && w == SummonHotkeyId) { self->BeginShortcutSummon(); return 0; }
+        if (self && message == EdgeSummonRequested) { self->BeginEdgeSummon(); return 0; }
+        if (self && message == SummonedDockDismissed) { self->EndSummon(); return 0; }
         if (self && message == RecycleDropped) {
             auto paths = std::move(self->pendingRecycle);
             self->pendingRecycle.clear();
@@ -576,7 +726,7 @@ struct DockSession::Impl {
         const bool ok = Runtime(prefs);
         applying = false;
         if (!ok) { Runtime({}); error = "runtime"; }
-        else error.clear();
+        else { UpdateSummonTriggers(true); error.clear(); }
         return ok;
     }
     bool Apply(dock::Preferences next) {
@@ -590,10 +740,16 @@ struct DockSession::Impl {
             prefs = previous;
             ResolveTargets();
             const bool rollback = Runtime(previous);
+            UpdateSummonTriggers(true);
             error = rollback ? (ok ? "save" : "runtime") : "rollback";
             applying = false;
             return false;
         }
+        const bool summonChanged = next.summonMode != previous.summonMode ||
+            next.summonEnabled != previous.summonEnabled || next.summonShortcutCode != previous.summonShortcutCode;
+        if (summonChanged && (next.summonMode == dock::SummonMode::Edge || previous.summonMode == dock::SummonMode::Edge)) EndSummon();
+        summonScreens = MonitorBounds();
+        UpdateSummonTriggers(summonChanged);
         load = "loaded";
         error.clear();
         applying = false;
@@ -990,8 +1146,18 @@ struct DockSession::Impl {
         if (stopped || applying) return {};
         using ui::PageCommand;
         if (command == PageCommand::Ready) return State();
+        if (command == PageCommand::DockSummonCaptureBegin || command == PageCommand::DockSummonCaptureEnd) {
+            summonCapturing = command == PageCommand::DockSummonCaptureBegin;
+            if (summonCapturing && prefs.summonMode == dock::SummonMode::Edge) EndSummon();
+            UpdateSummonTriggers(true);
+            return State();
+        }
         auto next = prefs;
         const int numeric = static_cast<int>(command);
+        if (command >= PageCommand::DockSummonShortcutFirst && command <= PageCommand::DockSummonShortcutLast) {
+            next.summonShortcutCode = static_cast<unsigned>(numeric - static_cast<int>(PageCommand::DockSummonShortcutFirst));
+            const bool saved = Apply(next); return State(saved, saved);
+        }
         if(command>=PageCommand::DockLaunchpadScaleFirst&&command<=PageCommand::DockLaunchpadScaleLast){
             next.launchpadScale=60+numeric-static_cast<int>(PageCommand::DockLaunchpadScaleFirst);
             const bool saved=Apply(next);return State(saved,saved);
@@ -1036,6 +1202,10 @@ struct DockSession::Impl {
                 else return State(false, false);
                 break;
             case PageCommand::DockSystemTrayOff: next.controlCenter = false; break;
+            case PageCommand::DockSummonEnable: next.summonEnabled = true; break;
+            case PageCommand::DockSummonDisable: next.summonEnabled = false; break;
+            case PageCommand::DockSummonShortcutMode: next.summonMode = dock::SummonMode::Shortcut; break;
+            case PageCommand::DockSummonEdgeMode: next.summonMode = dock::SummonMode::Edge; break;
             case PageCommand::DockReset: ResetLook(next); break;
             default: return {};
             }
@@ -1053,7 +1223,6 @@ struct DockSession::Impl {
         DestroyHelper();
     }
 };
-
 DockSession::DockSession(HINSTANCE instance, DockSessionOptions options, Notify notify, std::function<void()> openManager,
                          std::function<void()> openSettings, std::function<bool()> managerVisible, settings::IFileStore* files)
     : impl_(std::make_unique<Impl>(instance, std::move(options), std::move(notify), std::move(openManager),

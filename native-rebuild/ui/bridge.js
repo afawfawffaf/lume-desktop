@@ -15,7 +15,7 @@ import {validMusicDesktopCommand,validMusicDesktopMessage} from './music-desktop
 import {validMusicComponentCommand,validMusicComponentState} from './music-component-controls.js';
 import {validNotesCommand,validNotesMessage} from './notes.js';
 import {validRadialShortcut,validRadialState} from './radial.js';
-import {validDockState} from './dock.js';
+import {validDockState,validDockSummonShortcut} from './dock.js';
 import {validIslandState,validIslandPreview} from './dynamic-island.js';
 import {validIslandNotificationCommand,validIslandNotificationState} from './island-notifications-protocol.js';
 import {validExpandedLayout} from './expanded-widgets.js';
@@ -630,6 +630,9 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='shortcut' && validRadialShortcut(value)))))) ||
         (kind === 'dock' && ((parts.length===2 && action==='reset') ||
           (parts.length===3 && ((['enabled','reflection','showRunning','systemTray'].includes(action) && typeof value==='boolean') ||
+            (['summonEnabled','summonCapture'].includes(action) && typeof value==='boolean') ||
+            (action==='summonMode' && ['shortcut','edge'].includes(value)) ||
+            (action==='summonShortcut' && validDockSummonShortcut(value)) ||
             (action==='iconScale' && integerIn(value,50,120)) ||
             (action==='launchpadScale' && integerIn(value,60,140)) ||
             (action==='launchpadIconScale' && integerIn(value,50,120)) ||

@@ -84,6 +84,13 @@ public:
     bool Paint();
     // Coalesce asynchronous icon completions into one queued redraw.
     void RequestPaint();
+    // Edge summon: temporarily raises the Dock above ordinary applications
+    // (and, with allowFullscreen, over exclusive fullscreen) without changing
+    // its resident desktop layering; RestoreDesktopLayer undoes it.
+    bool SummonTemporarily(bool allowFullscreen = true);
+    bool IsTemporarilySummoned() const;
+    bool OwnsInputWindow(HWND window) const;
+    void RestoreDesktopLayer();
     HWND Handle() const;       // icon layer (input)
     HWND BarHandle() const;    // glass bar
     bool Visible() const;

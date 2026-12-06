@@ -760,6 +760,23 @@ select {
   padding: 20px 0 12px;
   border-top: 1px solid rgba(128, 128, 128, 0.35);
 }
+/* Dock edge summon: keyboard-shortcut recorder and method segments. */
+.dock-summon-mode-row { display: flex; align-items: center; gap: 16px; }
+.dock-summon-mode-row .dock-summon-segments { display: flex; min-width: 0; gap: 2px; padding: 3px; border-radius: 8px; background: #25282e; }
+.dock-summon-mode-row .dock-summon-segments button { min-width: 96px; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 6px; background: transparent; color: #e0e4ed; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.dock-summon-mode-row .dock-summon-segments button[aria-pressed="true"] { background: #5b7bea; color: white; box-shadow: 0 1px 3px #0003; }
+.dock-summon-mode-row .dock-summon-segments button:disabled { opacity: .5; }
+.dock-summon-edge-hint { margin: 0 0 12px; color: rgba(255, 255, 255, 0.48); font-size: 12px; line-height: 1.45; }
+.dock-shortcut-field { display: flex; align-items: center; gap: 6px; width: 240px; max-width: 100%; min-width: 0; height: 36px; padding: 0 7px 0 10px; border: 1px solid #434343; border-radius: 2px; background: transparent; }
+.dock-shortcut-record { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.85); font: inherit; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-shortcut-record[data-empty] { color: rgba(255, 255, 255, 0.48); }
+.dock-shortcut-record:hover:not(:disabled), .dock-shortcut-record:focus-visible { color: #fff; }
+.dock-shortcut-field:focus-within { border-color: #177ddc; outline: 2px solid rgba(23, 125, 220, .2); outline-offset: 1px; }
+.dock-shortcut-record:disabled { cursor: default; }
+.dock-shortcut-clear { display: grid; place-items: center; flex: 0 0 18px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: #969ba2; color: #282b30; font-size: 15px; line-height: 1; }
+.dock-shortcut-clear:hover:not(:disabled) { background: #c4c8ce; }
+.dock-shortcut-clear:disabled { opacity: .45; }
+.dock-shortcut-error { flex-basis: 100%; color: #ff7875; font-size: 12px; line-height: 1.4; text-align: end; }
 .reset {
   height: 32px;
   padding: 4px 15px;

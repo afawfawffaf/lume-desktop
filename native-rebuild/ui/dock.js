@@ -2,11 +2,15 @@ import {escapeHTML as h,toggle} from './dom.js';
 import {settingsFrame,settingsSelect,syncSettingsSelect,syncSettingsControlBusy} from './settings-frame.js';
 import {t} from './localization.js';
 import {settingsRange,syncSettingsRange} from './settings-range.js';
+import {shortcutFromEvent,shortcutLabel,validRadialShortcut} from './radial.js';
 
 // The control center at the Dock's right end (protocol key "systemTray"), paired with dock::SystemTrayAvailable.
 const systemTrayAvailable=true;
 
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')],['none',t('无','None')]];
+export const dockSummonShortcutDefault=2093;
+export const dockSummonModeDefault='shortcut';
+export const validDockSummonMode=mode=>mode==='shortcut'||mode==='edge';
 export const dockIconScales=Array.from({length:71},(_,index)=>50+index);
 export const dockPositions=Array.from({length:101},(_,index)=>index);
 export const dockBottomOffsets=Array.from({length:161},(_,index)=>index);
@@ -23,12 +27,17 @@ const inRange=(value,min,max)=>Number.isInteger(value)&&value>=min&&value<=max;
 export function validDockState(message) {
   const keys=['version','type','enabled','running','material','reflection','systemTray','iconScale','position','bottomOffset','iconSpacing','pinned','added',
     'materialStatus','loadStatus','error','result','saved'];
-  const optional=['showRunning','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved'];
+  const optional=['showRunning','visibleItems','layersVisible','missingIcons','iconCachePaths','launchpadScale','launchpadIconScale','launchpadMaximized','launchpadRemoved',
+    'summonEnabled','summonMode','summonShortcutCode','summonHotkeyRegistered'];
   return !!message&&typeof message==='object'&&!Array.isArray(message)&&
     keys.every(key=>Object.hasOwn(message,key))&&Object.keys(message).every(key=>keys.includes(key)||optional.includes(key))&&
     message.version===1&&message.type==='dock-state'&&
     ['enabled','running','saved','reflection','systemTray'].every(key=>typeof message[key]==='boolean')&&
     (!Object.hasOwn(message,'showRunning')||typeof message.showRunning==='boolean')&&
+    (!Object.hasOwn(message,'summonEnabled')||typeof message.summonEnabled==='boolean')&&
+    (!Object.hasOwn(message,'summonMode')||validDockSummonMode(message.summonMode))&&
+    (!Object.hasOwn(message,'summonHotkeyRegistered')||typeof message.summonHotkeyRegistered==='boolean')&&
+    (message.summonShortcutCode===undefined||validDockSummonShortcut(message.summonShortcutCode))&&
     ['liquid-glass','frosted-glass','none'].includes(message.material)&&inRange(message.iconScale,50,120)&&
     (message.launchpadScale===undefined||inRange(message.launchpadScale,60,140))&&
     (message.launchpadIconScale===undefined||inRange(message.launchpadIconScale,50,120))&&
@@ -44,6 +53,107 @@ export function validDockState(message) {
     ['fresh','loaded','recovered','failed'].includes(message.loadStatus)&&
     ['','runtime','save','rollback','launchpad','collection-popup','limit'].includes(message.error)&&['snapshot','applied'].includes(message.result)&&
     (!message.saved||(message.result==='applied'&&message.error===''&&message.loadStatus==='loaded'));
+}
+
+export function validDockSummonShortcut(code) {
+  if(code===0)return true;
+  if(!validRadialShortcut(code))return false;
+  const modifiers=Math.floor(code/256),control=!!(modifiers&2),alt=!!(modifiers&1),win=!!(modifiers&8);
+  const key=code%256;
+  return (control||alt||win)&&key!==123&&!(win&&[68,69,76,82].includes(key))&&
+    !(win&&key===9)&&!(alt&&key===115)&&!(control&&!!(modifiers&4)&&key===27);
+}
+
+export function dockSummonShortcutFromEvent(event) {
+  const code=shortcutFromEvent(event);
+  return code!==null&&validDockSummonShortcut(code)?code:null;
+}
+
+const summonLabel=code=>shortcutLabel(code)||t('点击设置快捷键','Click to set shortcut');
+const usesSummonShortcut=dock=>dock.summonEnabled&&(dock.summonMode??dockSummonModeDefault)==='shortcut';
+const summonConflict=state=>state.dock.enabled&&usesSummonShortcut(state.dock)&&state.dock.summonShortcutCode&&
+  !busy(state)&&state.dock.summonHotkeyRegistered===false?t('快捷键不可用，请换一组','Shortcut unavailable. Choose another.') : '';
+function summonShortcutRow(state){
+  const {summonShortcutCode:code}=state.dock, visible=usesSummonShortcut(state.dock), disabled=busy(state)||!visible;
+  const clear=t('清除快捷键','Clear shortcut'),error=summonConflict(state);
+  return `<div class="setting-row dock-summon-shortcut-row"${visible?'':' hidden'}><label for="dock-summon-key">${t('唤出快捷键','Summon shortcut')}</label>`+
+    `<div class="dock-shortcut-field"><button id="dock-summon-key" class="dock-shortcut-record" type="button" data-dock-summon-shortcut aria-pressed="false" aria-describedby="dock-key-error" ${code?'':'data-empty'} ${disabled?'disabled':''}>${h(summonLabel(code))}</button>`+
+    `<button type="button" class="dock-shortcut-clear" data-action="dock-summon-clear" title="${h(clear)}" aria-label="${h(clear)}" ${code?'':'hidden'} ${disabled?'disabled':''}><span aria-hidden="true">×</span></button></div>`+
+    `<span id="dock-key-error" class="dock-shortcut-error" data-dock-summon-status role="status" ${error?'':'hidden'}>${h(error)}</span></div>`;
+}
+function summonModeRows(dock,disabled){
+  const mode=dock.summonMode??dockSummonModeDefault;
+  const options=[['shortcut',t('快捷键唤出','Keyboard shortcut')],['edge',t('滑动唤出','Screen edge')]];
+  return `<div class="setting-row dock-summon-mode-row" data-dock-summon-mode-row${dock.summonEnabled?'':' hidden'}>`+
+    `<label id="dock-summon-mode-label">${t('唤出方式','Summon method')}</label>`+
+    `<div class="dock-summon-segments" role="group" aria-labelledby="dock-summon-mode-label">${options.map(([value,label])=>
+      `<button type="button" data-dock-summon-mode="${value}" aria-pressed="${mode===value}" ${disabled||!dock.summonEnabled?'disabled':''}>${label}</button>`).join('')}</div></div>`+
+    `<p class="dock-summon-edge-hint" data-dock-summon-edge-hint${dock.summonEnabled&&mode==='edge'?'':' hidden'}>${t('鼠标滑到 Dock 所在的屏幕底边即可唤出。','Move the pointer to the bottom screen edge where the Dock sits to show it.')}</p>`;
+}
+
+export function mountDockSummonShortcut(root,{getState,onShortcut,onCaptureChange}) {
+  let active=null,candidate=null;
+  const feedback=text=>{
+    const status=root.querySelector('[data-dock-summon-status]');
+    if(status){status.textContent=text;status.hidden=!text;}
+  };
+  const cancel=()=>{
+    const wasActive=active!==null;
+    if(active){active.setAttribute('aria-pressed','false');active.textContent=summonLabel(getState().dock.summonShortcutCode);}
+    active=null;candidate=null;feedback(summonConflict(getState()));
+    if(wasActive)onCaptureChange?.(false);
+  };
+  const start=()=>{
+    cancel();
+    const state=getState();
+    const recorder=root.querySelector('[data-dock-summon-shortcut]');
+    if(!recorder||busy(state)||!usesSummonShortcut(state.dock))return false;
+    recorder.focus();
+    if(root.ownerDocument.activeElement!==recorder)return false;
+    active=recorder;recorder.setAttribute('aria-pressed','true');
+    recorder.textContent=t('按下组合键','Press shortcut');feedback('');
+    onCaptureChange?.(true);return true;
+  };
+  const click=event=>{if(event.target.closest('[data-dock-summon-shortcut]'))start();};
+  const keydown=event=>{
+    if(!active||event.target!==active||root.ownerDocument.activeElement!==active)return;
+    if(busy(getState())){cancel();return;}
+    event.preventDefault();event.stopPropagation();
+    if(event.key==='Escape'){cancel();return;}
+    if(event.repeat||['Alt','Control','Shift','Meta'].includes(event.key))return;
+    const code=dockSummonShortcutFromEvent(event);
+    candidate=code===null?null:{key:event.code,code};
+    feedback(code===null?t('此组合键不可用','This key combination is unavailable'): '');
+    active.textContent=code===null?t('按下组合键','Press shortcut'):shortcutLabel(code);
+  };
+  const keyup=event=>{
+    if(!active||event.target!==active||root.ownerDocument.activeElement!==active)return;
+    event.preventDefault();event.stopPropagation();
+    if(!candidate||candidate.key!==event.code||busy(getState()))return;
+    const code=candidate.code;cancel();onShortcut(code);
+  };
+  const blur=event=>{if(event.target===active)cancel();};
+  const composition=event=>{if(event.target===active)cancel();};
+  root.addEventListener('click',click);root.addEventListener('keydown',keydown);
+  root.addEventListener('keyup',keyup);root.addEventListener('blur',blur,true);
+  root.addEventListener('compositionstart',composition);
+  root.ownerDocument.defaultView.addEventListener('blur',cancel);
+  return {start,cancel,sync(){
+    const state=getState(),recorder=root.querySelector('[data-dock-summon-shortcut]');
+    const disabled=busy(state)||!usesSummonShortcut(state.dock);
+    if(active&&(disabled||active!==recorder))cancel();
+    if(recorder&&recorder!==active){
+      recorder.textContent=summonLabel(state.dock.summonShortcutCode);
+      recorder.toggleAttribute('data-empty',!state.dock.summonShortcutCode);
+      syncSettingsControlBusy(recorder,disabled);
+    }
+    const clear=root.querySelector('[data-action="dock-summon-clear"]');
+    if(clear){clear.hidden=!state.dock.summonShortcutCode;clear.disabled=disabled;}
+    if(!active)feedback(summonConflict(state));
+  },dispose(){cancel();root.removeEventListener('click',click);
+    root.removeEventListener('keydown',keydown);root.removeEventListener('keyup',keyup);
+    root.removeEventListener('blur',blur,true);root.removeEventListener('compositionstart',composition);
+    root.ownerDocument.defaultView.removeEventListener('blur',cancel);}};
 }
 
 export function dockStatus(state) {
@@ -86,6 +196,8 @@ export function dockPage(state,tab='dock') {
     `<div class="setting-row"><label for="dock-material">${t('材质设置','Material')}</label>${settingsSelect('dock-material',t('材质设置','Material'),state.dock.material,materials(),disabled)}</div>`+
     `<div class="setting-row"><div><label>${t('图标倒影','Icon reflection')}</label><p class="setting-help">${t('在 Dock 图标下方显示镜面倒影','Show a mirrored reflection under the Dock icons')}</p></div>${toggle(state.dock.reflection,t('图标倒影','Icon reflection'),'dock-reflection',disabled)}</div>`+
     `<div class="setting-row"><div><label>${t('运行区','Running apps')}</label><p class="setting-help">${t('在 Dock 中显示正在运行的应用','Show running apps in the Dock')}</p></div>${toggle(state.dock.showRunning??true,t('运行区','Running apps'),'dock-show-running',disabled)}</div>`+
+    `<div class="setting-row"><div><label>${t('启用唤出','Enable summon')}</label><p class="setting-help">${t('用快捷键或屏幕底边把已隐藏的 Dock 临时唤出到最前','Raise the resident Dock to the front with a shortcut or the bottom screen edge')}</p></div>${toggle(state.dock.summonEnabled,t('Dock 栏唤出','Summon Dock'),'dock-summon-enabled',disabled)}</div>`+
+    summonModeRows(state.dock,disabled)+summonShortcutRow(state)+
     `<div class="reset-row"><button type="button" class="reset" data-action="dock-reset" title="${h(resetLabel)}" ${disabled?'disabled':''}>${resetLabel}</button></div>`:
     tab==='launchpad'?
     `<div class="setting-row">${rangeControl('dock-launchpad-scale',t('启动台大小','Launchpad size'),state.dock.launchpadScale??100,60,140,'%',disabled)}</div>`+
@@ -134,6 +246,21 @@ export function syncDockControls(root,state) {
     button.classList.toggle('checked',state.dock.systemTray);
     button.setAttribute('aria-checked',String(state.dock.systemTray));syncSettingsControlBusy(button,disabled);
   });
+  root.querySelectorAll('[data-action="dock-summon-enabled"]').forEach(button=>{
+    button.classList.toggle('checked',state.dock.summonEnabled);
+    button.setAttribute('aria-checked',String(state.dock.summonEnabled));syncSettingsControlBusy(button,disabled);
+  });
+  const summonEnabled=state.dock.summonEnabled,summonMode=state.dock.summonMode??dockSummonModeDefault;
+  const summonModeRow=root.querySelector('[data-dock-summon-mode-row]');
+  if(summonModeRow)summonModeRow.hidden=!summonEnabled;
+  root.querySelectorAll('[data-dock-summon-mode]').forEach(button=>{
+    button.setAttribute('aria-pressed',String(button.dataset.dockSummonMode===summonMode));
+    syncSettingsControlBusy(button,disabled||!summonEnabled);
+  });
+  const edgeHint=root.querySelector('[data-dock-summon-edge-hint]');
+  if(edgeHint)edgeHint.hidden=!summonEnabled||summonMode!=='edge';
+  const shortcutRow=root.querySelector('.dock-summon-shortcut-row');
+  if(shortcutRow)shortcutRow.hidden=!usesSummonShortcut(state.dock);
   const reset=root.querySelector('[data-action="dock-reset"]');if(reset)syncSettingsControlBusy(reset,disabled);
   const summary=root.querySelector('[data-dock-summary]');
   if(summary)summary.textContent=t(`已固定 ${state.dock.pinned} 项，启动台已添加 ${state.dock.added} 项`,

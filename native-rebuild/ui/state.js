@@ -57,7 +57,9 @@ export const initialState = () => ({
   ...initialSystemFeatureState(),
   radial:{enabled:false,running:false,visible:false,material:"liquid-glass",shortcutCode:9},
   radialStatus:"loading",radialError:"",radialLoadStatus:"fresh",radialMaterialStatus:"inactive",
-  dock:{enabled:false,running:false,material:"liquid-glass",reflection:false,showRunning:true,systemTray:false,iconScale:100,position:50,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:0,added:0},
+  dock:{enabled:false,running:false,material:"liquid-glass",reflection:false,showRunning:true,systemTray:false,
+    summonEnabled:false,summonMode:'shortcut',summonShortcutCode:2093,summonHotkeyRegistered:true,
+    iconScale:100,position:50,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:0,added:0},
   dockStatus:"loading",dockError:"",dockLoadStatus:"fresh",dockMaterialStatus:"inactive",
   ...initialIslandState(),
   wallpaper:{revision:-1,status:"idle",error:"",loadStatus:"fresh",playerAvailable:false,
@@ -215,7 +217,10 @@ export function reduce(state, event) {
         const failed=!!m.error||m.loadStatus==="failed";
         const pending=state.dockStatus==="saving"&&m.result==="snapshot"&&!failed;
         const {enabled,running,material,reflection,systemTray,iconScale,position,bottomOffset,iconSpacing,pinned,added}=m;
-        return {...state,dock:{enabled,running,material,reflection,showRunning:m.showRunning??true,systemTray,iconScale,position,bottomOffset,iconSpacing,launchpadScale:m.launchpadScale??100,launchpadIconScale:m.launchpadIconScale??100,pinned,added},
+        return {...state,dock:{enabled,running,material,reflection,showRunning:m.showRunning??true,systemTray,
+          summonEnabled:m.summonEnabled??false,summonMode:m.summonMode??'shortcut',
+          summonShortcutCode:m.summonShortcutCode??2093,summonHotkeyRegistered:m.summonHotkeyRegistered??true,
+          iconScale,position,bottomOffset,iconSpacing,launchpadScale:m.launchpadScale??100,launchpadIconScale:m.launchpadIconScale??100,pinned,added},
           dockError:m.error,dockLoadStatus:m.loadStatus,dockMaterialStatus:m.materialStatus,
           dockStatus:pending?"saving":failed?"error":m.saved?"saved":m.loadStatus==="recovered"?"recovered":"idle"};
       }

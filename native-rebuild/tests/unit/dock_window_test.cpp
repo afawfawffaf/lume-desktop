@@ -35,6 +35,11 @@ void Pump(DWORD milliseconds = 0) {
     } while (GetTickCount64() < end);
 }
 float Scale(HWND window) { return static_cast<float>(GetDpiForWindow(window)) / 96; }
+template<class Predicate> bool WaitFor(Predicate predicate, DWORD timeout = 1500) {
+    const auto end = GetTickCount64() + timeout;
+    do { if (predicate()) return true; Pump(20); } while (GetTickCount64() < end);
+    return predicate();
+}
 LPARAM At(HWND window, float x, float y) {
     const float scale = Scale(window);
     return MAKELPARAM(static_cast<int>(std::lround(x * scale)), static_cast<int>(std::lround(y * scale)));
@@ -136,6 +141,26 @@ int main() {
     Check(!(GetWindowLongPtrW(dock.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST), "dock is not topmost");
     Check(desktop_level::IsDesktopWidget(dock.Handle()) && desktop_level::IsDesktopWidget(dock.BarHandle()),
           "both dock layers join the desktop widget layer");
+    // Edge summon: the resident desktop Dock can be raised above ordinary
+    // applications temporarily, then restored below the foreground ceiling.
+    {
+        Check(!dock.IsTemporarilySummoned(), "the resident Dock starts unsummoned");
+        Check(!dock.OwnsInputWindow(nullptr), "an empty window never belongs to the Dock");
+        Check(dock.OwnsInputWindow(dock.Handle()) && dock.OwnsInputWindow(dock.BarHandle()),
+              "both Dock layers count as its own input windows");
+        const HWND foreground = GetForegroundWindow();
+        Check(dock.SummonTemporarily(), "configured summon temporarily raises the Dock");
+        Check(dock.IsTemporarilySummoned() &&
+              (GetWindowLongPtrW(dock.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+              (GetWindowLongPtrW(dock.BarHandle(), GWL_EXSTYLE) & WS_EX_TOPMOST),
+              "temporary summon raises both Dock layers together");
+        dock.RestoreDesktopLayer();
+        Check(WaitFor([&] { return !dock.IsTemporarilySummoned() &&
+                                  !(GetWindowLongPtrW(dock.Handle(), GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+                                  !(GetWindowLongPtrW(dock.BarHandle(), GWL_EXSTYLE) & WS_EX_TOPMOST); }),
+              "dismissing summon restores the resident desktop layering");
+        Check(GetForegroundWindow() == foreground, "summon placement preserves the foreground");
+    }
     // This test runs on the live desktop, where a maximized window hides the Dock.
     const auto pairOrdered = [&] {
         if (!IsWindowVisible(dock.Handle())) return !IsWindowVisible(dock.BarHandle());

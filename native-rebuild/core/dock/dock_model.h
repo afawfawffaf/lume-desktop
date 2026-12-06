@@ -23,10 +23,16 @@ inline constexpr int MinBottomOffset = 0, MaxBottomOffset = 160, DefaultBottomOf
 inline constexpr int MinIconSpacing = 4, MaxIconSpacing = 24, DefaultIconSpacing = 10;
 inline constexpr int MinLaunchpadScale=60,MaxLaunchpadScale=140,DefaultLaunchpadScale=100;
 inline constexpr int MinLaunchpadIconScale=50,MaxLaunchpadIconScale=120,DefaultLaunchpadIconScale=100;
+inline constexpr unsigned DefaultSummonShortcutCode=2093; // Win+Insert
+enum class SummonMode { Shortcut, Edge };
+constexpr const char* SummonModeName(SummonMode mode) {
+    return mode == SummonMode::Edge ? "edge" : "shortcut";
+}
 bool ValidPosition(int);
 bool ValidBottomOffset(int);
 bool ValidIconSpacing(int);
 bool ValidLumePosition(int, std::size_t pinnedCount);
+bool ValidSummonShortcut(unsigned) noexcept;
 struct Collection {
     std::string id, title;
     std::vector<std::string> paths;  // normalized local paths; hidden from the flat launchpad
@@ -39,6 +45,9 @@ struct Preferences {
     bool systemTray = false;   // retired status strip; kept only so old files round-trip
     bool controlCenter = true; // Lume control center at the right edge
     bool showRunning = true;   // separate running-app section; pinned running state is retained
+    bool summonEnabled = false;
+    SummonMode summonMode = SummonMode::Shortcut;
+    unsigned summonShortcutCode = DefaultSummonShortcutCode;
     int iconScale = DefaultIconScale;
     int position = DefaultPosition;  // horizontal percentage of available desktop space
     int bottomOffset = DefaultBottomOffset;  // extra distance above the default bottom margin, in DIPs

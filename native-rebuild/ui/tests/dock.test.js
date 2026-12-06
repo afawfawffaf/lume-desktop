@@ -74,7 +74,7 @@ test('dock state reducer tracks saving, results and errors',()=>{
   let state=reduce(initialState(),{type:'request',scope:'dock',key:'enabled',value:true});
   assert.equal(state.dockStatus,'saving');
   state=reduce(state,{type:'host',message:snapshot({enabled:true,running:true,pinned:2,result:'applied',saved:true,loadStatus:'loaded'})});
-  assert.equal(state.dockStatus,'saved');assert.deepEqual(state.dock,{enabled:true,running:true,material:'liquid-glass',reflection:false,showRunning:true,systemTray:false,iconScale:100,position:50,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:2,added:0});
+  assert.equal(state.dockStatus,'saved');assert.deepEqual(state.dock,{enabled:true,running:true,material:'liquid-glass',reflection:false,showRunning:true,systemTray:false,summonEnabled:false,summonMode:'shortcut',summonShortcutCode:2093,summonHotkeyRegistered:true,iconScale:100,position:50,bottomOffset:0,iconSpacing:10,launchpadScale:100,launchpadIconScale:100,pinned:2,added:0});
   state=reduce(state,{type:'host',message:snapshot({error:'limit'})});
   assert.equal(state.dockStatus,'error');assert.match(dockStatus(state),/上限/);
   assert.equal(reduce(initialState(),{type:'unavailable',scope:'all'}).dockStatus,'unavailable');
@@ -241,4 +241,32 @@ test('Dock layout settings send validated values and keep their state',()=>{
   assert.ok(!page.includes('id="dock-position"'),'horizontal position is no longer offered');
   assert.ok(page.indexOf('id="dock-icon-scale"')<page.indexOf('id="dock-bottom-offset"')&&page.indexOf('id="dock-bottom-offset"')<page.indexOf('id="dock-icon-spacing"'));
   assert.match(page,/id="dock-bottom-offset"/);
+});
+
+test('Dock edge summon exposes mode rows, the shortcut recorder and validated commands',()=>{
+  const sent=[],bridge=createBridge({postMessage:value=>sent.push(value)});
+  assert.equal(validDockState(snapshot({summonEnabled:true,summonMode:'edge',summonShortcutCode:0,summonHotkeyRegistered:false})),true);
+  assert.equal(validDockState(snapshot({summonMode:'other'})),false);
+  assert.equal(validDockState(snapshot({summonShortcutCode:371})),false,'reserved Alt+F4 is rejected');
+  assert.equal(validDockState(snapshot({summonShortcutCode:372})),true,'Win+F4 is allowed');
+  assert.equal(bridge.send('dock','summonEnabled',true),true);
+  assert.equal(bridge.send('dock','summonMode','edge'),true);
+  assert.equal(bridge.send('dock','summonMode','other'),false);
+  assert.equal(bridge.send('dock','summonShortcut',2093),true,'the Win+Insert default is accepted');
+  assert.equal(bridge.send('dock','summonShortcut',371),false,'reserved shortcuts are rejected at the bridge');
+  assert.equal(bridge.send('dock','summonShortcut',4096),false);
+  assert.equal(bridge.send('dock','summonCapture',true),true);
+  assert.deepEqual(sent,['v1|dock|summonEnabled|true','v1|dock|summonMode|edge','v1|dock|summonShortcut|2093','v1|dock|summonCapture|true']);
+  const state=reduce(initialState(),{type:'host',message:snapshot({summonEnabled:true,summonMode:'shortcut',summonShortcutCode:544,summonHotkeyRegistered:true})});
+  assert.equal(state.dock.summonEnabled,true);assert.equal(state.dock.summonMode,'shortcut');assert.equal(state.dock.summonShortcutCode,544);
+  const html=dockPage({...initialState(),dockStatus:'idle'},'settings');
+  assert.match(html,/data-action="dock-summon-enabled"/);
+  assert.match(html,/data-dock-summon-mode="shortcut"/);assert.match(html,/data-dock-summon-mode="edge"/);
+  assert.match(html,/data-dock-summon-shortcut/);assert.match(html,/data-action="dock-summon-clear"/);
+  assert.match(html,/data-dock-summon-edge-hint/);
+  // The mode rows stay hidden until summon is enabled.
+  const off=dockPage({...initialState(),dockStatus:'idle'},'settings');
+  assert.match(off,/data-dock-summon-mode-row[^>]* hidden/);
+  const on=dockPage({...initialState(),dock:{...initialState().dock,summonEnabled:true},dockStatus:'idle'},'settings');
+  assert.doesNotMatch(on,/data-dock-summon-mode-row[^>]*hidden/);
 });

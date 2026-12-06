@@ -144,6 +144,20 @@ std::vector<std::string>::iterator FindPath(std::vector<std::string>& paths, std
 bool ValidPosition(int value) { return value >= MinPosition && value <= MaxPosition; }
 bool ValidBottomOffset(int value) { return value >= MinBottomOffset && value <= MaxBottomOffset; }
 bool ValidIconSpacing(int value) { return value >= MinIconSpacing && value <= MaxIconSpacing; }
+bool ValidSummonShortcut(unsigned code) noexcept {
+    if (code == 0) return true;
+    if (code > 4095) return false;
+    const unsigned vk = code % 256, mods = code / 256;
+    const bool key = vk == 8 || vk == 9 || vk == 13 || vk == 19 || vk == 20 || vk == 32 ||
+        vk == 44 || vk == 45 || vk == 46 || vk == 144 || vk == 145 || (vk >= 33 && vk <= 40) ||
+        (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) || (vk >= 96 && vk <= 135) ||
+        (vk >= 186 && vk <= 192) || (vk >= 219 && vk <= 222) || vk == 226;
+    const bool control = (mods & 2) != 0, alt = (mods & 1) != 0, shift = (mods & 4) != 0, win = (mods & 8) != 0;
+    if (!key || vk == 123 || !(control || alt || win)) return false;
+    return !((vk == 9 && (mods & 9)) || (vk == 46 && (mods & 3) == 3) ||
+             (vk == 76 && win) || (vk == 27 && control && shift) ||
+             (vk == 115 && alt) || (win && (vk == 68 || vk == 69 || vk == 82)));
+}
 bool ValidLumePosition(int value, std::size_t pinnedCount) {
     return value >= 0 && static_cast<std::size_t>(value) <= std::min(pinnedCount, MaxPinned);
 }
@@ -155,6 +169,8 @@ bool Valid(const Preferences& value, const TextKey& pathKey) {
     return value.iconScale >= MinIconScale && value.iconScale <= MaxIconScale &&
            value.launchpadScale>=MinLaunchpadScale&&value.launchpadScale<=MaxLaunchpadScale&&
            value.launchpadIconScale>=MinLaunchpadIconScale&&value.launchpadIconScale<=MaxLaunchpadIconScale&&
+           (value.summonMode == SummonMode::Shortcut || value.summonMode == SummonMode::Edge) &&
+           ValidSummonShortcut(value.summonShortcutCode) &&
            ValidPosition(value.position) && ValidBottomOffset(value.bottomOffset) && ValidIconSpacing(value.iconSpacing) &&
            ValidLumePosition(value.lumePosition, value.pinned.size()) &&
            ValidPaths(value.pinned, MaxPinned, pathKey) && ValidPaths(value.added, MaxAdded, pathKey) &&
@@ -170,15 +186,23 @@ bool Encode(const Preferences& value, std::string& output) {
         auto text = Json{{"version", 1}, {"enabled", value.enabled}, {"frosted", value.frosted},
                          {"transparent", value.transparent}, {"reflection", value.reflection},
                          {"systemTray", value.systemTray}, {"controlCenter", value.controlCenter}, {"showRunning", value.showRunning},
+                         {"summonEnabled", value.summonEnabled}, {"summonShortcutCode", value.summonShortcutCode},
                          {"iconScale", value.iconScale},
                          {"launchpadScale",value.launchpadScale},{"launchpadIconScale",value.launchpadIconScale},
                          {"launchpadMaximized", value.launchpadMaximized}, {"removed", value.removed},
                          {"position", value.position}, {"bottomOffset", value.bottomOffset}, {"iconSpacing", value.iconSpacing},
                          {"lumeVisible", value.lumeVisible}, {"lumePosition", value.lumePosition},
                          {"pinned", value.pinned}, {"added", value.added}, {"order", value.order},
-                         {"collections", collections}, {"dockCollections", value.dockCollections}}.dump();
-        if (text.size() > MaxPreferencesBytes) return false;
-        output = std::move(text);
+                         {"collections", collections}, {"dockCollections", value.dockCollections}};
+        // A missing mode is the original shortcut behavior and keeps older
+        // clients able to read preferences that still use that behavior.
+        if (value.summonMode != SummonMode::Shortcut) {
+            if (value.summonMode != SummonMode::Edge) return false;
+            text["summonMode"] = SummonModeName(value.summonMode);
+        }
+        auto encoded = text.dump();
+        if (encoded.size() > MaxPreferencesBytes) return false;
+        output = std::move(encoded);
         return true;
     } catch (...) { return false; }
 }
@@ -197,7 +221,8 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         optional += json.contains("dockCollections") ? 1 : 0;
         optional += json.contains("removed") ? 1 : 0;
         optional += json.contains("launchpadMaximized") ? 1 : 0;
-        for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning", "iconScale", "position", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
+        optional += json.contains("summonMode") ? 1 : 0;
+        for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning", "summonEnabled", "summonShortcutCode", "iconScale", "position", "bottomOffset", "iconSpacing","launchpadScale","launchpadIconScale",
                                 "lumeVisible", "lumePosition"})
             optional += json.contains(key) ? 1 : 0;
         if (json.size() != 5u + optional || !json.contains("version") || json.at("version") != 1 ||
@@ -205,13 +230,23 @@ bool Decode(const std::string& input, Preferences& output, const TextKey& pathKe
         Preferences value;
         value.enabled = json.at("enabled").get<bool>();
         value.frosted = json.at("frosted").get<bool>();
-        for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning"})
+        for (const auto* key : {"transparent", "reflection", "systemTray", "controlCenter", "showRunning", "summonEnabled"})
             if (json.contains(key) && !json.at(key).is_boolean()) return false;
         if (json.contains("transparent")) value.transparent = json.at("transparent").get<bool>();
         if (json.contains("reflection")) value.reflection = json.at("reflection").get<bool>();
         if (json.contains("systemTray")) value.systemTray = json.at("systemTray").get<bool>();
         if (json.contains("controlCenter")) value.controlCenter = json.at("controlCenter").get<bool>();
         if (json.contains("showRunning")) value.showRunning = json.at("showRunning").get<bool>();
+        if (json.contains("summonEnabled")) value.summonEnabled = json.at("summonEnabled").get<bool>();
+        if (const auto mode = json.find("summonMode"); mode != json.end()) {
+            if (*mode == "edge") value.summonMode = SummonMode::Edge;
+            else if (*mode != "shortcut") return false;
+        }
+        if (json.contains("summonShortcutCode")) {
+            if (!json.at("summonShortcutCode").is_number_integer() || json.at("summonShortcutCode") < 0 ||
+                json.at("summonShortcutCode") > 4095) return false;
+            value.summonShortcutCode = json.at("summonShortcutCode").get<unsigned>();
+        }
         if (json.contains("iconScale")) {
             if (!json.at("iconScale").is_number_integer()||json.at("iconScale")<50||json.at("iconScale")>140) return false;
             value.iconScale = std::min(120,json.at("iconScale").get<int>());

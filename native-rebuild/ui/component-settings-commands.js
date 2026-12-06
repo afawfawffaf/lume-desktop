@@ -21,6 +21,7 @@ const toggles={
     'organizer','icons','taskbar','minimize','radial','dock'].map(scope=>[`${scope}-toggle`,[scope,'enabled','enabled']])),
   'dock-reflection':['dock','reflection','reflection'],'dock-show-running':['dock','showRunning','showRunning'],
   'dock-system-tray':['dock','systemTray','systemTray'],
+  'dock-summon-enabled':['dock','summonEnabled','summonEnabled'],
   'icons-autoHide':['icons','autoHide','enableAutoHide'],'icons-restoreOnInput':['icons','restoreOnInput','showIconsOnAnyInput'],
   'taskbar-transparent':['taskbar','transparent','transparentTaskbar'],'taskbar-autoHide':['taskbar','autoHide','autoHideTaskbar'],
   ...Object.fromEntries(['restore','launch','multiMonitor','unhideTaskbar'].map(key=>[`minimize-${key}`,['minimize',key,key]])),
@@ -52,6 +53,11 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
         request('calendar',action.slice('calendar-'.length));return true;
       }
       if(action==='weather-location-settings'){send('weather','location-settings');return true;}
+      if(typeof action==='string'&&action==='dock-summon-clear'){request('dock','summonShortcut',0);return true;}
+      if(typeof action==='string'&&action.startsWith('dock-summon-mode-')) {
+        request('dock','summonMode',action.slice('dock-summon-mode-'.length)==='edge'?'edge':'shortcut');
+        return true;
+      }
       if(typeof action==='string'&&action.startsWith('dynamicIsland-')) {
         const key=action.slice('dynamicIsland-'.length);
         if(key==='toggle')request('dynamicIsland','enabled',!state.dynamicIsland.enabled);

@@ -125,6 +125,10 @@ enum class PageCommand {
     SpectrumWavesBarGapLast = SpectrumWavesBarGapFirst + 12,
     // Append new commands so existing numeric ranges keep their values.
     DockShowRunningOn, DockShowRunningOff,
+    DockSummonEnable, DockSummonDisable, DockSummonCaptureBegin, DockSummonCaptureEnd,
+    DockSummonShortcutMode, DockSummonEdgeMode,
+    DockSummonShortcutFirst,
+    DockSummonShortcutLast = DockSummonShortcutFirst + 4095,
     IslandCalendarDefault, IslandCalendarChineseAlmanac,
 };
 

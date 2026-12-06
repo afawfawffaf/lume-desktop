@@ -380,6 +380,51 @@ int main() {
           lume::ui::ParsePageCommand(L"v1|dock|systemTray|false")==PageCommand::DockSystemTrayOff&&
           lume::ui::ParsePageCommand(L"v1|dock|systemTray|True")==PageCommand::Invalid,
           "system tray setting uses the exact persisted preference protocol");
+    Check(lume::ui::ParsePageCommand(L"v1|dock|summonEnabled|true")==PageCommand::DockSummonEnable&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonEnabled|false")==PageCommand::DockSummonDisable&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonMode|shortcut")==PageCommand::DockSummonShortcutMode&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonMode|edge")==PageCommand::DockSummonEdgeMode&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonCapture|true")==PageCommand::DockSummonCaptureBegin&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonCapture|false")==PageCommand::DockSummonCaptureEnd,
+          "summon commands use the exact page protocol");
+    Check(lume::ui::ParsePageCommand(L"v1|dock|summonShortcut|2093")==static_cast<PageCommand>(static_cast<int>(PageCommand::DockSummonShortcutFirst)+2093)&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonShortcut|800")==static_cast<PageCommand>(static_cast<int>(PageCommand::DockSummonShortcutFirst)+800)&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonShortcut|371")==PageCommand::Invalid&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonShortcut|2130")==PageCommand::Invalid&&
+          lume::ui::ParsePageCommand(L"v1|dock|summonShortcut|4096")==PageCommand::Invalid,
+          "summon shortcut commands validate against the reserved-key list");
+
+    {
+        const Preferences defaults;
+        Check(!defaults.summonEnabled && defaults.summonMode == SummonMode::Shortcut &&
+              defaults.summonShortcutCode == 2093, "Dock summon defaults off with Win+Insert selected");
+        Check(ValidSummonShortcut(0) && ValidSummonShortcut(2093) && ValidSummonShortcut(544) && ValidSummonShortcut(800),
+              "Win+Insert default and custom summon shortcuts are valid");
+        Check(!ValidSummonShortcut(371) && !ValidSummonShortcut(2130) && !ValidSummonShortcut(123),
+              "Alt+F4, Win+R and F12 are unavailable for Dock summon");
+        Preferences summon;
+        summon.summonEnabled = true;
+        summon.summonShortcutCode = 544;
+        for (const auto mode : {SummonMode::Shortcut, SummonMode::Edge}) {
+            summon.summonMode = mode;
+            std::string encoded;
+            Preferences reopened;
+            reopened.summonMode = mode == SummonMode::Shortcut ? SummonMode::Edge : SummonMode::Shortcut;
+            Check(Encode(summon, encoded) && Decode(encoded, reopened, key) && reopened.summonEnabled &&
+                  reopened.summonMode == mode && reopened.summonShortcutCode == 544,
+                  "both Dock summon modes preserve the enabled setting and custom shortcut");
+        }
+        Preferences reopened;
+        reopened.summonMode = SummonMode::Edge;
+        Check(Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"summonEnabled":true,"summonShortcutCode":544})",
+                     reopened, key) && reopened.summonEnabled && reopened.summonMode == SummonMode::Shortcut &&
+              reopened.summonShortcutCode == 544, "old Dock preferences retain shortcut summon without a stored mode");
+        Check(!Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"summonMode":"unknown"})", reopened, key) &&
+              !Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"summonMode":true})", reopened, key),
+              "unknown names and non-string Dock summon modes are rejected from preferences");
+        Check(!Decode(R"({"version":1,"enabled":false,"frosted":false,"pinned":[],"added":[],"summonShortcutCode":371})", reopened, key),
+              "reserved Dock summon shortcut is rejected from preferences");
+    }
 
     {
         Preferences grouped;

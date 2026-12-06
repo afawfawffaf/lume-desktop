@@ -100,11 +100,12 @@ void DockDesktopLayer::Start(HWND icons, HWND bar) {
     if (fallback_) SetTimer(icons_, FallbackTimer, 1500, nullptr);
 }
 void DockDesktopLayer::Stop() {
+    if (summoned_) Restore();
     for (auto& hook : hooks_) { if (hook) UnhookWinEvent(hook); hook = nullptr; }
     if (icons_) KillTimer(icons_, FallbackTimer);
     watchers.erase(std::remove(watchers.begin(), watchers.end(), this), watchers.end());
     icons_ = bar_ = nullptr;
-    pending_ = covered_ = fallback_ = false;
+    pending_ = covered_ = fallback_ = summoned_ = false;
 }
 void DockDesktopLayer::Request() {
     if (!pending_ && icons_ && (covered_ || IsWindowVisible(icons_) || IsWindowVisible(bar_) || window_layer::WantsDesktop(icons_)))
@@ -128,6 +129,17 @@ void CALLBACK DockDesktopLayer::Event(HWINEVENTHOOK hook, DWORD event, HWND wind
 }
 void DockDesktopLayer::Place() {
     if (!icons_ || !bar_) return;
+    if (summoned_ && !summonFullscreenBypass_ && FullscreenProtected(bar_)) summoned_ = false;
+    if (summoned_) {
+        covered_ = false;
+        KillTimer(icons_, FallbackTimer);
+        for (const HWND window : {bar_, icons_}) {
+            desktop_level::PlacementScope placement(window);
+            SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
+        }
+        desktop_level::KeepOwnedGlassBelow(bar_);
+        return;
+    }
     window_layer::RestoreDesktop(icons_);
     // The bar follows the icon root, including its minimized state. Its
     // application ceiling and visibility are restored as the same pair below.
@@ -217,5 +229,38 @@ void DockDesktopLayer::Place() {
         SetWindowPos(bar_, icons_, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW);
     }
     desktop_level::KeepOwnedGlassBelow(bar_);
+}
+bool DockDesktopLayer::Summon(bool allowFullscreen) {
+    if (!icons_ || !bar_) return false;
+    if (allowFullscreen) {
+        if (!window_layer::SetFullscreenBypass(icons_, true)) return false;
+        if (!window_layer::SetFullscreenBypass(bar_, true)) {
+            window_layer::SetFullscreenBypass(icons_, false);
+            return false;
+        }
+    } else if (FullscreenProtected(bar_)) {
+        return false;
+    }
+    summonFullscreenBypass_ = allowFullscreen;
+    summoned_ = true;
+    covered_ = false;
+    KillTimer(icons_, FallbackTimer);
+    bool ok = true;
+    for (const HWND window : {bar_, icons_}) {
+        desktop_level::PlacementScope placement(window);
+        ok = SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, Flags | SWP_SHOWWINDOW) != FALSE && ok;
+    }
+    if (!ok) { Restore(); return false; }
+    desktop_level::KeepOwnedGlassBelow(bar_);
+    return true;
+}
+void DockDesktopLayer::Restore() {
+    summoned_ = false;
+    if (summonFullscreenBypass_) {
+        if (bar_) window_layer::SetFullscreenBypass(bar_, false);
+        if (icons_) window_layer::SetFullscreenBypass(icons_, false);
+        summonFullscreenBypass_ = false;
+    }
+    Place();
 }
 }  // namespace lume::platform::windows

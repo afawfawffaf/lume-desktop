@@ -127,6 +127,7 @@ struct Entry {
     Kind kind; HWND owner; bool wanted; bool suppressed; bool pending = false;
     bool aboveApplications = false, hideFullscreen = true;
     bool contentOccluded = false;
+    bool fullscreenBypass = false;
 };
 inline thread_local std::unordered_map<HWND, Entry> windows;
 inline const Entry* IslandPolicy(const Entry& entry) {
@@ -180,7 +181,7 @@ inline bool DesktopFamily(HWND window) {
 inline bool Blocked(HWND window, const Entry& entry, const Context& state, const RECT* proposed = nullptr) {
     if(GetPropW(window,lume::window_ids::MusicHiddenProp)||
        (entry.owner&&GetPropW(entry.owner,lume::window_ids::MusicHiddenProp)))return true;
-    if (!enabled || entry.kind == Kind::ExplicitTool) return false;
+    if (!enabled || entry.kind == Kind::ExplicitTool || entry.fullscreenBypass) return false;
     if (entry.owner && (!IsWindow(entry.owner) || Suppressed(entry.owner))) return true;
     if (entry.owner && entry.kind == Kind::Popup && !IsWindowVisible(entry.owner)) return true;
     RECT bounds{}; if(proposed)bounds=*proposed;else GetWindowRect(window, &bounds);
@@ -213,7 +214,7 @@ inline bool ContentOccluded(HWND window) {
     for(unsigned depth=0;entry->owner&&depth<8;++depth) {
         const auto owner=windows.find(entry->owner);if(owner==windows.end())return false;entry=&owner->second;
     }
-    if(!ResidentDesktop(*entry))return false;
+    if(!ResidentDesktop(*entry)||entry->fullscreenBypass)return false;
     RECT bounds{};
     return GetWindowRect(window, &bounds) && !IsRectEmpty(&bounds) && Covers(context.foregroundBounds, bounds);
 }
@@ -333,13 +334,14 @@ inline LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l,
                 found->second.suppressed=false;
                 RemovePropW(window,lume::window_ids::LayerSuppressedProp);
             }
-            if (found->second.kind != Kind::ExplicitTool && !Overlay(found->second) && !(position->flags & SWP_NOZORDER) &&
+            if (found->second.kind != Kind::ExplicitTool && !found->second.fullscreenBypass &&
+                !Overlay(found->second) && !(position->flags & SWP_NOZORDER) &&
                 position->hwndInsertAfter == HWND_TOPMOST) {
                 const HWND ceiling = applicationCeiling ? applicationCeiling() : nullptr;
                 position->hwndInsertAfter = found->second.kind == Kind::Popup && ceiling ? ceiling : HWND_NOTOPMOST;
                 position->flags |= SWP_NOACTIVATE | SWP_NOOWNERZORDER;
             }
-            if(enabled && found->second.kind==Kind::Popup && !Overlay(found->second) && context.foreignForeground &&
+            if(enabled && found->second.kind==Kind::Popup && !found->second.fullscreenBypass && !Overlay(found->second) && context.foreignForeground &&
                ((position->flags&SWP_SHOWWINDOW)||!(position->flags&SWP_NOZORDER)) && applicationCeiling) {
                 if(const HWND ceiling=applicationCeiling()){
                     position->hwndInsertAfter=ceiling;position->flags&=~SWP_NOZORDER;
@@ -373,5 +375,24 @@ inline void ConfigureIsland(HWND window,bool aboveApplications,bool hideFullscre
     if(found==windows.end()||found->second.kind!=Kind::Island)return;
     found->second.aboveApplications=aboveApplications;found->second.hideFullscreen=hideFullscreen;
     if(enabled){context=ReadContext();Apply(window);}
+}
+// Temporarily exempt a resident desktop surface from fullscreen protection so
+// the Dock can be summoned over a game. Popups ride their owner's bypass.
+inline bool SetFullscreenBypass(HWND window,bool bypass) {
+    const auto found=windows.find(window);
+    if(found==windows.end())return false;
+    if(found->second.kind==Kind::Popup) {
+        const auto owner=windows.find(found->second.owner);
+        if(bypass&&(owner==windows.end()||!owner->second.fullscreenBypass))return false;
+    } else if(found->second.kind!=Kind::Desktop)return false;
+    if(found->second.fullscreenBypass==bypass)return true;
+    found->second.fullscreenBypass=bypass;
+    if(enabled){context=ReadContext();Apply(window);}
+    if(bypass)EnumWindows([](HWND surface,LPARAM owner)->BOOL {
+        if(GetPropW(surface,lume::window_ids::GlassSurfaceOwnerProp)==reinterpret_cast<HWND>(owner))
+            PostMessageW(surface,lume::window_ids::GlassRestackMessage,0,0);
+        return TRUE;
+    },reinterpret_cast<LPARAM>(window));
+    return true;
 }
 } // namespace lume::platform::windows::window_layer
