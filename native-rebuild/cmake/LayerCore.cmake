@@ -57,6 +57,7 @@ add_library(lume-core STATIC
   core/wallpaper/library.cpp
   core/wallpaper/favorites.cpp
   core/ui/home_screen_model.cpp
+  core/dynamic_island/expanded_layout_data.cpp
   core/ui/page_bridge.cpp
   core/ui/page_lifecycle_protocol.cpp
   core/ui/webview_lifecycle.cpp
