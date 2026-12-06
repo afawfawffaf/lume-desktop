@@ -1,3 +1,14 @@
+// App composition root. Three domain controllers are extracted from this
+// file and wired here:
+//   - app-diagnostics.js: bridge message recording and fault announcements.
+//   - app-wallpaper.js:   preview lease, drop import, scroll memory, actions.
+//   - app-music.js:       desktop media controls and the music runtime.
+// Each domain factory receives its dependencies and never copies state: the
+// single mutable source stays `state` in this file, and every domain read or
+// write goes through the injected getState()/setState() (or, for the music
+// domain, reads via getState() since music never writes the shared state).
+// The bridge.subscribe router below and dispatch() keep the original
+// if-chain order; domain handlers only consume their own messages.
 import { createBridge } from "./bridge.js";
 import { prepareInitialView } from "./startup.js";
 import {mountSettingsSelect} from './settings-frame.js';
@@ -36,14 +47,13 @@ import {mountIslandNotifications,syncIslandNotifications} from './island-notific
 import { wallpaperHomeItems, wallpaperHeroImageUrl } from "./wallpapers.js";
 import { modules, widgets, localizedItem } from "./catalog.js";
 import { isWindowDragTarget } from "./window-interaction.js";
-import { mountMusicDrop } from "./music-drop.js";
 import { mountApplicationSettings } from "./application-settings.js";
 import { createNoticeController } from "./notice.js";
 import { createLumeModalController } from "./lume-modal.js";
 import { setLanguage, t } from "./localization.js";
-import { initialMusicState, normalizeMusicState, applyMusicLyrics, applyMusicScore } from "./music-runtime-state.js";
 import { createAppDiagnostics } from "./app-diagnostics.js";
 import { createAppWallpaper } from "./app-wallpaper.js";
+import { createAppMusic } from "./app-music.js";
 const bridge = createBridge();
 // Diagnostics domain (ui/app-diagnostics.js): records bridge messages and
 // de-duplicates fault notices without consuming the message. showNotice is a
@@ -52,16 +62,6 @@ const bridge = createBridge();
 const appDiagnostics = createAppDiagnostics({ showNotice });
 const diagnostics = appDiagnostics.diagnostics;
 let state = initialState(),
-  musicState = initialMusicState(),
-  musicLyricsRequestKey = "",
-  musicNativeVisible = null,
-  musicViewState = null,
-  musicDesktopState = {enabled:false,pending:false},
-  musicDesktopPromise = null,
-  musicDesktopController = null,
-  musicRuntime = null,
-  musicRuntimePromise = null,
-  musicOpenGeneration = 0,
   unavailableTitle = "",
   tab = "settings",
   activeDropZone = "",
@@ -72,20 +72,6 @@ const content = document.querySelector("#content"),
   notice = document.querySelector("#notice");
 const interactionMotion=mountInteractionMotion(app);
 const notices = createNoticeController(notice);
-function exitMusicFullscreen() {
-  if(!state.fullscreen)return false;
-  bridge.send('window','maximize');
-  return true;
-}
-const unmountMusicDrop=mountMusicDrop(document,{
-  isEnabled:()=>state.view==="music",
-  onError:text=>showNotice(text==="一次最多导入 32 个音乐文件"
-    ? t("一次最多导入 32 个音乐文件","You can import up to 32 music files at a time.") : text),
-  onFiles:files=>{
-    if (bridge.musicDropFiles(files)) notices.dismiss();
-    else showNotice(t("无法接收拖入的音乐文件，请使用导入本地音乐或更新 WebView2 Runtime","Could not receive music files. Use Import local music or update WebView2 Runtime."));
-  },
-});
 // Wallpaper domain (ui/app-wallpaper.js) is created below, after `modal`
 // exists: the factory eagerly needs both notices and modal references.
 const componentCommands=createComponentSettingsCommands({getState:()=>state,request,
@@ -137,10 +123,8 @@ const titlebar = mountTitlebar(
   document.querySelector("#titlebar"),
   bridge,
   notify,
-  { onSettings: showApplicationSettings, onMusic: () => {
-    if(state.view!=="music"&&musicViewState?.screen==="desktop")musicViewState={...musicViewState,screen:"home"};
-    dispatch(state.view==="music"?{type:"music-leave"}:{type:"navigate",view:"music"});
-  }, onLogout: () => applicationSettings.logout() },
+  { onSettings: showApplicationSettings, onMusic: () => music.handleTitlebarMusic(),
+    onLogout: () => applicationSettings.logout() },
 );
 const modal = createLumeModalController(document, {
   onLogin: () => showApplicationSettings("user"),
@@ -173,6 +157,18 @@ const wallpaper=createAppWallpaper({
 // Wallpaper-owned document/content listeners (select menus, panel dismiss,
 // preview video errors). Unmounted during beforeunload alongside the domain.
 const unmountWallpaperListeners=wallpaper.mountListeners();
+// Music domain (ui/app-music.js): desktop media controls, the lazily loaded
+// music runtime and music bridge messages. Created after titlebar exists so
+// the immersive sync can reach it; the titlebar music button above calls
+// music.handleTitlebarMusic() (the const is initialized before any click).
+// The shipped-entry test (ui/tests/music-entry.test.js) requires the lazy
+// music-entry import to stay literally in app.js, so the importer is injected.
+const music=createAppMusic({
+  bridge,content,
+  getState:()=>state,
+  showNotice,t,dispatch,titlebar,updateVisibility,notices,
+  importMusicEntry: () => import('./music-entry.js'),
+});
 const visibilityCleanup=createVisibilityCleanup(
   wallpaper.releaseHiddenPageResources,
   generation=>bridge.lifecycle("cleanup",generation),
@@ -203,91 +199,6 @@ function showApplicationSettings(section = "general") {
   if (state.view === "applicationSettings") applicationSettings.show(applicationSettingsSection);
   else dispatch({ type: "navigate", view: "applicationSettings" });
 }
-function syncMusicDesktopState(value) {
-  musicDesktopState = {...value,pending:false};
-  syncMusicDesktopControls(content,musicDesktopState);
-}
-function ensureMusicDesktopController() {
-  if (musicDesktopController) return Promise.resolve(musicDesktopController);
-  if (!musicDesktopPromise) {
-    musicDesktopPromise = import('./music-desktop.js').then(({createMusicDesktop}) => {
-      const controller=createMusicDesktop({
-        send:(action,fields)=>bridge.musicDesktop(action,fields),
-        onChange:value=>syncMusicDesktopState(value),
-        onError:error=>showNotice(error==='smtc'
-          ? '系统媒体控制暂不可用，应用内播放不受影响' : '桌面音乐组件操作失败，请重试'),
-      });
-      if (musicDesktopState.type === 'music-desktop-state') controller.receive(musicDesktopState);
-      musicDesktopController=controller;
-      return controller;
-    });
-  }
-  return musicDesktopPromise;
-}
-// Music immersive mode tucks the window bar away like fullscreen does, only on the music page.
-let musicImmersive=false;
-function syncTitlebarImmersive() {titlebar.setImmersive(state.view==="music"&&musicImmersive);}
-function loadMusicRuntime() {
-  if (musicRuntime) return Promise.resolve(musicRuntime);
-  if (!musicRuntimePromise) {
-    musicRuntimePromise = import('./music-entry.js').then(({createMusicRuntime}) => {
-      const runtime=createMusicRuntime({
-        bridge,content,showNotice,translate:t,
-        syncDesktopControls:syncMusicDesktopState,onExitFullscreen:exitMusicFullscreen,
-        onImmersiveChange:value=>{musicImmersive=value;syncTitlebarImmersive();},
-        initialDesktopState:musicDesktopState,initialViewState:musicViewState,
-      });
-      runtime.setCloseAndNavigate(()=>dispatch({type:'music-leave'}));
-      return runtime;
-    });
-  }
-  return musicRuntimePromise;
-}
-function openMusicDesktopSettings() {
-  musicViewState={...musicViewState,screen:'desktop'};
-  musicRuntime?.setViewState(musicViewState);
-  dispatch({type:'navigate',view:'music'});
-}
-function openMusicPage() {
-  if (musicRuntime) {
-    musicRuntime.render(musicState);
-    updateVisibility();
-    return Promise.resolve(true);
-  }
-  const generation=++musicOpenGeneration;
-  return loadMusicRuntime().then(runtime=>{
-    if(generation!==musicOpenGeneration || state.view!=='music') {
-      runtime.dispose();
-      return false;
-    }
-    musicRuntime=runtime;
-    runtime.render(musicState);
-    updateVisibility();
-    return true;
-  }).catch(error=>{
-    if(generation===musicOpenGeneration) showNotice(t('音乐模块加载失败，请重试','Could not load the music module. Please try again.'));
-    return false;
-  });
-}
-function closeMusicPage() {
-  ++musicOpenGeneration;
-  if (musicRuntime) {
-    musicViewState=musicRuntime.close(musicState) || musicViewState;
-    musicRuntime.dispose();
-    musicRuntime=null;
-  }
-  musicRuntimePromise=null;
-  musicState = {...musicState,lyrics:[]};
-  musicLyricsRequestKey = "";
-  musicNativeVisible = null;
-}
-function requestMusicLyrics() {
-  const track=musicState.current;
-  if(!musicRuntime || state.view!=="music" || !musicState.pageVisible || !state.visible || document.hidden || !track) return;
-  const key=`${musicState.session}:${track.id}:${track.source}`;
-  if(key===musicLyricsRequestKey) return;
-  if(bridge.music("loadLyrics",{session:musicState.session,id:track.id})) musicLyricsRequestKey=key;
-}
 function dispatch(event) {
   wallpaper.dispatchPrelude(event);
   const previousState=state;
@@ -309,39 +220,7 @@ function dispatch(event) {
     return;
   }
   if (wallpaper.handleEngagementEvent(event)) return;
-  if(event.type==='host' && event.message.type==='music-desktop-state') {
-    musicDesktopState=event.message;
-    musicDesktopController?.receive(event.message);
-    syncMusicDesktopControls(content,musicDesktopState);
-    musicRuntime?.receive(event.message);
-    return;
-  }
-  if(event.type==='host' && musicRuntime?.receive(event.message)) return;
-  if (event.type === "host" && event.message.type === "music-state") {
-    const previousKey=musicState.current ? `${musicState.session}:${musicState.current.id}:${musicState.current.source}` : "";
-    musicState = normalizeMusicState(event.message, musicState);
-    musicRuntime?.updateMusicState(musicState);
-    if(previousKey!==`${musicState.session}:${musicState.current?.id || ""}:${musicState.current?.source || ""}`) musicLyricsRequestKey="";
-    requestMusicLyrics();
-    return;
-  }
-  if (event.type === "host" && event.message.type === "resource-snapshot") {
-    return;
-  }
-  if (event.type === "host" && event.message.type === "music-score") {
-    if(musicRuntime) {
-      musicState=applyMusicScore(musicState,event.message);
-      musicRuntime.updateMusicState(musicState);
-    }
-    return;
-  }
-  if (event.type === "host" && event.message.type === "music-lyrics") {
-    if(musicRuntime) {
-      musicState=applyMusicLyrics(musicState,event.message);
-      musicRuntime.updateMusicState(musicState);
-    }
-    return;
-  }
+  if (music.handleEvent(event)) return;
   if (wallpaper.handleEvent(event,previousWallpaper)) return;
   if (event.type === "carousel" && state.view === "home") {
     updateHomeCarousel(content, state);
@@ -366,7 +245,7 @@ function render() {
   interactionMotion.capture();
   radialShortcut.cancel();
   wallpaper.renderPrelude();
-  if (state.view !== "music") closeMusicPage();
+  if (state.view !== "music") music.closeMusicPage();
   if (state.view !== "applicationSettings") applicationSettings.hide();
   app.classList.toggle("fullscreen", state.fullscreen);
   titlebar.update(state.fullscreen);
@@ -397,20 +276,20 @@ function render() {
       content.innerHTML = catalog(state, false);
       break;
     case "widgets":
-      content.innerHTML = catalog({...state,musicDesktop:musicDesktopState}, true);
+      content.innerHTML = catalog({...state,musicDesktop:music.desktopState()}, true);
       break;
     case "dynamicIsland":
       content.innerHTML = componentSettings.render(state.view,state,tab);
       break;
     case "music":
-      openMusicPage();
+      music.openMusicPage();
       break;
     case "wallpaperLocal":
     case "wallpaperOfficial":
       content.innerHTML = library(state);
       break;
     case "search":
-      content.innerHTML = search({...state,musicDesktop:musicDesktopState});
+      content.innerHTML = search({...state,musicDesktop:music.desktopState()});
       break;
     case "wallpaperDetail":
       content.innerHTML = wallpaperDetail(state);
@@ -428,7 +307,7 @@ function render() {
   componentSettings.syncScopes(['radial','dock','dynamicIsland'],state);
   unmountChoice.refresh();
   titlebar.setSurface(state.view==="music"?"music":"panel");
-  syncTitlebarImmersive();
+  music.syncTitlebarImmersive();
   syncDropZone();
   updateVisibility();
   wallpaper.ensureWallpaperCatalog();
@@ -457,16 +336,12 @@ function updateVisibility() {
   const visible = document.visibilityState === "visible" && state.visible;
   // The three wallpaper hooks run in the original line order:
   // Start (image/preloader visible flags) → music → clock/carousel/suspended →
-  // End (preview state + lease/begin/preload). Preview feeds End its inputs.
+  // End (preview state + lease/begin/preload). End recomputes the preview
+  // inputs that the original code computed mid-function; nothing between the
+  // two positions reads them, so collapsing Preview into End is behavior-neutral.
   wallpaper.updateVisibilityStart(visible);
   if(!visible)radialShortcut.cancel();
-  musicRuntime?.setVisible(visible,musicState);
-  if(musicRuntime && musicNativeVisible!==visible) {
-    musicNativeVisible=visible;
-    if(!visible)musicLyricsRequestKey="";
-    if(visible)requestMusicLyrics();
-  }
-  wallpaper.updateVisibilityPreview(visible);
+  music.updateVisibility(visible);
   clockTimer.update({
     nativeVisible: state.visible,
     documentVisible: document.visibilityState === "visible",
@@ -494,7 +369,7 @@ content.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button || button.disabled || button.getAttribute('aria-disabled')==='true') return;
   notices.dismiss();
-  if (button.closest("[data-music-root]")) return;
+  if (music.isMusicRoot(button)) return;
   if (wallpaper.handleContentClick(button)) return;
   else if (button.dataset.view) {
     tab = button.dataset.view === "todayTodo" ? "todo" : button.dataset.view === "dock" ? "dock" : "settings";
@@ -516,7 +391,7 @@ content.addEventListener("click", (event) => {
     });
   else if (button.dataset.open) {
     const id = button.dataset.open;
-    if(id==="music")openMusicDesktopSettings();
+    if(id==="music")music.openMusicDesktopSettings();
     else if(id==="notes"){if(!bridge.notes("openWindow"))showNotice(t("便签暂不可用","Notes are unavailable"));}
     else if (["widgets", "clock", "calendar", "performance", "spectrum", "almanac", "todayTodo", "weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(id)) {
       if(id==="dynamicIsland")tab="home";
@@ -558,9 +433,7 @@ content.addEventListener("click", (event) => {
     if(button.dataset.islandShape!==state.dynamicIsland.shape)request('dynamicIsland','shape',button.dataset.islandShape);
   } else if (componentCommands.action(button.dataset.action)) return;
   else if (button.dataset.action === "music-toggle")
-    ensureMusicDesktopController().then(controller=>{
-      controller.setEnabled(!musicDesktopState.enabled);
-    });
+    music.toggleDesktop();
   else if (button.dataset.action === "clear") {
     const input = button.closest("form").querySelector("input");
     input.value = "";
@@ -578,11 +451,7 @@ content.addEventListener("pointerdown", (event) => {
   if (bridge.send("window", "drag")) event.preventDefault();
 }, true);
 document.addEventListener("keydown",event=>{
-  if(state.view==='music'&&event.key==='Escape'&&!event.defaultPrevented&&!event.repeat&&
-    !document.querySelector('dialog[open]')&&exitMusicFullscreen()){
-    event.preventDefault();
-    return;
-  }
+  if (music.handleKeydown(event)) return;
   wallpaper.handleKeydown(event);
 });
 content.addEventListener("input", (event) => {
@@ -628,7 +497,12 @@ const unsubscribe = bridge.subscribe((message) => {
   interactionMotion.capture();
   if(message.type==='dynamicIsland-preview')return;
   if(message.type==='todo-board-state'){todoBoards.receive(message);return;}
-  appDiagnostics.receive(message); // records only; routing continues below
+  // Diagnostics record every remaining message but never consume it; the
+  // original inline block also fell through to the routing below.
+  appDiagnostics.receive(message);
+  // Wallpaper engagement quota/error notices precede the generic notices
+  // below: without this branch they would fall into dispatch() as host
+  // messages and surface as inline page feedback instead of modals.
   if (wallpaper.handleHostMessage(message)) return;
   if (message.type === "app-update-notice") {
     if (message.manual !== true) return;
@@ -648,13 +522,17 @@ const unsubscribe = bridge.subscribe((message) => {
     if (message.type === "account-state") {
       titlebar.updateAccount(message);
     }
-  } else if (message.type === "navigate") {
+  }
+  // Order matters: applicationSettings consumes its own state messages before
+  // navigate/visibility; only messages none of the domains claimed reach
+  // dispatch(), whose internal if-chain mirrors the original branch order.
+  else if (message.type === "navigate") {
     if (message.page === "applicationSettings") {
       showApplicationSettings(message.section);
       return;
     }
     if(message.page==="music") {
-      if(message.section==="desktop"){openMusicDesktopSettings();return;}
+      if(message.section==="desktop"){music.openMusicDesktopSettings();return;}
       dispatch({type:"navigate",view:"music"});
       return;
     }
@@ -681,9 +559,7 @@ window.addEventListener("beforeunload", () => {
   todoBoards.dispose();
   notices.dispose();
   modal.dispose();
-  unmountMusicDrop();
-  closeMusicPage();
-  musicDesktopController?.dispose();
+  music.dispose();
   unmountSelect();
   unmountChoice();
   unmountRanges();

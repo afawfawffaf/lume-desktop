@@ -226,7 +226,6 @@ export function createAppWallpaper({ bridge, content, doc, getState, apply,
   }
 
   // updateVisibility helpers: app.js's shared updateVisibility calls these in
-  // updateVisibility helpers: app.js's shared updateVisibility calls these in
   // the original line order (start → clock/carousel/suspended → end). End
   // recomputes the preview inputs (originally computed mid-function); nothing
   // between the two positions reads them, so the merge is behavior-neutral.
