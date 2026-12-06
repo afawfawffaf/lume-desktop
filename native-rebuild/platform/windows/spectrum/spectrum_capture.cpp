@@ -20,7 +20,9 @@ using Microsoft::WRL::ComPtr;
 namespace {
 constexpr auto Interval=std::chrono::milliseconds(16);  // about 60 frames a second
 // Without packets for this long the output is silent: let the bars fall.
-constexpr auto SilenceAfter=std::chrono::milliseconds(150);
+// Shorter than the old 150ms so the drop tracks the music; the FFT window
+// itself now only holds ~43ms of audio, so this gate no longer hides it.
+constexpr auto SilenceAfter=std::chrono::milliseconds(80);
 // After this much silence stop waking the UI until sound returns.
 constexpr auto IdleAfter=std::chrono::seconds(1);
 // Notifications normally route immediately; a cheap ID check also covers a

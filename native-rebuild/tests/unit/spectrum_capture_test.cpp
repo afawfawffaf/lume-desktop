@@ -229,7 +229,13 @@ Peak ReadPeak(const Capture& capture){
     return result;
 }
 bool HasTone(const Capture& capture,int endpoint){
-    const auto peak=ReadPeak(capture);return peak.value>0.01f&&peak.bin==(endpoint==0?128U:256U);
+    // Bin of the fake tone: frequency/(SampleRate/FrameSize). The 750/1500Hz
+    // tones land at 32/64 bins with the 2048-sample window (was 128/256 with
+    // 8192); deriving from FrameSize keeps the test honest across resize.
+    constexpr unsigned ToneA=750,ToneB=1500;
+    const auto binOf=[](unsigned hz){return hz*static_cast<unsigned>(lume::spectrum::FrameSize)/SampleRate;};
+    const auto peak=ReadPeak(capture);
+    return peak.value>0.01f&&peak.bin==(endpoint==0?binOf(ToneA):binOf(ToneB));
 }
 bool Wait(const std::function<bool()>& predicate,int milliseconds=2500){
     const auto end=Clock::now()+std::chrono::milliseconds(milliseconds);

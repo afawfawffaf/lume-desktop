@@ -58,8 +58,10 @@ private:
 // Bars that fit a widget of `width` DIP with the given bar width and gap.
 std::size_t BarCount(float width,int barWidth,int barGap);
 
-// Frame size of the analysis window; samples are mono.
-inline constexpr std::size_t FrameSize=8192;
+// Frame size of the analysis window; samples are mono. 2048 keeps the bars
+// within ~43ms of what the ear hears (8192 lagged ~170ms behind the beat);
+// bass precision is traded away, which the 29-bar display cannot show anyway.
+inline constexpr std::size_t FrameSize=2048;
 // Magnitudes of the first FrameSize/2 FFT bins of a Hann-windowed frame.
 std::vector<float> Magnitudes(const std::vector<float>& frame);
 // Reuses output capacity on the audio worker's repeated frames.
