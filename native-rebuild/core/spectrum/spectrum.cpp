@@ -249,8 +249,11 @@ void Motion::Step(std::vector<float>& shown,const std::vector<float>& bands,floa
     }
     shown.resize(n);
     if(seconds<=0)return;
-    // cava's constants are per frame at 60 frames a second.
-    constexpr float NoiseReduction=.77f,FallStep=.028f,Headroom=1.1f;
+    // cava's constants are per frame at 60 frames a second, with the noise
+    // reduction loosened: .77 left a ~70ms smoothing tail on top of the
+    // 43ms analysis window, and the bars still read a beat behind. .62
+    // keeps the anti-jitter shape but the bars answer the hit directly.
+    constexpr float NoiseReduction=.62f,FallStep=.028f,Headroom=1.1f;
     const float frames=std::clamp(seconds*60,.25f,4.f);
     const float gravity=std::max(1.f,1.54f/NoiseReduction),keep=std::pow(NoiseReduction,frames);
     bool overshoot=false,silent=true;
