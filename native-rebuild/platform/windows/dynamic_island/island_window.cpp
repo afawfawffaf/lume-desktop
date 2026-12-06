@@ -265,6 +265,11 @@ struct IslandWindow::Impl {
     // 本 fork：音乐卡的拖动状态。按下进度条/音量条之后指针一动就按新位置算，
     // 松手（或这次手势结束）才回报宿主，避免每一帧都发一条 seek。
     bool musicSeekDragging = false;
+    // 本 fork：频谱平滑。宿主每 250ms 才发布一次分析（4 Hz），直接画出来
+    // 杆子一跳一跳且总慢半拍。BarsTimer 每 80ms 走一次，每帧朝目标收拢，
+    // 视觉上连续且攻击感保留（快速上升、缓步回落）。
+    std::array<float, 16> smoothedSpectrum{};
+    bool smoothedValid = false;
     bool musicVolumeDragging = false;
     double musicSeekPreview = 0;    // 秒
     double musicVolumePreview = 0;  // 0..1
@@ -691,6 +696,23 @@ struct IslandWindow::Impl {
         if (BarsShown()) SetTimer(hwnd, BarsTimer, notice && notice->voiceCaption ? 30 : 80, nullptr);
         else KillTimer(hwnd, BarsTimer);
     }
+    // Advances the smoothed spectrum one BarsTimer tick toward view.media.spectrum.
+    // Data arrives at the host's 4 Hz poll; the bars redraw at ~12-30 Hz, so
+    // chasing the target here turns stepped jumps into continuous motion. The
+    // factor is asymmetric on purpose: attacks snap up, releases fall smoothly.
+    void SmoothBars() {
+        const auto& target = view.media.spectrum;
+        if (!smoothedValid || !view.media.playing) {
+            smoothedSpectrum = target;
+            smoothedValid = view.media.playing;
+            return;
+        }
+        for (std::size_t i = 0; i < smoothedSpectrum.size(); ++i) {
+            const float now = smoothedSpectrum[i], goal = target[i];
+            smoothedSpectrum[i] = now < goal ? now + (goal - now) * .55f
+                                             : now + (goal - now) * .30f;
+        }
+    }
     void Show(bool show) {
         if (!hwnd || visible == show) return;
         if(!show)StopClockFlip();
@@ -834,13 +856,13 @@ struct IslandWindow::Impl {
     void Bars(float x, float bottom, float span, int count, float barWidth, float gap, float alpha) {
         const auto& media = view.media;
         // Other players publish no spectrum: animate a gentle synthetic beat instead.
-        const bool live = std::any_of(media.spectrum.begin(), media.spectrum.end(), [](float v) { return v > .01f; });
+        const bool live = std::any_of(smoothedSpectrum.begin(), smoothedSpectrum.end(), [](float v) { return v > .01f; });
         const float time = static_cast<float>(GetTickCount64() % 100000) / 1000.f;
         for (int i = 0; i < count; ++i) {
-            const auto index = static_cast<std::size_t>(i) * media.spectrum.size() / static_cast<std::size_t>(count);
+            const auto index = static_cast<std::size_t>(i) * smoothedSpectrum.size() / static_cast<std::size_t>(count);
             const float synthetic = .45f + .35f * std::sin(time * (6.1f + 1.7f * static_cast<float>(i)) + static_cast<float>(i) * 1.9f) *
                                                std::sin(time * 2.3f + static_cast<float>(i));
-            float level = !media.playing ? .2f : live ? std::clamp(media.spectrum[index] * 1.1f + media.energy * .15f, .15f, 1.f)
+            float level = !media.playing ? .2f : live ? std::clamp(smoothedSpectrum[index] * 1.1f + media.energy * .15f, .15f, 1.f)
                                                       : std::clamp(synthetic, .18f, 1.f);
             const float bar = std::max(barWidth, span * level);
             canvas->Rounded({x + static_cast<float>(i) * (barWidth + gap), bottom - bar - (span - bar) / 2, barWidth, bar},
@@ -950,12 +972,12 @@ struct IslandWindow::Impl {
         if(attached>.01f) {
             // Five short upright bars stay centered and readable even when paused.
             const auto& media=view.media;
-            const bool live=std::any_of(media.spectrum.begin(),media.spectrum.end(),[](float v){return v>.01f;});
+            const bool live=std::any_of(smoothedSpectrum.begin(),smoothedSpectrum.end(),[](float v){return v>.01f;});
             const float time=static_cast<float>(GetTickCount64()%100000)/1000.f;
             for(int i=0;i<5;++i) {
                 const float resting=.35f+.45f*(1-std::abs(static_cast<float>(i)-2)/2);
-                const auto sample=static_cast<std::size_t>(i)*(media.spectrum.size()-1)/4;
-                const float level=!media.playing?resting:live?std::clamp(media.spectrum[sample]+media.energy*.12f,0.f,1.f):
+                const auto sample=static_cast<std::size_t>(i)*(smoothedSpectrum.size()-1)/4;
+                const float level=!media.playing?resting:live?std::clamp(smoothedSpectrum[sample]+media.energy*.12f,0.f,1.f):
                     std::clamp(resting+.22f*std::sin(time*(4.5f+static_cast<float>(i))+.9f*static_cast<float>(i)),0.f,1.f);
                 const float bar=5+11*level;
                 canvas->Rounded({barsLeft+static_cast<float>(i)*4.25f,(h-bar)/2,2.5f,bar},1.f,
@@ -3047,7 +3069,10 @@ struct IslandWindow::Impl {
                     if (self->notice && self->notice->voiceCaption && !self->animating) self->Place();
                     KillTimer(hwnd, BarsTimer);
                 }
-                else if (!self->animating) self->Place();  // A running animation already redraws.
+                else {
+                    self->SmoothBars();
+                    if (!self->animating) self->Place();  // A running animation already redraws.
+                }
                 return 0;
             case HoverTimer:
                 KillTimer(hwnd, HoverTimer);
@@ -3314,6 +3339,11 @@ IslandPreviewFrame IslandWindow::Preview(const IslandDisplay& display,bool expan
         sample.available=true;sample.playing=true;sample.title=L"Forest";sample.artist=L"Lume";
         sample.position=35;sample.duration=180;sample.energy=.35f;
         sample.spectrum={.3f,.45f,.7f,.5f,.8f,.6f,.4f,.55f,.7f,.45f,.6f,.35f,.5f,.8f,.65f,.4f};
+        // The preview renders off-screen without a BarsTimer, so seed the
+        // smoothed array from the sample spectrum: bars read the fixed values
+        // and the preview stays byte-identical between renders.
+        impl_->preview->smoothedSpectrum=sample.spectrum;
+        impl_->preview->smoothedValid=true;
         wchar_t executable[32768]{};
         if(GetModuleFileNameW(nullptr,executable,32768)) {
             const auto file=std::filesystem::path(executable).parent_path()/L"ui/assets/island-preview/cover.png";
