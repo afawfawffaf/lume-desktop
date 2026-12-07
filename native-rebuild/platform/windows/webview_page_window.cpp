@@ -43,11 +43,14 @@ constexpr UINT kWallpaperDropMessage = WM_APP + 25;
 constexpr UINT kApplicationCommandMessage = WM_APP + 26;
 constexpr UINT kLifecycleCleanupMessage = WM_APP + 27;
 constexpr UINT kMusicDropMessage = WM_APP + 28;
+constexpr UINT kRecoverMessage = WM_APP + 29;
 constexpr UINT_PTR kStartupTimeout = 1;
 constexpr UINT_PTR kCleanupTimeout = 2;
 constexpr UINT_PTR kIntegrityPoll = 3;
 constexpr UINT kMaxDroppedFiles = 32;
 constexpr auto kWebView3Id = L"{A0D6DF20-3B92-416D-AA0C-437A9C727857}";
+constexpr auto kWebView2Id = L"{9E8F0CF8-E670-4B5E-B2BC-73E061E3184C}";
+constexpr auto kProcessFailedHandlerId = L"{79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1}";
 constexpr auto kController2Id = L"{c979903e-d4ca-4228-92eb-47ee3fa96eab}";
 constexpr auto kController3Id = L"{f9614724-5d2b-41dc-aef7-73d62b51543b}";
 constexpr auto kSettings4Id = L"{cb56846c-4168-4d53-b04f-03b6d6796ff2}";
@@ -231,6 +234,9 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     bool messageRegistered = false, navigationRegistered = false, popupRegistered = false, completedRegistered = false;
     EventRegistrationToken fontResourceToken{};
     bool fontResourceRegistered = false, fontFilterRegistered = false;
+    EventRegistrationToken processFailedToken{};
+    bool processFailedRegistered = false;
+    unsigned rendererRecoveries = 0;
 
     ~State() { Close(); if (loader) FreeLibrary(loader); }
     void Close() {
@@ -252,6 +258,7 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             if (completedRegistered) view->remove_NavigationCompleted(completedToken);
             if (fontResourceRegistered) view->remove_WebResourceRequested(fontResourceToken);
             if (fontFilterRegistered) view->RemoveWebResourceRequestedFilter(kMusicFontFilter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            if (processFailedRegistered) view->remove_ProcessFailed(processFailedToken);
         }
         if (controller) controller->Close();
         suspendInFlight = false;
@@ -525,6 +532,37 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
         } catch (...) { return S_OK; }
         return hr;
     }
+    // Renderer recovery: the crashed content process leaves this window black
+    // (WM_PAINT fills it while error is empty). Tear the dead webview down and
+    // create a fresh one; the page reloads and reports Ready again like on
+    // first open. Bounded so a poison state cannot loop forever.
+    void Recover() {
+        if (closing) return;
+        ++rendererRecoveries;
+        diag::Log("webview-recovery", "rebuilding renderer, recovery " + std::to_string(rendererRecoveries));
+        Startup("renderer-recovery");
+        if (view) {
+            if (messageRegistered) view->remove_WebMessageReceived(messageToken);
+            if (navigationRegistered) view->remove_NavigationStarting(navigationToken);
+            if (popupRegistered) view->remove_NewWindowRequested(popupToken);
+            if (completedRegistered) view->remove_NavigationCompleted(completedToken);
+            if (fontResourceRegistered) view->remove_WebResourceRequested(fontResourceToken);
+            if (fontFilterRegistered) view->RemoveWebResourceRequestedFilter(kMusicFontFilter, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+            if (processFailedRegistered) view->remove_ProcessFailed(processFailedToken);
+        }
+        if (controller) controller->Close();
+        suspendInFlight = false;
+        memoryView.Reset(); lifecycleView.Reset();
+        view.Reset(); controller.Reset(); environment.Reset();
+        messageRegistered = navigationRegistered = popupRegistered = completedRegistered = false;
+        fontResourceRegistered = fontFilterRegistered = processFailedRegistered = false;
+        ready = false;
+        result = 0;
+        error.clear();
+        startupAt = GetTickCount64();
+        InvalidateRect(hwnd, nullptr, TRUE);
+        Initialize();
+    }
     void AttachController(ICoreWebView2Controller* created) {
         if (closing) { if (created) created->Close(); return; }
         controller.CopyFrom(created);
@@ -655,6 +693,31 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
             });
         hr = view->add_NavigationCompleted(completed.Get(), &completedToken);
         if (FAILED(hr)) { Fail(L"无法监听页面加载", hr); return; } completedRegistered = true;
+        // A crashed renderer used to leave this window black forever: nothing
+        // watched the process, so nothing recreated the content. WebView2
+        // recreates the renderer itself for recoverable failures and reports
+        // the rest here; render() below tears the dead objects down and starts
+        // a fresh environment, which lands back on a working page.
+        auto processFailed = Handler<ICoreWebView2ProcessFailedEventHandler, ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs*>(
+            kProcessFailedHandlerId, [weak](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) {
+                const auto self = weak.lock(); if (!self || self->closing) return S_OK;
+                COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                args->get_ProcessFailedKind(&kind);
+                const bool browserDied = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+                diag::Log("webview-recovery", std::string("process-failed kind=") + std::to_string(static_cast<int>(kind)) +
+                    " recoveries=" + std::to_string(self->rendererRecoveries));
+                if (browserDied) { self->Fail(L"WebView2 浏览器进程退出", E_FAIL); return S_OK; }
+                // Render/other child processes: WebView2 already restarted the
+                // process for these kinds when they are recoverable; recreate
+                // the whole environment only for the fatal renderer exit that
+                // leaves this window without content.
+                if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED &&
+                    self->rendererRecoveries < 3)
+                    PostMessageW(self->hwnd, kRecoverMessage, 0, 0);
+                return S_OK;
+            });
+        hr = view->add_ProcessFailed(processFailed.Get(), &processFailedToken);
+        if (SUCCEEDED(hr)) processFailedRegistered = true;
         Layout(); controller->put_IsVisible(TRUE);
         hr = view->Navigate(kPageUrl);
         if (FAILED(hr)) Fail(L"无法打开 Lume 页面", hr);
@@ -768,6 +831,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     case WM_MOVE: if (state->controller) state->controller->NotifyParentWindowPositionChanged(); return 0;
     case kFullscreenMessage: state->ToggleFullscreen(); return 0;
     case kPageCommandMessage: state->Command(static_cast<ui::PageCommand>(wparam)); return 0;
+    case kRecoverMessage: state->Recover(); return 0;
     case kWallpaperCommandMessage:
         if(!state->closing&&state->wallpaperHandler&&!state->wallpaperCommands.empty()) {
             auto command=std::move(state->wallpaperCommands.front());state->wallpaperCommands.pop_front();
