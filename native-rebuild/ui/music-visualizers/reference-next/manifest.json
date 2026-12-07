@@ -3,19 +3,27 @@
   "builder": "esbuild",
   "builderVersion": "0.25.12",
   "upstream": "https://github.com/chthollyphile/folia-major",
-  "upstreamVersion": "0.7.21",
-  "upstreamRevision": "bf7f24a527e52490b3e2852c7b379ba3552543d0",
+  "upstreamVersion": "0.8.2",
+  "upstreamRevision": "4bae38ec993a0164f44c5515312d8d9444e73cac",
   "modes": [
     "cappella",
     "diorama",
     "pendolo",
-    "tempera"
+    "tempera",
+    "claddagh",
+    "nebbia",
+    "hanabi",
+    "still"
   ],
   "entries": {
     "cappella": "src/components/visualizer/cappella/VisualizerCappella.tsx",
     "diorama": "src/components/visualizer/diorama/VisualizerDiorama.tsx",
     "pendolo": "src/components/visualizer/pendolo/VisualizerPendolo.tsx",
-    "tempera": "src/components/visualizer/tempera/VisualizerTempera.tsx"
+    "tempera": "src/components/visualizer/tempera/VisualizerTempera.tsx",
+    "claddagh": "src/components/visualizer/claddagh/VisualizerCladdagh.tsx",
+    "nebbia": "src/components/visualizer/nebbia/VisualizerNebbia.tsx",
+    "hanabi": "src/components/visualizer/hanabi/VisualizerHanabi.tsx",
+    "still": "src/components/visualizer/still/VisualizerStill.tsx"
   },
   "dependencies": {
     "@chenglou/pretext": {
@@ -114,14 +122,14 @@
       ]
     },
     "react": {
-      "version": "19.3.0",
+      "version": "19.3.1",
       "license": "MIT",
       "licenses": [
         "react/LICENSE"
       ]
     },
     "react-dom": {
-      "version": "19.3.0",
+      "version": "19.3.1",
       "license": "MIT",
       "licenses": [
         "react-dom/LICENSE"
@@ -3170,13 +3178,13 @@
     "node_modules/pixi.js/node_modules/@xmldom/xmldom/lib/entities.js": "332cda4081c610fdadc0266867ee5ed9f945c99d471ea7234ec61ba00cbf0e40",
     "node_modules/pixi.js/node_modules/@xmldom/xmldom/lib/index.js": "9deb4e9d6d730a51c1c2b05238f8684d01e87f72b9861ba2adcad537ffc56586",
     "node_modules/pixi.js/node_modules/@xmldom/xmldom/lib/sax.js": "b2592fbf6993b04576c7ffbd78d63cecdf6495ff1f7a43c2516a0482e69736e9",
-    "node_modules/react-dom/cjs/react-dom-client.production.js": "8a8147c1cebdb19d82fd11bdb76391be9b20d00edf67cc8e8b30f44e850ce693",
-    "node_modules/react-dom/cjs/react-dom.production.js": "fd016e2c887f97b82f466ca435ae259d08cf7d4e7fef37e087963336d4770c01",
+    "node_modules/react-dom/cjs/react-dom-client.production.js": "a319b413b7a19ee34422d9a12a8e7afd003c07846716d278ba1a0898e8cb6251",
+    "node_modules/react-dom/cjs/react-dom.production.js": "7a05d7f7bb2b02aae84018a88d4815a2181eef48d2cb8172d403eaa2b131eefd",
     "node_modules/react-dom/client.js": "00e348ab3d6bc2eef908345d0bc4e008c95bcfecec060dfda5c4967953761396",
     "node_modules/react-dom/index.js": "ba1a3e33489f868371561777607e3ee5091df0f7ea3f1a10f789d6b86e4c1505",
     "node_modules/react-use-measure/dist/index.js": "b9fe1ea95e47cb5682226cb9fa38c2d70744fab88250672c63dd9db8e608040c",
     "node_modules/react/cjs/react-jsx-runtime.production.js": "1e46f15002696985e80c61d47aaa30dabb03c954270a690f5f7dfbbacfa9002b",
-    "node_modules/react/cjs/react.production.js": "6b28feb9dbe9781ab1e1b64dea7b29a7c70f03d2dc10eaa966363053d8a9b4e5",
+    "node_modules/react/cjs/react.production.js": "0b5529981841afa1b58c76ba85c29bb681ff5f07cd8cde6a10b967d3915b8e1c",
     "node_modules/react/index.js": "60caffdecbdc5db3bc4ec4e83df9488345ccb271d07533b9210bf5750918d97e",
     "node_modules/react/jsx-runtime.js": "b392951a77d0a2e6a6bd017e49d768481ae5b63c4109c6c31f622cf7b2433edc",
     "node_modules/scheduler/cjs/scheduler.production.js": "679adff761d31e9426604f80c0e99be44a3e6f4c6834b0218ecf0312a67c171f",
@@ -3193,26 +3201,30 @@
     "node_modules/zustand/esm/react.mjs": "6340189bc149dffcce8b26b74b664776cebb484c9b31d0c0d918fd29611c5816",
     "node_modules/zustand/esm/traditional.mjs": "ff7306ddb731b9a4443a3025664eb4f51ab8835a70972af29c4f0aeffe0101e1",
     "node_modules/zustand/esm/vanilla.mjs": "27f48c11ca4de834f68c505b695d5e2db1c1ebface7303c0e920ab3957260357",
-    "package.json": "e67f2e0fd1e2848350b1fb66fead78c17e32e621600cc9889ef127f594d57df9",
+    "package.json": "1decb30eded702d8c61dee2f99c1b63f9ea3eb041187be3ee520719c37753d65",
     "src/components/floating-player/PlayerBottomBarLayoutContext.ts": "f1f814d7a3bc52b3c37bc26e24eb4c72d01d5e2a293984ac41cc4de6be44b8d8",
     "src/components/visualizer/cappella/avatar/README.md": "42d141498f85c2ad437a0dc7bd72254de4f6a935415129e2db71a9b9327f48a6",
     "src/components/visualizer/cappella/avatarImages.ts": "a983b5f45af1ecd722ddf5d53739920310b92ba2af7b12647934854f2b31a4be",
-    "src/components/visualizer/cappella/cappellaBubbleMetrics.ts": "c9f4e64d900e8232b7d270502fecb9a0e35102ddab4e6a3b5462340478bb602d",
+    "src/components/visualizer/cappella/cappellaBubbleMetrics.ts": "71d6603293e9810eff8fffcacba45426656d9896cef7767dfb4506263faad2b5",
     "src/components/visualizer/cappella/CappellaBubbleParts.tsx": "4be2fabfe5fb48ef358551441fade413ecf63ee66efdaf553a9c4cc881ca184a",
     "src/components/visualizer/cappella/cappellaConstants.ts": "e7b4a9fe1d5e59ed8c03af840dec2728580cde760409bb2d50529e95dd91f0d5",
     "src/components/visualizer/cappella/cappellaIntensity.ts": "cfd8b7f4e0fbfa3860ec8811592ede86193746038f334a28ee6366c7ec061da6",
-    "src/components/visualizer/cappella/cappellaMessageLayout.ts": "8d167ee50cdde2b76499f94485e0a3bd77ba6d62eae0989719dbd16a49eab105",
-    "src/components/visualizer/cappella/CappellaMessageRow.tsx": "377c933af7f5ada461486443ddcf154110f3b8f39de6fd47a99bed5ef875ab81",
+    "src/components/visualizer/cappella/cappellaMessageLayout.ts": "ad5b58eceb503adc98d28f2b8b7e251be997d7bbee554d39181295ad868a80bd",
+    "src/components/visualizer/cappella/CappellaMessageRow.tsx": "caee8d86fd6d8f036ca6499fb596d89a11058d60a75f5dd8edf50c1dd2584d64",
     "src/components/visualizer/cappella/cappellaMessages.ts": "9035dbaac78117c1c98881df720750a29c6a4cc306411c7e81a17ea9c23d2a79",
     "src/components/visualizer/cappella/cappellaMessageSenders.ts": "7a083a3d73b037ced1397a5a3179a8def9feb09a57a57f62556635d0786f68ab",
     "src/components/visualizer/cappella/cappellaReveal.ts": "1f55d6092c1dac35cfac4e06f074a4dc6a7353e4e58b21225eb262b58573001a",
     "src/components/visualizer/cappella/cappellaTypes.ts": "113512648ced44ce80b3c9428a7fd874fbe5864c2fa4b4aed9cc41cb69a38ce8",
     "src/components/visualizer/cappella/emo/README.md": "64b47c6b4dcd0e6484aa42ede09ffecbdc6d7b11f3d10211f1bf3b47e858f24e",
     "src/components/visualizer/cappella/emoImages.ts": "e24aac4fe38c1c329e592030f64a20c317d3ca5ba3420cbcd5bff2063ad35c4c",
-    "src/components/visualizer/cappella/VisualizerCappella.tsx": "1568abfb380d9ccbb9ab34671c0c13575309af6603f08ba31b3ec2f3e564e7b8",
-    "src/components/visualizer/colorMix.ts": "8267b4a6f525c0305048eac42a88316069a58623da1b85bd5858d2f61782997e",
+    "src/components/visualizer/cappella/VisualizerCappella.tsx": "c10f8914a58e46304d20abb2c8cb4783777f1f8a3418a833f1466b61cb9ff1bd",
+    "src/components/visualizer/claddagh/claddaghGlow.ts": "543368acf606c7fc7acdc698b54563eeade1beddee5e596d6944abc9db65bdf4",
+    "src/components/visualizer/claddagh/claddaghLayout.ts": "9197de57ed7e611c7fa8534f9f7617799b3c4ad1a1b65c9b2a81221c0499f0b4",
+    "src/components/visualizer/claddagh/CladdaghRingLine.tsx": "83b8696b5a40f926991a45afabf2a895f1eb2511f753bbc4e9add059ef1b5435",
+    "src/components/visualizer/claddagh/claddaghTimeline.ts": "5644935db8e637784b6fde640cecb85299f5015b40ed507a017aff38255d9ae4",
+    "src/components/visualizer/claddagh/VisualizerCladdagh.tsx": "1d21b5cbbf91ccd75bd686ea85e431724f5a1e3bd6234d9383ecd6e20f7a78cf",
     "src/components/visualizer/diorama/cameraPath.ts": "71adb1bcb6b7c099a147848065004d48de1d3fa2f45122681cd2fb50d0ce3e76",
-    "src/components/visualizer/diorama/CameraRig.tsx": "86d9fd1e5ef829b62650cec6c5fb7eb5a9db8154b75d9fcab6caea515fc448f4",
+    "src/components/visualizer/diorama/CameraRig.tsx": "bd035a035b24e0f9191790f4055b401bc9258687d4fa7545b338f727ce86076b",
     "src/components/visualizer/diorama/DioramaActiveUnitPlanes.tsx": "a50ee23298827f232ebcb1f1c0c19fe6cefbdd5fe5c9c1a7d2b5e959453b8948",
     "src/components/visualizer/diorama/dioramaBeatRipples.ts": "0040facf7a17b3001fcf3de78623d456d4352bfcb0f955c7c941b4d1b6199aae",
     "src/components/visualizer/diorama/dioramaGeometry.ts": "76357aef11c05502c031a32c7be64aa5141cfb999c40144b5c737850056b537c",
@@ -3228,32 +3240,137 @@
     "src/components/visualizer/diorama/DioramaScene.tsx": "5c2cf760b0fc87084c2d85cad219e0c64bc761defcc51beb4b134328ec974f80",
     "src/components/visualizer/diorama/dioramaSceneConstants.ts": "9809b495e1ef33f358c6868b68c701549603a24799715acf68cc83afd43cc002",
     "src/components/visualizer/diorama/dioramaSceneFrame.ts": "b116464bc42a052ba04ed53a17b2f9edc1c435363a20c8c0d010af1e9b1952f5",
-    "src/components/visualizer/diorama/dioramaSceneLayout.ts": "e4bc621e11dd034f382d8b795521de57481e10484ce060cb0ee2b08cdcb4e219",
+    "src/components/visualizer/diorama/dioramaSceneLayout.ts": "1d0ef0ee78535071b4d913a8e7cbb9e72ebb6822aec9b6f523c68b2920379338",
     "src/components/visualizer/diorama/dioramaSceneTypes.ts": "3fd50fac7881e7e3a7516fc6e7893dda3a3a3eed0d6e6d27776dc2988c17313c",
     "src/components/visualizer/diorama/dioramaSceneUnits.ts": "303ead0e85c5e4a8ee665857fcb6b42fdfcf390a661d1a8b5fa4e3946d49b81b",
     "src/components/visualizer/diorama/dioramaSequencer.ts": "840b37e72c0947daa238a91e15efee1436cb66aef1da6655dd9db809a19b0efa",
     "src/components/visualizer/diorama/dioramaTextRaster.ts": "085bc682dbe3e15ba08cede13108063b4ff1cf0a4a79b35be35be56722a41d28",
     "src/components/visualizer/diorama/dioramaTransition.ts": "aa5cdc1e3a4b2255d557e6a15216abd1aa55a2b2b78d83e748fba34a8a5ecea1",
-    "src/components/visualizer/diorama/VisualizerDiorama.tsx": "cacea61225c29667f4b4e7b79a2fbbf0ef129b4438c439bdb7428cc25e62f532",
-    "src/components/visualizer/monet/monetLyricsModel.ts": "5dba25f9db4230df41f5e4a0a46049ff0f2a8b242551e7da4d7ac0d87e985c3b",
-    "src/components/visualizer/pendolo/PendoloActiveLyricSweep.tsx": "c54a40d6ce52146c1c31f94bb1ca8934dea519e317bd0ee9c01409daa1ff85f3",
-    "src/components/visualizer/pendolo/pendoloBeatFx.ts": "c6c9069df467918c0a781794ffa7fd49eab31cd786340793d0627da81b7ee581",
-    "src/components/visualizer/pendolo/pendoloBeatFxDraw.ts": "4df84ed4fdd2d63ad5e79139584a688e10df0f4382aac6364f8f247ca7a9e0dd",
-    "src/components/visualizer/pendolo/PendoloClockworkCanvas.tsx": "c1eb893b52d7ea86c6078bb91cf75cfdd906c369b106cb74c5a057712d813d4e",
-    "src/components/visualizer/pendolo/pendoloClockworkDraw2d.ts": "52be6394ece743f3c3e97066b597000ee2d3d8ee0a172cb654e85aaf872a05c3",
-    "src/components/visualizer/pendolo/pendoloClockworkMeshes.ts": "35bc353d99597598d84d099d04a8c7726bb72b93506377d48867135f7e109ab0",
+    "src/components/visualizer/diorama/VisualizerDiorama.tsx": "0a4475f4a3e74303a58ed329fd3c5d280aa08eecf7928a0fef1e73a3b513bc22",
+    "src/components/visualizer/hanabi/catalog.ts": "1173d4e8481cadf50045307f46cd097e6d4225b9e183b5978e0497d8ab071fd2",
+    "src/components/visualizer/hanabi/collage/collagePainters.ts": "1c2551fc3e073cc364d9190affe49d9aa32bee1b266b07b30f4ff65974414bc8",
+    "src/components/visualizer/hanabi/collage/collagePlan.ts": "b7f5e3f72c263c6534c595f82aa04c776c19a71c551c0d28e31d90eccac8643f",
+    "src/components/visualizer/hanabi/collage/collageViews.ts": "f2bdd7a59dc48ce377b94c1c049da91c26b4686fea5aaed09bbd71b2484d7bab",
+    "src/components/visualizer/hanabi/collage/unitCollage.ts": "248f5bb116b19562f09cf03a998afac1c49b5bb257352c28754eed00a3737b62",
+    "src/components/visualizer/hanabi/color.ts": "d339ca2c244cb86da004e3bc02ff28031822c84f3fd8cf34d5254a14546039fd",
+    "src/components/visualizer/hanabi/createHanabiPixiRuntime.ts": "002f86ec4d711cbb9a143f5d66470b4847a47df40bcd4bdeeeec5daf841ef466",
+    "src/components/visualizer/hanabi/credits.ts": "6cbd470e80ed1ce1b840f9ee16923d4f21d4ba5856f3861a937f0960b2a29a03",
+    "src/components/visualizer/hanabi/hanabiBeatFx.ts": "d9ff5593d0d8252ec2bd7d273b23e236f7233e5a91f93c7f97e2a9a6dedba0be",
+    "src/components/visualizer/hanabi/hanabiCreditsLayer.ts": "0bf88e5a8002357d05a842c6a5c13b609f9b54eaa70534c6bfcc6ee3116d3cd2",
+    "src/components/visualizer/hanabi/hanabiProgram.ts": "b083abf97ef9343fe41e885db43e91e2db121ca4f2edcce91a9c886ba96de168",
+    "src/components/visualizer/hanabi/hanabiRandom.ts": "1cd1773823732a4eb5783fbce26457088a3d6d8e63d3bb55b1a939676c61d03d",
+    "src/components/visualizer/hanabi/hanabiSceneEntry.ts": "abfd16a25ed0cb2a7c621da54fe5a716ba6c9e5b97f7eeca6d2d294ca9dfb3e5",
+    "src/components/visualizer/hanabi/hanabiSceneFrames.ts": "73fa0281a63810b7a563d54d2eecc3686273b82a279d9bfae5db9825a919aa2e",
+    "src/components/visualizer/hanabi/hanabiScreenBloom.ts": "faa2ee4246bac37042912e024fac2ba574435887f9f808a6cc112706619a470b",
+    "src/components/visualizer/hanabi/hanabiSky.ts": "66058e919fd5b2de04b062e6d5a5cc4c88bfc4b472188469fc97b9d1f2a3160c",
+    "src/components/visualizer/hanabi/hanabiTransitions.ts": "db8df523a65ecd02fd6b84983fb6325ea48b5ed58bcd90c7c1ef1f5de3161acd",
+    "src/components/visualizer/hanabi/hanabiTuning.ts": "3662def947be21a5aea8793e54fee4223befd6c4404b95d9514554ad5e2a792d",
+    "src/components/visualizer/hanabi/mg/ambient.ts": "9b4346c7963ca2798faf80492b9b0a58cc03f0c49002a240aac336d082d7087e",
+    "src/components/visualizer/hanabi/mg/burstPlan.ts": "152d2f2fbd30606a16b4d20f421263ed0c3eaef25592a12c2987f2d398d56842",
+    "src/components/visualizer/hanabi/mg/fireworks.ts": "325291d8e869b293b7833b818a9e18cc8c9dd902f9d9c96237b2263275d45d3e",
+    "src/components/visualizer/hanabi/mg/glow.ts": "23b71a66baa9086fe706da0e6e986a362930f9b33af683acd4e12a428bc24321",
+    "src/components/visualizer/hanabi/mg/mgMath.ts": "b4c35beb71aed5ed5c8244a7d740c88bbfd813ab3a69167de57c29630072e9a2",
+    "src/components/visualizer/hanabi/mg/ornamentKit.ts": "807d8c817e95d236b7454ea8c5094be8ffc99d4229c62a615b1ed96d78241247",
+    "src/components/visualizer/hanabi/mg/ornamentLines.ts": "cea295773e893d8b941f2b87778ec8524d6e904f450233835125df218824397a",
+    "src/components/visualizer/hanabi/mg/ornamentParticles.ts": "c794b9c6f72db83f1bcdd0d861a1dfb101cf4db5aadeffdfdb1343d32ed4ee72",
+    "src/components/visualizer/hanabi/mg/ornaments.ts": "b0f2edbbae6fbb73eecc36de33994e7bc363fcb38c83293bf05b68472e29b60c",
+    "src/components/visualizer/hanabi/mg/ornamentShapes.ts": "5074ecad98a79881e17e78eb2f9e1f437f33e82b72be8a922b1773e26673a808",
+    "src/components/visualizer/hanabi/mg/textures.ts": "c3830fdaf280e34b9d947a1e04f0191dd15ffa8a8756d90b19df6f2171f4fa0f",
+    "src/components/visualizer/hanabi/overlay.ts": "5ee10a21ad1131bf45b0da1d443db0ae5cfa763f76a34fc2577a6f84903af329",
+    "src/components/visualizer/hanabi/program.ts": "adc55aa1aa17e700a9d2dbff8fef18f47704efe5c239501601cdf117acaa4c67",
+    "src/components/visualizer/hanabi/scene.ts": "e871506dd2e9e4cd99f6910848a7292200ace2ee1a84cc6f1515deab6c9e2590",
+    "src/components/visualizer/hanabi/text/animations.ts": "489b9044a3ead0d722fa677064717100be36e9e03e175b04166c9ce1126b2120",
+    "src/components/visualizer/hanabi/text/blocks.ts": "027ac7909884a96368f5ef3c5df12ac378259803f8b107f0c9bdbf7271f63cae",
+    "src/components/visualizer/hanabi/text/glyphs.ts": "6a6c1d1355156f4e625bbf3e894f179aac90463498cb4e844a376141ed4ec73e",
+    "src/components/visualizer/hanabi/text/layout.ts": "0321648b8031ce6cec8d987614846bb2ddef44504553a3d0fc6ad1e79a6bce2e",
+    "src/components/visualizer/hanabi/text/lyricText.ts": "79ca0cb22fae804036d92d95d610457c18bd751e54a3e23073ba2315c4a75eee",
+    "src/components/visualizer/hanabi/timeline.ts": "808ccef7332ab3340b3a3b00c949d798e0adb03ccd4f7da003b000a56d6e5cb0",
+    "src/components/visualizer/hanabi/types.ts": "fd212a0d80f278e076a36cc666c47fe323a7876b68399f57a5ae6dcc2b3fccd3",
+    "src/components/visualizer/hanabi/VisualizerHanabi.tsx": "bb77830d8ae76ef5f931d16304013fd9c76c89dc0641b0d08823b7e17f4f7895",
+    "src/components/visualizer/lucidePath2d.ts": "68cf86c7af997db53c2e58e8d6fdd80fba56d66b7aeade3498bf002ed2b31fc2",
+    "src/components/visualizer/monet/monetLyricsModel.ts": "265766b55830d3db27ed7ff4b0d025699e78c5125488f63e8abf8bbc18de7819",
+    "src/components/visualizer/nebbia/createNebbiaRuntime.ts": "7809359e1779b0b43621ad950f412efcdfd08dc572a6dd68dd9166d692e4d1b5",
+    "src/components/visualizer/nebbia/nebbiaAquaGlsl.ts": "602c931bf72a1b60232fd136dab7ce3279b55ddf4a79c7449ab06a6327957a88",
+    "src/components/visualizer/nebbia/nebbiaAquarium.ts": "109d3b03dddd43a75b2176986c1310dd521284c120ec90e3d6d53aa9ccd486e2",
+    "src/components/visualizer/nebbia/nebbiaBeatCursor.ts": "9cf27e259ad77e9ff7da3bd4de366faa382b60172249d12ec989c33eb47b970e",
+    "src/components/visualizer/nebbia/nebbiaBehind.ts": "13855f4cc7883f1ea77cc87ff9dde2f6b39ed4ec1f267a539a2c436947e43b1c",
+    "src/components/visualizer/nebbia/nebbiaBlocks.ts": "a4dc2f0d36960006bf2d0ca4df562030f72a018030ee5e2f3ffefd217fa2f8f9",
+    "src/components/visualizer/nebbia/nebbiaBreath.ts": "77747d8b7f4d1751536b3505809123380b13548fc9e6027848b3f02044f6cda9",
+    "src/components/visualizer/nebbia/nebbiaBubbleGlsl.ts": "959e7ffac7e1ede97db07f878d0910484497aa0617433b15a1f921cc1e14f0fc",
+    "src/components/visualizer/nebbia/nebbiaBuildingCache.ts": "105450a1cafe3efa4c82567890c76fa9b1a1a2d1e89f59df2e7821fcbda02fad",
+    "src/components/visualizer/nebbia/nebbiaChars.ts": "cbcac3650c946d3b47d63b7948bdaa0e505da287a0fdaeb4beb96b4211e38eca",
+    "src/components/visualizer/nebbia/nebbiaCompositions.ts": "40ba903bb2b2a72f291021667d08b5f1aa15c54bebbdf610f8494431f6262c5b",
+    "src/components/visualizer/nebbia/nebbiaCondensation.ts": "dd95df2d705b635c507297ffcd23419895435d7ce108e6b2f498aa824c2938eb",
+    "src/components/visualizer/nebbia/nebbiaConstants.ts": "5f4102024af0fc16d9f4c10d7f6a4ec689d1bfaa372c2fa30c18d1ef3c132571",
+    "src/components/visualizer/nebbia/nebbiaCredits.ts": "d821fc06b74591eda2419f72cf84249f396aa79260b97695260476259540ac35",
+    "src/components/visualizer/nebbia/nebbiaDrizzleRide.ts": "4d58421de7fb62aad5d3f9d34f91e6e08c418abb6f6d48ac9250cfc4dac2a80b",
+    "src/components/visualizer/nebbia/nebbiaDrops.ts": "096da3f5959d561562b4183cc74065df0d7097d416ede3c4565d7468755b3123",
+    "src/components/visualizer/nebbia/nebbiaDropSpring.ts": "daf0c64e73e5c7c1e79285c247b8c9713e2c9b7b8d13f2ab2259bfa2479662be",
+    "src/components/visualizer/nebbia/nebbiaDrumBumps.ts": "d44b85aa84b2afcb756f6006838e5d668275e06f632977eaf48b1175e5afda90",
+    "src/components/visualizer/nebbia/nebbiaFireflies.ts": "1729825cf5f95213efadd62e5eb798c7881b8aab4ee38337daa046077cf0f447",
+    "src/components/visualizer/nebbia/nebbiaFireflyGl.ts": "ec7d1e854722089692c534a492d6cc8b56d44bbdae9b62b7529d28fd043e8487",
+    "src/components/visualizer/nebbia/nebbiaFireGlsl.ts": "1ed99a5e28ce2c3f8396729aeda945b1dde34b7e4f32b18af1d645e851b6c070",
+    "src/components/visualizer/nebbia/nebbiaFogGl.ts": "86ee40bb262f38d1e3ee302546e0fa9fc4f5d4032fbf535450b4dad7ed276130",
+    "src/components/visualizer/nebbia/nebbiaFrameUniforms.ts": "c6e3b658a974af1f7abc5918b98a58ee9340647f04e7f36c5eac1a5fc6d8026e",
+    "src/components/visualizer/nebbia/nebbiaGl.ts": "470b402b3fc15a6e479c576d029d4a9624b385d18d7f49b759783865431d2709",
+    "src/components/visualizer/nebbia/nebbiaGlUtils.ts": "7412ac48ac2c0aa2fb2cb049b80eeb1844dbbb0aaea637aa26632866a3d919f4",
+    "src/components/visualizer/nebbia/nebbiaGlyphs.ts": "9804de1963bceb2cdab20b7e4f780e71c0ec67998acaa223151f70f8c7f5d655",
+    "src/components/visualizer/nebbia/nebbiaHits.ts": "b99073cb84f3e8de8e130b9d43f5aec92f3eb4d9d1da69eab748ed062c960aa0",
+    "src/components/visualizer/nebbia/nebbiaInk.ts": "90661eef9f3324dd7cd213c2323fbb7b035375cdc2dc14b9e25df6ce8d9c8440",
+    "src/components/visualizer/nebbia/nebbiaInkIce.ts": "f4d2240a666aace9dc5eb05623ea54efd4cf8be71fec574f19d7f849a2db17ef",
+    "src/components/visualizer/nebbia/nebbiaJellies.ts": "05f0208ae980c2c0c52245b65cce4e4a76250815dcd0a04347ab4fa1d55e8301",
+    "src/components/visualizer/nebbia/nebbiaJellyGlsl.ts": "1f6bef34c1b38c441e4abb3bdd9d62513507318c4a4e70baa4ae9e443e68db72",
+    "src/components/visualizer/nebbia/nebbiaLayout.ts": "b9b15f5a3968eca00c079ef2ef038722673c7ce6bddc8757e4d4f02a6964f530",
+    "src/components/visualizer/nebbia/nebbiaMask.ts": "cfba2dd4156512d9eecde22a2a844ae93c9b56ea1f371b92633744ca22413d2f",
+    "src/components/visualizer/nebbia/nebbiaMaskGl.ts": "72b23cdfdd6147234af5cc72ddc7923b4a995e2f78710d77ece69e1ee548ea82",
+    "src/components/visualizer/nebbia/nebbiaNoiseTex.ts": "5e185cbdb498fc2b01f1b5d71cb07aec492d74e0cc8ea943e303444c41b6c2ef",
+    "src/components/visualizer/nebbia/nebbiaPalette.ts": "389406c8167bd997a4dc187cf28c889e5335052280b8cfbdeb8c031ebcf2a344",
+    "src/components/visualizer/nebbia/nebbiaPrograms.ts": "3cb1ea4f4d8bee1882702d66f2b5c72ac65b55c0cb205a69a9bc14f2c64850a6",
+    "src/components/visualizer/nebbia/nebbiaScene.ts": "31892ebca98aae80fbd6f5b8f61c6de99c78475425608d9f7fbf1fba4e30a1e1",
+    "src/components/visualizer/nebbia/nebbiaSceneClock.ts": "0a8cc15fe673ff575b7a3259ebabadde03ae00cebe0e453804269f7915f95b92",
+    "src/components/visualizer/nebbia/nebbiaSceneCommonGlsl.ts": "3bb797d886c4926b1c6c1ed60425e7dce0a4656dd7b7b64b73ab8896a51b46b4",
+    "src/components/visualizer/nebbia/nebbiaSceneGlsl.ts": "6eb70c7a4623f7b1d6beed8d60afdc016923a1be373307c0fa17b7d3c5caeb2c",
+    "src/components/visualizer/nebbia/nebbiaSegments.ts": "baede746048995272ed489df7c928d26f9f372c81d854bfb011a38f9c645efb7",
+    "src/components/visualizer/nebbia/nebbiaShaders.ts": "b9b0202f27b6c964b47a1a6fcdf90b3599bb69ddb5c12865077e47fb22504920",
+    "src/components/visualizer/nebbia/nebbiaSkeleton.ts": "95def0bd6b9699f6fd0f1406e3364e37d69e6e8435f7b9ffc3199b0e2255166b",
+    "src/components/visualizer/nebbia/nebbiaSnow.ts": "ce70f1760c1541bf0cec541820e7db980c9b610b2ca1b9d1ddecbf94b6a7c236",
+    "src/components/visualizer/nebbia/nebbiaSnowDraw.ts": "b787fcdd06489d635062619f5135a099fe316c0750d96d5262cff45015f6457d",
+    "src/components/visualizer/nebbia/nebbiaSnowFall.ts": "ceed5ab4f3ff2d1c7eb24e38f28b0d1d4c8b574f36a81d65f7cc14c43ecec7eb",
+    "src/components/visualizer/nebbia/nebbiaSnowFlakes.ts": "e5b13109923b177670717260d217cd958b7aaa3fe97b7773c0e6fa3c092ff64e",
+    "src/components/visualizer/nebbia/nebbiaSnowGl.ts": "f8fe24abf3f1f35989651e157f81755e345070d7246f6c15db132effe4252b49",
+    "src/components/visualizer/nebbia/nebbiaSnowGrid.ts": "2944debbfb8c331754c45a1a22de1467948c0d7d6d548c68a7a05d67b5d7e865",
+    "src/components/visualizer/nebbia/nebbiaSnowTrails.ts": "a58517c2a96750d365bda998d09ac40e8e4c5b6fd1558a4811455589f638aefe",
+    "src/components/visualizer/nebbia/nebbiaSnowWater.ts": "27d8b1978fa8a9050170a2d1a269e5e707464068c8ef44d061138da9a6f6624a",
+    "src/components/visualizer/nebbia/nebbiaSpot.ts": "3fbfaf939acce6d19e46193a625c763dd88bbe000ad0e9b41f8d7878f94ed5da",
+    "src/components/visualizer/nebbia/nebbiaSpotGlsl.ts": "eb8ba3e5a887040539a21578b65ecbaefc122e8b103b98ca71cdd8fe1b837f52",
+    "src/components/visualizer/nebbia/nebbiaStrokes.ts": "0f961360a920969fdaf4d3d139acc4be924643a4884e9fd7e8cb14710b7b8b42",
+    "src/components/visualizer/nebbia/nebbiaWeedSway.ts": "6f575b70ce3747c721d7823261c046960fbb3ca485db191a16397ceb890601db",
+    "src/components/visualizer/nebbia/nebbiaWipe.ts": "f05988e3349cbcf6518d9fc837f82c5e3662130282744d769a8a0cf0ad2713aa",
+    "src/components/visualizer/nebbia/tuning.ts": "6ff764d0dba465a17f353d468ea9f1702cc0f0342c3e05175b311cb3290b8720",
+    "src/components/visualizer/nebbia/types.ts": "c700ab192dcfea87290b0ec8b9e62b8902ffef0f2ae9090058c564081ac653f8",
+    "src/components/visualizer/nebbia/VisualizerNebbia.tsx": "d3b2687f0dc0bfdc342bc10c066fa6dae71de534e3a64becb3048a3cb650b221",
+    "src/components/visualizer/paragraphStructure.ts": "47e448443d8c4ab1bc7cc6af346ef2f62cfec7dd12156c008c1e76a29a805cbc",
+    "src/components/visualizer/pendolo/PendoloActiveLyricSweep.tsx": "5fb10f23758179c8357d99706b1845728b1eb3fd70f49a7d33f105aaf942e826",
+    "src/components/visualizer/pendolo/pendoloBeatFx.ts": "96f88138ca260d0bb8c283bd55646c40272bb23c6d90e9f1e68c519b6815e32c",
+    "src/components/visualizer/pendolo/pendoloBeatFxDraw.ts": "93c06270571a0196887f95ed02454f34d5dd78e76f23657a0b457b80bb6efda5",
+    "src/components/visualizer/pendolo/PendoloClockworkCanvas.tsx": "17bb4764fdb5618af1b210ba9c32b66fc78f5b89d9a588c9aef115204ba33093",
+    "src/components/visualizer/pendolo/pendoloClockworkDraw2d.ts": "d607bd7022abd3b3471421f5ee8e4499c36a29068895bacb62f47b1d9df4f2f9",
+    "src/components/visualizer/pendolo/pendoloClockworkMeshes.ts": "e83c74cd54760ac1e0b76ece5407f201516207881675452fb9c39c73d2262f20",
     "src/components/visualizer/pendolo/pendoloClockworkMotion.ts": "47dcf1cd3d80e459f0e192a39bf7d5f9ea4408c3d8ab6cd40e27ba68c9a74c83",
-    "src/components/visualizer/pendolo/pendoloClockworkScene.ts": "30b41281fefa61a6decc4154de288ec376d883d2c8b826c53d211163ae62de14",
-    "src/components/visualizer/pendolo/pendoloClockworkWebGL.ts": "a0dbd5ca8311df27d362e74fffb8a53d5aeb3a6b292d43a42eb5d2df00533d30",
+    "src/components/visualizer/pendolo/pendoloClockworkScene.ts": "ff0748c679f15c085196b1eff3de8b3826e0e8a6ec443ac11fd4e27720310543",
+    "src/components/visualizer/pendolo/pendoloClockworkWebGL.ts": "4e3fd315e996041b5bc424abd74d6db102b71ebbcbf02eb735a091d41a2893ee",
     "src/components/visualizer/pendolo/pendoloColorRuns.ts": "1c5b5b3607e0702470a14d52be98990bc8ce47a15de9caaf06e5391e62b7ef5f",
-    "src/components/visualizer/pendolo/pendoloGeometry.ts": "896e277de978909cb46f9c1b53e91c6fff3158fbd6b599feeb54fc36c587d14d",
+    "src/components/visualizer/pendolo/pendoloDialProjection.ts": "44ec74dd8346c9d668485c56c06f81500583937bc550b082e92ee50f1e9b999c",
+    "src/components/visualizer/pendolo/pendoloGeometry.ts": "76c22844cda80ff59f4b6e0053504c071cc0614afe6550d710bfab2450338214",
     "src/components/visualizer/pendolo/pendoloMotionProfile.ts": "cf8cd1afcb0e9c22e8229fb405b8eccdf2da6042962943c2bc9f6bf01e9f1200",
-    "src/components/visualizer/pendolo/PendoloRotatingLine.tsx": "b3657b73759bd017d576187de05fc3562481454176a92c5f672bb6a87b8be7eb",
+    "src/components/visualizer/pendolo/pendoloParallax.ts": "da111fc9519c1ebaf16576640627e10105cf68edd21a61135697aa991204a39c",
+    "src/components/visualizer/pendolo/PendoloRotatingLine.tsx": "131fea3f8bde5d3942c70daff204acd7bff9212f0dbaa808c7cd6612f357cb84",
     "src/components/visualizer/pendolo/pendoloSubtitleTracks.ts": "197bf82eb05e44fd650c21242087a604781822d6bec6b9f8a9baa0624a09a909",
     "src/components/visualizer/pendolo/pendoloTextLayout.ts": "f4aab6b5f8edc823cffba77cd756eabaa41e8975c5cb4379d55347ad37772e8c",
     "src/components/visualizer/pendolo/pendoloTimeline.ts": "1eee502dd0a2f42da279195b3e4ba7e57b67448eedc2f1635117ec005f4240f6",
     "src/components/visualizer/pendolo/usePendoloBeatFx.ts": "37ae6e47a4f80714423bce0bf05046cd133f9c94a2b51389a17ee11e26eb2e5a",
-    "src/components/visualizer/pendolo/VisualizerPendolo.tsx": "4d8ec05a787230a8284351b9449ba71655af1fbd30645d94fb930cde5b520575",
+    "src/components/visualizer/pendolo/VisualizerPendolo.tsx": "350d9606b0e592e031832923870aa1158f9f30b172f8d8ac00b1ae94ac4be5bc",
+    "src/components/visualizer/pixi/bloomFilter.ts": "a33b0b20ef2f58207168a6a2d64cd1daa29ed0e5b99976036cda8c962f0a8a41",
     "src/components/visualizer/pixi/loadPixi.ts": "073a5283c7f013216aba65886edd351a1f18628a4c5c1c24e6e81f8834d22900",
     "src/components/visualizer/pixi/pixiDisplayResources.ts": "37d102244a5ad2301fa0dd34f9298f40640734f87eef0d4b190acfe82eb87d3b",
     "src/components/visualizer/pixi/pixiFilterPoolCompat.ts": "55e9bd58fd1ae43825d50794ff16733d9a888861535e20dfd52b2ed739bc699c",
@@ -3264,12 +3381,16 @@
     "src/components/visualizer/pixiFilterVertex.ts": "62e5153c73c290fc9431189ac05317ee040726f6901507d57e7f85a41b29e727",
     "src/components/visualizer/pixiSceneCache.ts": "c4f1730bd3367781573b2e8015295778a37e140c579966f1b17c426d6a155ac0",
     "src/components/visualizer/pixiSongSwap.ts": "2e160f7bdd3c2c13b2e85d054e183146e1fc595dcf26c9eab4662f6647f2c95d",
-    "src/components/visualizer/runtime.ts": "4055fca28b1bddc4522318ce53c2239c7e681e0d8b0b711b22b19cb7556c3d47",
+    "src/components/visualizer/preview/frozenPicture.ts": "8f123221ea664ad880ff06619274a7d12443b0ce4e581e09ce96cfb19faba5b7",
+    "src/components/visualizer/renderQuality/lyricRenderQualityPin.ts": "6f262c0904867db613b7507c11efba02f72ef4231336fae97259d30bd67614aa",
+    "src/components/visualizer/renderQuality/useLyricRenderQuality.ts": "d6216b28b304afc79efebcb176d6a3dc05415756d96ccf1e0a4c396e08e7c87f",
+    "src/components/visualizer/runtime.ts": "ad45607ae6d80d633286c78c99308972085e1286065c08b8acdcaa00533dd7ba",
     "src/components/visualizer/songHandover.ts": "b818d2a0db4aed3c8d73e31346e012f54c217a14dbd73e2e29257deb03597ba3",
     "src/components/visualizer/sonnet/sonnetLensFilter.ts": "c9557cdbfc2d85a32b919d0107ea0b6ae9906ad87f200c76250acec174ef474b",
     "src/components/visualizer/sonnet/sonnetMotion.ts": "45a699c600d9a38e0327179cd00eda1190409be0b699dcc04dc3eb191f630f41",
     "src/components/visualizer/sonnet/sonnetPostProcess.ts": "f4b29607b9547cff4b328c886494675bab4cb2e749ccec3a6d4ac9305a8c2d1f",
-    "src/components/visualizer/sonnet/sonnetPrintFilters.ts": "f04b60aef792fb6cccad1af35e5476a118d20e4e4be940b5480a113245eac34e",
+    "src/components/visualizer/sonnet/sonnetPrintFilters.ts": "484ef9b815a937d57a69bf1d8269fedc814dfdf5171be5a6aca5482fb49c0dcb",
+    "src/components/visualizer/still/VisualizerStill.tsx": "749f04809e95de7a6aaa11a145c8c535cdb4e364164c1ef40dd7988677e6aded",
     "src/components/visualizer/styleTransition/firstFrame.ts": "efe4d4c58162ac2262c26e9be22eef7982476c628562b96f41a09793a7502511",
     "src/components/visualizer/subtitleFontSizes.ts": "f7d548c2ee3718798145c096d71b82939e7010ca8515166cb3bae65a1db3d2d9",
     "src/components/visualizer/tempera/compositions/temperaApertureCompositions.ts": "1f551915f9935acdc7f1429d021cae5d8ddcb36c988ad859bb32f9343f59febc",
@@ -3287,73 +3408,86 @@
     "src/components/visualizer/tempera/compositions/temperaSparseCompositions.ts": "515982b85d2ec8d4e2dd0c760b898a56d7f86224d1c023fc2ff1182f1b273aa2",
     "src/components/visualizer/tempera/compositions/temperaSplitCompositions.ts": "d9a5054963ee139196358276e4accc3dd8bda8b65d07a6a32cc54a663912f8c6",
     "src/components/visualizer/tempera/compositions/temperaTerrainCompositions.ts": "0781763f5132db265ae852168a48b91a7ae0c7882a6f502edb90830caf881c78",
-    "src/components/visualizer/tempera/createTemperaPixiRuntime.ts": "bb71d142a0739e110adeba279ed1f72b2fc221491d66a69d8de2053b796082d1",
+    "src/components/visualizer/tempera/createTemperaPixiRuntime.ts": "2647451eb6de9c325732c01f9cd62a2d4cb0b130e5cdcf5d186b65b536ba8228",
     "src/components/visualizer/tempera/temperaBlocks.ts": "1da9b84e73ff5e1e6ff183d30a90602c7c80a54ef7bcdd3bfa9897e4170eee23",
     "src/components/visualizer/tempera/temperaCamera.ts": "1809de7f1c97fcadbebb70e953b7d6be5f2ba03b53998acba35b83d27e9a6cf5",
     "src/components/visualizer/tempera/temperaCompositions.ts": "cac0835c9db378433abd6de52f20f0161deba382b8b964ae9a7fae38199c1395",
     "src/components/visualizer/tempera/temperaCreditsLayer.ts": "6985ef9a70a4ada7d6f89f326a0821b0cb7a91bdfa31f4c44e8e549299d3c895",
     "src/components/visualizer/tempera/temperaCurves.ts": "cd99a41af6315c26e8b5b9153f62db789f4f99dbecd787314e3b1d15ad763895",
-    "src/components/visualizer/tempera/temperaDifferenceFilter.ts": "8186c0e6521caa73d3b7b50faae1ab8661e2732dd57fcda6836b902a3aa45bd1",
+    "src/components/visualizer/tempera/temperaDepth.ts": "ca7ea13a2839807a4c1f917341d59bf8e109283e3eaea6a47174b8e48435274c",
+    "src/components/visualizer/tempera/temperaDifferenceFilter.ts": "47fe1457479220dba6615af1d2be331b918a0cb7a31bbb882efd9327ae32bcf9",
     "src/components/visualizer/tempera/temperaEnterStyles.ts": "425d68e06795599cc5d9d6c19065d36e8832ad60fc1d7eec61be70d80c0b3f3e",
     "src/components/visualizer/tempera/temperaHatch.ts": "87651a4b19550f1fb5bcf040a71c5a1d4ab8e91d44d7be8bec5b2a6bfb78e8b8",
-    "src/components/visualizer/tempera/temperaImageLayer.ts": "373ccae7eff99d4ca1fddc8f3a4a8633d447e7bbb84b8d881b7e0058ba621098",
+    "src/components/visualizer/tempera/temperaImageLayer.ts": "a2734595a53ab50775af320901dd9d4bd8b9f610331a10bf08407794e8ed8051",
     "src/components/visualizer/tempera/temperaImageTextures.ts": "51ff4d9a23f38b196c5583722f65dd3c4b9639fba926d5cab81a7928684d7ea9",
+    "src/components/visualizer/tempera/temperaInkFlash.ts": "25c632fce90172a2c205c6c1645790884fb20d0065b8f90591b1b1d5c04d058e",
     "src/components/visualizer/tempera/temperaLayout.ts": "e29033ecfce244d61bca81b3e249f97238aa57c4f2fe161e82d2395c9f2eed04",
     "src/components/visualizer/tempera/temperaMeasure.ts": "55ce6d3389e1cb40f20029ac0a7736aa1081b2d2b08e036d72e59c05950c3169",
     "src/components/visualizer/tempera/temperaMotion.ts": "6ec03279608a7625fb999530eab2d443992a0ae076defa666bab322833aa93fc",
     "src/components/visualizer/tempera/temperaMotionEasing.ts": "5afddfe6fa1843c582d6547e2edebba74751e8f9d04e44c035af310887219e33",
     "src/components/visualizer/tempera/temperaOverlay.ts": "53a10c12d14548ab3ec782eb473b5aa5530735a7fc351997f213cd64b03a76bd",
-    "src/components/visualizer/tempera/temperaPalette.ts": "179aa111814273dd4ccff6e6911175755f44ad6c06df16f89c35fc27a6f07c24",
+    "src/components/visualizer/tempera/temperaPalette.ts": "ab14068b4e910797bb1aa8fec10fadce29ea5c95b54ffe5353ef3caaa6840abe",
     "src/components/visualizer/tempera/temperaProgram.ts": "0754f55d095bfa9e33db58fc5f85647374dd045316a0a4caa58876ce4ffe6b42",
     "src/components/visualizer/tempera/temperaRandom.ts": "99082be15e1edb2fa05a9dd7c24bc76e6ea66f33708ef7d3b666c1f266bb509b",
-    "src/components/visualizer/tempera/temperaSceneBuilder.ts": "3b0f52edc13b0d43e090e1a231e05365e0ba0f6c2b636fd86f31c345fda8374a",
+    "src/components/visualizer/tempera/temperaSceneBuilder.ts": "5f1c855a4f93761be1539a5bd81cb65d82b92a5cf5fb14ba51b7eef4f75a4848",
     "src/components/visualizer/tempera/temperaSceneFilters.ts": "9bdb208a365afbc3af10983155ed249cb9111e5546aed68ece5bf12efafce341",
     "src/components/visualizer/tempera/temperaSceneFrame.ts": "7529749475c747c8606281e762eae51bf6d887419a031b0ee466c8fdfa9a57b5",
-    "src/components/visualizer/tempera/temperaShapes.ts": "a5ca389c024e9f87cd2c14588cc5fc07cfb188e797e90a19c0640f760b43dfc7",
-    "src/components/visualizer/tempera/temperaShotFrame.ts": "9b9872459a443cad3676d4ee27ada2ec5d1e9a2b35a00b821a003e62f1d8f9da",
+    "src/components/visualizer/tempera/temperaShapes.ts": "73b51300aec84c21310aec0ff48960ce4da9e30fb4c11c223c39e65b9bd744a3",
+    "src/components/visualizer/tempera/temperaShotFrame.ts": "f4e8d387db7b028f0adf71b1a3cb353f6093ebdfb5088f0153a4743f7f3a817f",
     "src/components/visualizer/tempera/temperaShotProfiles.ts": "a1a88ee2a726ae1264574aa7df80197fb2e9db7b941391d214445acb4609fb32",
-    "src/components/visualizer/tempera/temperaTextView.ts": "0e2503685fe24017aca9d48fec1dd204006fb35d73d57b5d2c8e741d08e000c8",
+    "src/components/visualizer/tempera/temperaTextView.ts": "f78b2226b01c9691f1e469d69b9e81ba14c90a72290fccaa49794883b0e7a82c",
     "src/components/visualizer/tempera/temperaTransitions.ts": "dfb30f550937949e4c896c9370d0a10736b6ca3b3ff200ba4670e16e5ee00a2c",
     "src/components/visualizer/tempera/types.ts": "3793646ca33b7d8434d6187ed87c43afe2ce139a9078e04551aeab7ccb876a20",
-    "src/components/visualizer/tempera/VisualizerTempera.tsx": "7dcd311036e40ac58b6b84dd80c009af508e33bd72119a7ae2d27251970639d9",
-    "src/components/visualizer/textMeasureCache.ts": "6c08e5469611a06c97ffbebb8096d90935bdf963b769dbd7c534a215e1edcd82",
-    "src/components/visualizer/visualizerSeedHash.ts": "cdaeecf88ca1b762d3f4e57840835e2a367d6de1c2546fc7e530a931e60ee67f",
-    "src/components/visualizer/VisualizerSubtitleOverlay.tsx": "b7cff006a5baff68360aa35af01d5f0982f1d022fd1eb9351314e2fcb81e6426",
+    "src/components/visualizer/tempera/VisualizerTempera.tsx": "7542ecef9eb69e3c5bb17b49431935a9dbbf07f043f39ad54e1dc28274ae6dae",
+    "src/components/visualizer/tuningDefinition.ts": "b97676d551d0086a573952f0af3c1493ece230806566299eb8256c91fa0c743f",
+    "src/components/visualizer/visualizerSeedHash.ts": "c0979fdcaf18506f780f6ac8f0deb92942d19ae2f34892d1b3499210b1545bdc",
+    "src/components/visualizer/VisualizerSubtitleOverlay.tsx": "1b1b449a8cf522fe43880ade2a1e8fe9c5b479db6da419b691cc540bd2e152e6",
     "src/components/visualizer/wordColoring.ts": "8264e518c1278a63759f9ebd7a6e172da4fd908de1aaaa0510c1031cc12415e9",
     "src/hooks/useLucideIcons.ts": "c04d8fe34b2f24047fedc3fdf93668557c5230298948a58ef3d0ebcf1a398437",
     "src/hooks/useMediaQuery.ts": "4f3e03c52edc83d45b74a31d4735ec17ab392e2030f0de125f8af4a902238e87",
-    "src/hooks/usePlayerBottomBarBottomPx.ts": "df73ff176fedd2ea53063b6b05b32be15505902fa66fbf8b2360c9b33cc4a293",
-    "src/index.css": "27c21b486513e8e07f40c994a18695def0e964bceb313bb4546035fc285383b5",
+    "src/hooks/usePlayerBottomBarBottomPx.ts": "e2c915f1228506abecd901fea9135255d5f500ff9c58fad1c8769ca548a92583",
+    "src/index.css": "10c468d551b24de0e519353ba7c62e12988d08e56dc51f69727092c44c5eff1e",
     "src/services/baseThemes.ts": "405e1534b68d25d61bda6936a47e98581b369bfafc74d60a627fdc3a7e168e72",
-    "src/services/beatFx/beatEffects.ts": "88b6c4a6a415dba8fe6dd73367b9064f248b0c101129e85d7d589a3f95d9656b",
-    "src/services/beatFx/beatFxLive.ts": "74d8a492b0008f6bb9cba5388fa29d92a5d39eedeaf57fc8683e20ae01459c5a",
+    "src/services/beatFx/beatEffects.ts": "dd359367d26ba067a84c0017fbeb77460e3ae8f55ba9bfcb8e141539fc442c47",
+    "src/services/beatFx/beatFxLive.ts": "9be680d9d666abeb86a2bce5e5c8ba0151bc883fcb606b722203c7fbeeeeeba2",
     "src/services/beatFx/clock.ts": "606c1dd7c0072dfd5bb2fcc9f01b12f10958a5199ad9a01a674b45332ed18e4f",
-    "src/services/lucideIconResolver.ts": "96729bb239139b8f8dc9e92259b570406848b62f9b6e2511704b693033e59991",
+    "src/services/lucideIconResolver.ts": "675321425d26d367639eac5ec777b99819d953af550acbb95c10a25b8a6926b3",
     "src/stores/motionSignals.ts": "d51daf1b345401fb799fb5be33238cbe70d563582387c9764f6f2e35aa47fd42",
-    "src/stores/storagePrimitives.ts": "98571da9e3789e57f995ce793d0e45a55a4572a437166b02567162c29b12cbef",
-    "src/stores/usePlayerChromeSettingsStore.ts": "0c6b5c661d7c76279e5c8591c3d70d7c63919f5bfc68e823f3c78fa148677482",
-    "src/stores/useStatusMessageStore.ts": "035ec2410bed5342cbe62e1068dbf51640f1f91085e1412f3f317aebd260bd87",
-    "src/types.ts": "27e9dafb319bbdcf6b518cc7aaae06ef932f54c315742fa1c82cb612b79b8625",
-    "src/types/playerControlSlots.ts": "77dbea3247fbf587b41949c9fffe0794c877f5fd0a5d329af58082ffb58c4f68",
-    "src/utils/colorExtractor.ts": "0d0a89b78ca0fbd974bc40546d45583c860d12f398d3f31eb6b4dc477638b088",
+    "src/stores/storagePrimitives.ts": "099ba7c2a1089d03e617fc32075b81ddfac899a23352089bb8b7765c5f1d8360",
+    "src/stores/useBottomDockStore.ts": "0203d5e8a5de1032bc1ef31a2c8a016042a91a35d5cc719bfbb691daf2f9fb21",
+    "src/stores/usePlayerChromeSettingsStore.ts": "0c8fab6ea340172f0de8ee6ddbf5a15c8fd9c6dcc0934a80065630ca65b8db57",
+    "src/stores/useStatusMessageStore.ts": "accb0841af8e240d4dc256269e71477842369e9ed9f979281d47ebd5953f7273",
+    "src/types.ts": "c9b2a47c711e538a343dd326cb56857b9742db40f6f1de77fa72f8e7c85022b8",
+    "src/types/playerControlSlots.ts": "72ed933034c09bfef4caadf87bf58a5b782100ece488117c3e4f1d360c27f620",
+    "src/utils/colorExtractor.ts": "90e8208002afdd7bcd41b71c3fa28140b9142e535811dd0ed531decada970353",
+    "src/utils/colorMix.ts": "5e3b4696fec3d151522b7439e98c59f9ed296cd464e9c5b7d1b403c3b265dd31",
     "src/utils/colorPalette.ts": "c6b6324d1f09f007531a89513c6be7727378204a1bff6926b6c335d86cb67888",
     "src/utils/fontStacks.ts": "2f7e3f0a97e73fdc57e9a76a14f06a2cf94648737ae4b14670b00ff1282c702f",
+    "src/utils/frameRateLimiter.ts": "baf0dc7044b79070515aadbfa2910e35a27ef21fd89561a1568ae5962971ecc2",
+    "src/utils/glowBlurQuantize.ts": "71813bcb61cd010ee80e76697f4e767993d24107f83b0d1fce57b7afdf492ea2",
+    "src/utils/lyricRenderQuality.ts": "e294ced40dcff02fc3b0173747b6342cc04b3f9b82bb5a9b35d4595b82811c10",
     "src/utils/lyrics/alternateText.ts": "9eb306681021f599c6e010b4b07d8507b67adfae44ec4a6d1b6e6382b97c498f",
+    "src/utils/lyrics/estimatedLineTiming.ts": "dd8c92dd09ca259e9f5d96db4d4fd285da4227b52bdfdf2e32689fd0cbe91e1b",
     "src/utils/lyrics/graphemeTiming.ts": "76ca4929c7658486a793545114c249b5c7178d4ac6fa905a2d06b066576ede35",
-    "src/utils/lyrics/parserCore.ts": "175d281c93689be3df3983b4a85dab8253001e48570f8dbf7aecd183d23e2b4f",
+    "src/utils/lyrics/parserCore.ts": "e419cb41439aed5b0d7939ab6027b8f351857df1a390d08a68f30c50eaa0d76d",
     "src/utils/lyrics/renderHints.ts": "aca7b0f65815f24ecb3332a0215f3b5dfd80c8448f602c1c5bf8df650d855006",
+    "src/utils/lyrics/subtitleOverlayLayout.ts": "f992bcbee1f714e8cb89a75d12426e0d82188feb2942fa5360731d65a01aec61",
     "src/utils/lyrics/subtitleTrackStyle.ts": "eac619bc4085edfeee04369fbc6b7452fb2f64b4a86fe1e08deb935855839f66",
-    "src/utils/lyrics/wordSegmentation.ts": "28e4fa5f6e5dc500c06f50aa08d1565fe9cdde9bedc12dd94a47363a47029832",
-    "src/utils/playerBottomBarLayout.ts": "84bda796d294ba015265d9a267f8ca1b843d99e4171ce366f5480de31da6db79"
+    "src/utils/lyrics/textDirection.ts": "6be6388e42ce91fa7ef42e4729b903d9f08726208e1f41bd94d29576557bd14b",
+    "src/utils/lyrics/wordSegmentation.ts": "2cad89ab8c89d27e030d1af7745c7b08d6ce6982cec703d75eedaa8c0036fc76",
+    "src/utils/nativeBlurSupport.ts": "d9a6e0379ece5e3b275bd176905dc0d22475d714c515a318128e525806e67bd9",
+    "src/utils/oklab.ts": "48f371d77578f33c886756d0c3f0d69fb8bc64901579ebca98ff3dd0fc938bc5",
+    "src/utils/playerBottomBarLayout.ts": "43e28ff32d75777ff9a0c8de2fa48c0902f83bc2c58fe727445440ccd21e3263",
+    "src/utils/textMeasureCache.ts": "86ac04c59869322d760dfa8181ada8688e30efc34f6725b2fc788b1e7d348ee5"
   },
   "adapters": {
     "src/entry.tsx": "f4b1699e9e4e4470215c0589d59c1600370ed62fa3280575f8f9bf37ba8a2733",
-    "src/protocol.js": "d01d2b1a2d0fea94e57e0e7ffd967ed761a1c5290a64a4f8868b8f036b76f41b",
+    "src/protocol.js": "73172ce07a0c15bfbedd03f916c9a0c513af063d7cefafe92d91eb77ab4a18f6",
     "index.html": "1596a579130e7a1885be843db8b5920cfd8c22b196cc09c2aec3bb831b958c07",
-    "../../music-preference-values.js": "0ae7b19c05c7847c9b4c608305af916f4c32d055d3ef9016a9578d6bc5fcd59c",
+    "../../music-preference-values.js": "26f0d6396363f375e958937549158f5cdf1e3b899494a0dd5533985aa481abbe",
     "../reference/src/protocol.js": "99b64b48a761c0449bc0adc4a11c7273e76cf04b14b56ba523647f4da6e6f801"
   },
-  "buildScriptSha256": "4bb2c4935c8019bdc3e37fbe5c9aa6d4c1ec5d8af295810465c36f6b83b6eca4",
+  "buildScriptSha256": "c4912348f62a3f258489262dd5ca5e7ad57d4b7172b304b48f79c3be2ab7f4f5",
   "adaptations": [
     "Desktop cards retain all Tempera blocks, inversion, transitions and postprocessing; only background block opacity is reduced and vignette preserves input alpha.",
     "VisualizerShell resolves to the reference stage Shell: original classes, ref, opacity and font stack; the Folia app background, stage layers, player chrome and hotspots are not part of the stage.",
@@ -3362,17 +3496,22 @@
     "stores/useVisualizerSettingsStore is replaced by the upstream default settings (smart beat off); the Folia settings registry is not bundled.",
     "services/temperaLayerImages is replaced by an empty image pool (Folia stores user canvas images in IndexedDB).",
     "services/analysis/drumHits is replaced by a module reporting no drum hits (Lume has no separated drum stem); Pendolo beat effects use the smart beat path or stay idle.",
+    "services/analysis/vocalEnvelope is replaced by a module reporting no vocal envelope (Lume has no separated vocal stem); Nebbia rain-with-vocals falls back to band data.",
     "parserCore is reduced to INTERLUDE_FULL_TEXT, buildTimedWords (exact AST declarations) and isInterludeLine; line-timed words are marked estimated-from-line.",
     "The lyric theme is the upstream DEFAULT_THEME (secondary colour kept) with Lume lyric colour as primary and accent, karaoke colour, font family and animation intensity preferences, using the reference bundle mapping.",
     "Vite import.meta.glob for Cappella avatars and emoji is expanded at build time into static imports of the same files."
   ],
   "modeBytes": {
-    "cappella": 24492,
-    "diorama": 981826,
-    "pendolo": 74046,
-    "tempera": 9438
+    "cappella": 24590,
+    "diorama": 982487,
+    "pendolo": 92950,
+    "tempera": 7136,
+    "claddagh": 16733,
+    "nebbia": 176601,
+    "hanabi": 4146,
+    "still": 1737
   },
-  "javascriptBytes": 2570946,
+  "javascriptBytes": 3034574,
   "generated": [
     {
       "path": "assets/avatar10-JXEO3YT5.png",
@@ -3460,6 +3599,11 @@
       "sha256": "52c721eacb9eddf163fa1400845f4a8c061185c8ec461488a6736af01325bb34"
     },
     {
+      "path": "assets/nebbiaRaindrop-QVKH4ZYL.png",
+      "bytes": 33913,
+      "sha256": "a6123c516de0c93c6d6d7fde3a70294e9bc67a669c8d8a4b6fc72b98feb029bd"
+    },
+    {
       "path": "assets/normal1-YWFYBLQL.png",
       "bytes": 226498,
       "sha256": "4c187b4cc9d845505debff2cd8920f6f2ef2ccd6f38276c8257fb293a3460fe1"
@@ -3495,34 +3639,59 @@
       "sha256": "73875a9d190f9a0b4799af650cdbc2f53103baa59c78adf03aedd57b26dc5346"
     },
     {
-      "path": "chunks/BitmapFont-QWF5CB6T.js",
+      "path": "chunks/BitmapFont-ZZYB3PJU.js",
       "bytes": 261,
-      "sha256": "d88fac69779587685bcab3f875ce008846c8b671290e5943651c9c1cff0bd5f7"
+      "sha256": "43b5f932b77cde2b05e4f297add1ded356721b31d95b54241d9173676cde5c61"
     },
     {
-      "path": "chunks/browserAll-6DSHJ7XO.js",
+      "path": "chunks/browserAll-NOISPOUD.js",
       "bytes": 342,
-      "sha256": "0968e333d947b3879ed0ebfadcb35fd1726720332a58bc73260ca2e7e7cb05a1"
+      "sha256": "ff8d144fec03d254d712a9d2948e19b3dd6142d74d8702c05c3c480e58117ed2"
     },
     {
-      "path": "chunks/CanvasRenderer-MBZLVFXW.js",
+      "path": "chunks/CanvasRenderer-RJN3Q77A.js",
       "bytes": 293,
-      "sha256": "a50ee51082e2c80f697014d39e351c8d4639ef1c82719ff833f543918594fcb8"
+      "sha256": "cb27d8d97e5034afc4a3f41f60d952447c875c572fd4b8f64a219464cd20c880"
     },
     {
-      "path": "chunks/chunk-3NBCKSDF.js",
-      "bytes": 48498,
-      "sha256": "6d99f2d931b1b5dcb9cc8601e3f1b7f0080eb5491232e1667f3dec7a0a7af1dc"
+      "path": "chunks/chunk-2AHOAHHF.js",
+      "bytes": 34269,
+      "sha256": "1612747cd0faec726e4fd860bcb083ae14ede9a28f20574f2789c8129f2e4ff7"
     },
     {
-      "path": "chunks/chunk-5RJFZTKV.js",
-      "bytes": 282,
-      "sha256": "2b13c1960b7983a820d4af56560eb8a88c3e88f3f33b9ce16b6ff954608f38a2"
+      "path": "chunks/chunk-2PSFWU52.js",
+      "bytes": 1030,
+      "sha256": "52ea60d90bfa0b5c71f1bc4b8c922d77bd402f68e264021e9a37f1fef8e5fbf0"
     },
     {
-      "path": "chunks/chunk-5YVM6L77.js",
-      "bytes": 957,
-      "sha256": "0277181c7337bb9369394b0e989659da282edc6d293b271ad99256006cded4d0"
+      "path": "chunks/chunk-3ZBHP4OA.js",
+      "bytes": 72958,
+      "sha256": "a9d34ec60c0a50ac4909bf1583a982b9986997d776ed82450d320332c20c906b"
+    },
+    {
+      "path": "chunks/chunk-43V75NKC.js",
+      "bytes": 341,
+      "sha256": "16e409ab9ef0edf4823adaede5a582c0ffc201b6bd93cb3f0522edb5ee3a412b"
+    },
+    {
+      "path": "chunks/chunk-4N2CE5ZK.js",
+      "bytes": 528,
+      "sha256": "22a7d91bf561038b75017c43f7869d6d85fafb84d8b8baa3858c35e39bff616f"
+    },
+    {
+      "path": "chunks/chunk-4NO2BOEL.js",
+      "bytes": 6083,
+      "sha256": "9e6f279fbb7be3e6ebb834c1adaa9d1931743847d2055b5a8de89c5ffe87efcb"
+    },
+    {
+      "path": "chunks/chunk-7A4KDRVT.js",
+      "bytes": 48389,
+      "sha256": "ce81b176297f936b5b1c863c04ed6f0060ddd2be6c03e555205b6cc8319e122e"
+    },
+    {
+      "path": "chunks/chunk-7P4KCSBR.js",
+      "bytes": 1526,
+      "sha256": "afbfcff5d1efe6e469a782c1bf7ce3664ce303a6b13d3b004f647733246accf6"
     },
     {
       "path": "chunks/chunk-7SZRL6FY.js",
@@ -3530,154 +3699,214 @@
       "sha256": "adcdc9077e5b925090fd1f5edb50d5a1fda3e28574b2a0e2fa5ba2c8ea589ce1"
     },
     {
-      "path": "chunks/chunk-EGFERZQG.js",
-      "bytes": 44501,
-      "sha256": "93b42659782b5dfeb91425f2cdcd03e88c2ead06540ef751b1933befe04a2782"
+      "path": "chunks/chunk-A4TKJYGQ.js",
+      "bytes": 147414,
+      "sha256": "7af2c73f3aa6bf3867e63c534067b23033c576b0495bdbc7baef0210ea769481"
     },
     {
-      "path": "chunks/chunk-EGJLK3A3.js",
-      "bytes": 115,
-      "sha256": "6b25aba8019fd49c8164b6b3ed6068d25ac27378054776bd4bc5c5ae9fa63e09"
+      "path": "chunks/chunk-AFYFFHKL.js",
+      "bytes": 27450,
+      "sha256": "49db7da49d94599f5c4dc53dd85023bb8adb83854e0c34e1e0ef22f8dccd6425"
     },
     {
-      "path": "chunks/chunk-EMTOFVEC.js",
-      "bytes": 42721,
-      "sha256": "d86d7a9370dfff7c6b7de78dc5e54d00d3ddbb75b7ffd79baa9fe90c49806fd0"
+      "path": "chunks/chunk-AGMSKCMT.js",
+      "bytes": 48498,
+      "sha256": "2b978bbc9b504ddf9cb12295a414c7a028eba096ddce5e975eabb132fcde315b"
     },
     {
-      "path": "chunks/chunk-F4YEVE5S.js",
-      "bytes": 6083,
-      "sha256": "589c936d46231c028964550b6d78263daf547653ade9608a1eac48058463fabf"
+      "path": "chunks/chunk-AWOF623I.js",
+      "bytes": 693,
+      "sha256": "308b058ca4712233f2205237d7423559a242c52922268efc77ae31e8a18ca413"
     },
     {
-      "path": "chunks/chunk-FD4HJ7F5.js",
-      "bytes": 341,
-      "sha256": "44e3eade31df61ee33ea33d36ed85a676d59069d07b48ae3d2558ab7c218ae19"
+      "path": "chunks/chunk-B3R2N7WE.js",
+      "bytes": 282,
+      "sha256": "91d53e149e826e5617f09b2a055a867fe490073ee3410f95021ffebd65edf6b3"
     },
     {
-      "path": "chunks/chunk-JJAHPORY.js",
-      "bytes": 27449,
-      "sha256": "13f68d7f9f950b986ebef59635f774c2561268ab272908434ab41fc55f4a8a47"
+      "path": "chunks/chunk-B5RS4J54.js",
+      "bytes": 1787,
+      "sha256": "5271b23b95b7c19ca67377cdcb2129f36a4317fcf2f763c8cb0e0dcd4b68cad3"
     },
     {
-      "path": "chunks/chunk-KJJCTFSW.js",
-      "bytes": 1712,
-      "sha256": "39024f96d281ccf1f378d96207f6281767892306b57f5ebe77ee224614aed66c"
+      "path": "chunks/chunk-C3K5LJ23.js",
+      "bytes": 27438,
+      "sha256": "bf4bc2b18dafb9f3d60341f6940ddea066bcdcf3e883c73692d7eb4d9af305e8"
     },
     {
-      "path": "chunks/chunk-MHP3UX5R.js",
-      "bytes": 4578,
-      "sha256": "791fa2870feb6ab555c50bfdc8377ef9c56a3bef10ca6abea8f60beee4e01e82"
+      "path": "chunks/chunk-CMRSOZKV.js",
+      "bytes": 44588,
+      "sha256": "d2d75433aeb069280b18a8f0ec5ebf759e08d3c3f2b11c8d1ce59513d4145326"
     },
     {
-      "path": "chunks/chunk-NMOTCYKD.js",
-      "bytes": 3736,
-      "sha256": "9f48aaa30d7e77b648fd2ccc36b28eb01c5fc69534b9ac32ca184ca8da10fd19"
-    },
-    {
-      "path": "chunks/chunk-OMVOYRXO.js",
-      "bytes": 34269,
-      "sha256": "2ba55927f155e6fc1d9b1d244dbfe01d8a7ebc21c72324cdf67ec0e42cbc09c6"
-    },
-    {
-      "path": "chunks/chunk-OUMS4UDV.js",
+      "path": "chunks/chunk-E7FRFGJL.js",
       "bytes": 40024,
-      "sha256": "25b33598dfb6f468f1cf703e50697f13cc47ed1132ab447f26801b0257ecead2"
+      "sha256": "2956d6bef9203a4c7ce218d60f664e69662998012b5f2f084accb4d568d5ce90"
     },
     {
-      "path": "chunks/chunk-OYIED2Y7.js",
-      "bytes": 1311,
-      "sha256": "2ba03360222d4f5528621211f8bc858cd5522c5b8d88643c022928fde5ed0c98"
-    },
-    {
-      "path": "chunks/chunk-QBF72ZTP.js",
-      "bytes": 1104,
-      "sha256": "2f807beb80556105dca10e885f7c708a2abd3421a239a7aac9a097c5f35926ba"
-    },
-    {
-      "path": "chunks/chunk-REZHPUD7.js",
+      "path": "chunks/chunk-EXUQ7PEO.js",
       "bytes": 68981,
       "sha256": "9766cb49f3d7dac5d76b26ab567cb9861ccc78f932cf79cd0ffc8b7a039c78c6"
     },
     {
-      "path": "chunks/chunk-S22N4OD2.js",
-      "bytes": 72958,
-      "sha256": "4b3b1ebab9f85a410e05ed3e23c153ae13dec74ec497d1eadb287aaa63a8bbd4"
+      "path": "chunks/chunk-FDI5KMQJ.js",
+      "bytes": 1745,
+      "sha256": "4046b6b89d2afe711f8eef043c9b06e75889b6b2221e8dadde103c3a1ea29663"
     },
     {
-      "path": "chunks/chunk-SIBLIYBG.js",
-      "bytes": 2744,
-      "sha256": "bef5dd54260249a63b2ddcb0bb2de6f320a6dce14a38a606ac5c8e257d30362e"
+      "path": "chunks/chunk-GRUCC7Q5.js",
+      "bytes": 626,
+      "sha256": "3b9705116f458000a39e9c4bab9f0702df718a5143c86e847df7bf8fd21a5d9f"
     },
     {
-      "path": "chunks/chunk-T5EG6S53.js",
-      "bytes": 56130,
-      "sha256": "dd936c0fc10e9a643d16f82ec4250ace8c8b2a6a0794794c7263cdc36c07204f"
+      "path": "chunks/chunk-I2PHFL6X.js",
+      "bytes": 7959,
+      "sha256": "eec9a7fc4d65e1d1443eaf4f46b3074d9d3a7f9b75c99b93cac9efcbb7a55452"
     },
     {
-      "path": "chunks/chunk-TAKQXP43.js",
+      "path": "chunks/chunk-IRAT7DBN.js",
       "bytes": 11137,
-      "sha256": "9033b6295d3519752c73d1bf3563fb446f2c10fbf9146711d7189a1ca0b58085"
+      "sha256": "c4e26b148abdacba2a091b1e4eb92a7ff76a0105bf6baf5b502ed9522fb5192f"
     },
     {
-      "path": "chunks/chunk-URL3VVZU.js",
-      "bytes": 27450,
-      "sha256": "e1b648f42a1a09228d73fba273b6b67704f2555ee985e126abea0aa9465332c6"
+      "path": "chunks/chunk-L2MAPJ7I.js",
+      "bytes": 15574,
+      "sha256": "e0768460acb8096bb8f37919c092a92a727dd7f9753ead5f2148f136c584c1d0"
     },
     {
-      "path": "chunks/chunk-WMNTCC73.js",
-      "bytes": 27438,
-      "sha256": "f3cc455b2cf028e1cc1fde2e22aca77751bfb88f955fb0003d09b344591932da"
-    },
-    {
-      "path": "chunks/chunk-XIKULS7Z.js",
-      "bytes": 10160,
-      "sha256": "310ec38ccf2c5deed60d8d9cfe316b86321cfb1f4690653c9797171609c62010"
-    },
-    {
-      "path": "chunks/chunk-XYAZJ4V4.js",
-      "bytes": 59832,
-      "sha256": "82e1c54c1e0ca269aae4facae27975c3e88ef80c0fa46d54db7209bdeb9d60ba"
-    },
-    {
-      "path": "chunks/chunk-YDIERZA2.js",
-      "bytes": 144981,
-      "sha256": "78c065b6ea434cc5ddb2ea3d5a4273d1876bfd3f46287f71f707426cb4b07024"
-    },
-    {
-      "path": "chunks/chunk-ZW3R2KL5.js",
+      "path": "chunks/chunk-LQIQQZXQ.js",
       "bytes": 43711,
-      "sha256": "8e9a557f8f181c9e1b07235ae296bb11915c5b24712d1486fb5ae07e361329e4"
+      "sha256": "331548e5fc8f09f9777074fbadcc0a1c7ca4da577029cfb25284641824c64ad7"
     },
     {
-      "path": "chunks/createTemperaPixiRuntime-IXSBUUGU.js",
-      "bytes": 113002,
-      "sha256": "40d77326bb35eaefde296ecd73406d8a3774d2d7c24d2032359b617039964f02"
+      "path": "chunks/chunk-LVSJTTU6.js",
+      "bytes": 516,
+      "sha256": "d9253fd8dac77857061f30bf14a7cb019076f21828e3485cbc01cf3aa06525c7"
     },
     {
-      "path": "chunks/lib-RD6XUJAT.js",
+      "path": "chunks/chunk-MK3P5WJB.js",
+      "bytes": 1612,
+      "sha256": "9c1b9b25995126b45df9be68a7f6905ead17eb99fdab42a725ad073e0e9d39eb"
+    },
+    {
+      "path": "chunks/chunk-NFSNFC5X.js",
+      "bytes": 661,
+      "sha256": "849608fed811efddd8482b3b7bf978c11a3663bef5d7e5c6ae3f48d4fbb1ae50"
+    },
+    {
+      "path": "chunks/chunk-PMYSPBPV.js",
+      "bytes": 1581,
+      "sha256": "d24516ce80f7b1e0fa454822f1fc9903620feed319c0d1411218434fa1ff69c1"
+    },
+    {
+      "path": "chunks/chunk-PZFIIDQ5.js",
+      "bytes": 1180,
+      "sha256": "b4b328976583267a6913c97674e324af8046bba7247f4ad4b62f021f4ea16a7f"
+    },
+    {
+      "path": "chunks/chunk-QQEOP4KP.js",
+      "bytes": 11158,
+      "sha256": "62194067c9407806889c8d898aa0faefead56b4cc1c489919bc70ed7babaf853"
+    },
+    {
+      "path": "chunks/chunk-QYRXRDRJ.js",
+      "bytes": 311,
+      "sha256": "7e33a5edc30ebbb44f159640a1ba6c1ee542c250ac4d6700814ba3da1042d063"
+    },
+    {
+      "path": "chunks/chunk-SPBKEU7V.js",
+      "bytes": 1104,
+      "sha256": "1a7a641c9269471c27f17827727779164d26163e93f87f6e6bd09a77c841964b"
+    },
+    {
+      "path": "chunks/chunk-U55FSO66.js",
+      "bytes": 99,
+      "sha256": "a927afa3ab9ea87be4a3f9ecd467e746661b4a12c99b8bc6eaeb7628573fd347"
+    },
+    {
+      "path": "chunks/chunk-UEUO2OGN.js",
+      "bytes": 236,
+      "sha256": "af97178971d57b81a6b3738e61aac49720699470f37a236812691a4f256d85e5"
+    },
+    {
+      "path": "chunks/chunk-UPV426FY.js",
+      "bytes": 56130,
+      "sha256": "a8e229848746855ebe9f34243878fa24b4dd97e90e648f1e3a709c428e239719"
+    },
+    {
+      "path": "chunks/chunk-VTE5HMNZ.js",
+      "bytes": 115,
+      "sha256": "f44a44b06e0fb28db2a1e4654e9b4bccf1b378660e3131280deaf9550af80ef3"
+    },
+    {
+      "path": "chunks/chunk-X5IFYANP.js",
+      "bytes": 4615,
+      "sha256": "09b48651c5ff77063d8944efb943704f7d2251dccda8f04709ecec6c4602c707"
+    },
+    {
+      "path": "chunks/chunk-XBDQ7YXK.js",
+      "bytes": 59832,
+      "sha256": "8c579c5ce6ae2a4dfedd9c9d44c5e2ffd828617a1f9dd2648c9c3085db840099"
+    },
+    {
+      "path": "chunks/chunk-YHIQNM4K.js",
+      "bytes": 1776,
+      "sha256": "0348cca969a95dc1aa0dc7864c4e2e94aa1704fb3f503aff8ece985c8e984ccc"
+    },
+    {
+      "path": "chunks/chunk-YRPFHNEH.js",
+      "bytes": 31,
+      "sha256": "d6b07eeaa4c6ce6b66bb8df3837b8de39e21425a8244d6ed15b5648683c5eb03"
+    },
+    {
+      "path": "chunks/chunk-ZKE4UKTI.js",
+      "bytes": 42721,
+      "sha256": "93d727a5047385e3ce7d675d0559b39400730e1e13e794eb7d1deb99df791b8a"
+    },
+    {
+      "path": "chunks/chunk-ZMNDXWMO.js",
+      "bytes": 1583,
+      "sha256": "a91532d830686edb363ee45cf734755654b73b97d6bf28d738d44f0b05ac6f24"
+    },
+    {
+      "path": "chunks/chunk-ZTUBPWMH.js",
+      "bytes": 26553,
+      "sha256": "b801ceab9b1197afa6a99682c1a5c96d9dc45318fce12fbacb75edd7687f6ad4"
+    },
+    {
+      "path": "chunks/createHanabiPixiRuntime-YOG7YDWN.js",
+      "bytes": 160261,
+      "sha256": "97a2b9d5837bd51523889aa943f19393b3cd77d0c11d5d17e321cacd922adc08"
+    },
+    {
+      "path": "chunks/createTemperaPixiRuntime-AQDMG7GZ.js",
+      "bytes": 117804,
+      "sha256": "8261994c1e39f7a262d5f22ddccabb0c8dbb50c8575d2d67491aae9021601145"
+    },
+    {
+      "path": "chunks/lib-2IBEBECR.js",
       "bytes": 360988,
-      "sha256": "a1b67a55b25fb272ebb1c0564abda5b9337cc8a4a3a9c40417ac824d43451bae"
+      "sha256": "7539083925988fc582a9563d044efd6a46ec5bf3fa6d65088abb1dddc1e6bb30"
     },
     {
-      "path": "chunks/WebGLRenderer-NUOLIFWE.js",
+      "path": "chunks/WebGLRenderer-W4DUYWKK.js",
       "bytes": 237,
-      "sha256": "86bb48ee943f97323d150140029f303f684f6a109525f062850a7c7ab051b921"
+      "sha256": "70b2acdd9005176b8ed453c4b84c024a27e12ff036e1ddd2e270f379076cd502"
     },
     {
-      "path": "chunks/WebGPURenderer-7F4J5VTZ.js",
+      "path": "chunks/WebGPURenderer-NMWIQL6R.js",
       "bytes": 265,
-      "sha256": "b39539496b35196e828ed3ac247e8f185655cfeb380aebc5a4f8900bed1c98f9"
+      "sha256": "027dfc1514827c15a65ee9fe436d9cc1ee4ca0112d7da4df444476207bb025f6"
     },
     {
-      "path": "chunks/webworkerAll-5FCE2WRY.js",
+      "path": "chunks/webworkerAll-LH4A3GRH.js",
       "bytes": 197,
-      "sha256": "9eab931c852746d7424474fed73de39ca6db56d342616a466669fa8c885d7228"
+      "sha256": "3fc8173cebace5b687b3eba31b3234f792d0c6c88ca1d85558651eb3dcd42ee2"
     },
     {
       "path": "entry.js",
-      "bytes": 221751,
-      "sha256": "915f76c9bef74be776d55899b2f77f1fdae92b0eef880087c3d1395091484b5b"
+      "bytes": 222096,
+      "sha256": "caddc0e7f673a70e86e1678720c6ee654cde591de45625a00d40e96a33c9c51f"
     },
     {
       "path": "licenses/@chenglou/pretext/LICENSE",
@@ -3806,33 +4035,53 @@
     },
     {
       "path": "mode-cappella.js",
-      "bytes": 24492,
-      "sha256": "4389ac10be6e6dc98952d7909f52b19a565f11ce2b5593240e4b0e48fd7bc856"
+      "bytes": 24590,
+      "sha256": "da7308afd773c3754173f4506a3b2946ce3178cc04ac3be4af857f477442cb96"
+    },
+    {
+      "path": "mode-claddagh.js",
+      "bytes": 16733,
+      "sha256": "57ac33ede78a8d581ad39547d0cf23b870c6ba61b4fd1e572f2eb0fd70707954"
     },
     {
       "path": "mode-diorama.js",
-      "bytes": 981826,
-      "sha256": "bea90b15d14834bc0fccef39dddf88f54b0bb47fdc4245eecfd91c39eb47daa3"
+      "bytes": 982487,
+      "sha256": "b192a79e0cbcd6d8887121ce5051af120833f04dceac72d7be9d6e86d3387af9"
+    },
+    {
+      "path": "mode-hanabi.js",
+      "bytes": 4146,
+      "sha256": "b0938e10e82db763f46722693400069e71271917235e32589c8b1e15dff6bedd"
+    },
+    {
+      "path": "mode-nebbia.js",
+      "bytes": 176601,
+      "sha256": "2392180f342b575dc7abc05cbb146c0cb23dca5142fcbb70e9cb180c393910b7"
     },
     {
       "path": "mode-pendolo.js",
-      "bytes": 74046,
-      "sha256": "d97fedd48589a560cbf2c0522c898ef5760bc295ea0bfdaac73fd6c907b8f4d4"
+      "bytes": 92950,
+      "sha256": "1b655339c88acd0236b638291b8d7a2e62f9e8bb981f408703f4c7c6e1f82a3a"
+    },
+    {
+      "path": "mode-still.js",
+      "bytes": 1737,
+      "sha256": "c16c0e8cd825ff673fe5fbcff5614dba167dee5dca6553f0094e0e685afcac74"
     },
     {
       "path": "mode-tempera.js",
-      "bytes": 9438,
-      "sha256": "7e40bbe6480dd4fd8a9d73f3d1ec941c50812da0863dcfd0de725af5c718c1be"
+      "bytes": 7136,
+      "sha256": "86cbe89fc61493a18fa993a147dd9e36a1cb1cccc424da69c743e150ca182adf"
     },
     {
       "path": "reference.css",
-      "bytes": 22227,
-      "sha256": "ab76af33c6e5f70ff1ccc04a556a8e2f8ae693b586e07456b0844b2b9a8e559b"
+      "bytes": 25236,
+      "sha256": "84000e5fe7ab10cc11803d53e367e2cafa454d98c09c64761763d227d60bf3cb"
     },
     {
       "path": "source/generated/defaults.ts",
-      "bytes": 1055,
-      "sha256": "7cf4a44f6d5703928a40db59ae58a9e6da91a4600880531394a6c5df89c8f6f6"
+      "bytes": 1023,
+      "sha256": "18b947c83bc7f4a33b0cf38d324564be71950a019d21afe1c151d5eb9aa25c42"
     },
     {
       "path": "source/generated/drum-hits.ts",
@@ -3846,18 +4095,18 @@
     },
     {
       "path": "source/generated/modes.ts",
-      "bytes": 542,
-      "sha256": "d00fe45ed9abe17a37a0f4923a391e90f262cb43303436e54ec25f6983e7f3e0"
+      "bytes": 921,
+      "sha256": "9000cf43849c75355ab517a68a215781584dac403fdfcb654e5948d532107136"
     },
     {
       "path": "source/generated/parser.ts",
-      "bytes": 2179,
-      "sha256": "ee3c36e75ad1fa53e07b846e1786536b012fc5a33541badb2670069b78a32ace"
+      "bytes": 2397,
+      "sha256": "a9f0f1cc5067e9a97f091ad0b3e2460dd0ebe1082693ae1042b62ce6eff989ed"
     },
     {
       "path": "source/generated/preference-theme.ts",
-      "bytes": 1679,
-      "sha256": "59d12fdb7f0bb77d66880815079a745f628d16cb5748e1fd75a6ead138657154"
+      "bytes": 1700,
+      "sha256": "b2084eae92983ecf19f2127950e921e9a5f59fa633b2fe37836fb8a2d99f883b"
     },
     {
       "path": "source/generated/tempera-images.ts",
@@ -3866,8 +4115,13 @@
     },
     {
       "path": "source/generated/visualizer-settings.ts",
-      "bytes": 442,
-      "sha256": "07c9a30d410326398992bea7c0b713bd9ea583d9eae21aaa04e1e0af7ce28040"
+      "bytes": 903,
+      "sha256": "d19ec781d45657f8afc194ac5246df1a34356924620ab6da6057deea5d1b8070"
+    },
+    {
+      "path": "source/generated/vocal-envelope.ts",
+      "bytes": 534,
+      "sha256": "3a76f8923875c00087710020c3502950f106f7e763c5f21e7b986c0082ab130f"
     },
     {
       "path": "source/upstream/src/components/floating-player/PlayerBottomBarLayoutContext.ts",
@@ -3881,8 +4135,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/cappella/cappellaBubbleMetrics.ts",
-      "bytes": 4750,
-      "sha256": "c9f4e64d900e8232b7d270502fecb9a0e35102ddab4e6a3b5462340478bb602d"
+      "bytes": 4762,
+      "sha256": "71d6603293e9810eff8fffcacba45426656d9896cef7767dfb4506263faad2b5"
     },
     {
       "path": "source/upstream/src/components/visualizer/cappella/CappellaBubbleParts.tsx",
@@ -3901,13 +4155,13 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/cappella/cappellaMessageLayout.ts",
-      "bytes": 6806,
-      "sha256": "8d167ee50cdde2b76499f94485e0a3bd77ba6d62eae0989719dbd16a49eab105"
+      "bytes": 6818,
+      "sha256": "ad5b58eceb503adc98d28f2b8b7e251be997d7bbee554d39181295ad868a80bd"
     },
     {
       "path": "source/upstream/src/components/visualizer/cappella/CappellaMessageRow.tsx",
-      "bytes": 17271,
-      "sha256": "377c933af7f5ada461486443ddcf154110f3b8f39de6fd47a99bed5ef875ab81"
+      "bytes": 17219,
+      "sha256": "caee8d86fd6d8f036ca6499fb596d89a11058d60a75f5dd8edf50c1dd2584d64"
     },
     {
       "path": "source/upstream/src/components/visualizer/cappella/cappellaMessages.ts",
@@ -3936,13 +4190,33 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/cappella/VisualizerCappella.tsx",
-      "bytes": 10491,
-      "sha256": "1568abfb380d9ccbb9ab34671c0c13575309af6603f08ba31b3ec2f3e564e7b8"
+      "bytes": 10391,
+      "sha256": "c10f8914a58e46304d20abb2c8cb4783777f1f8a3418a833f1466b61cb9ff1bd"
     },
     {
-      "path": "source/upstream/src/components/visualizer/colorMix.ts",
-      "bytes": 4013,
-      "sha256": "8267b4a6f525c0305048eac42a88316069a58623da1b85bd5858d2f61782997e"
+      "path": "source/upstream/src/components/visualizer/claddagh/claddaghGlow.ts",
+      "bytes": 1887,
+      "sha256": "543368acf606c7fc7acdc698b54563eeade1beddee5e596d6944abc9db65bdf4"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/claddagh/claddaghLayout.ts",
+      "bytes": 4143,
+      "sha256": "9197de57ed7e611c7fa8534f9f7617799b3c4ad1a1b65c9b2a81221c0499f0b4"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/claddagh/CladdaghRingLine.tsx",
+      "bytes": 35272,
+      "sha256": "83b8696b5a40f926991a45afabf2a895f1eb2511f753bbc4e9add059ef1b5435"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/claddagh/claddaghTimeline.ts",
+      "bytes": 7831,
+      "sha256": "5644935db8e637784b6fde640cecb85299f5015b40ed507a017aff38255d9ae4"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/claddagh/VisualizerCladdagh.tsx",
+      "bytes": 16083,
+      "sha256": "1d21b5cbbf91ccd75bd686ea85e431724f5a1e3bd6234d9383ecd6e20f7a78cf"
     },
     {
       "path": "source/upstream/src/components/visualizer/diorama/cameraPath.ts",
@@ -3951,8 +4225,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/diorama/CameraRig.tsx",
-      "bytes": 24333,
-      "sha256": "86d9fd1e5ef829b62650cec6c5fb7eb5a9db8154b75d9fcab6caea515fc448f4"
+      "bytes": 24661,
+      "sha256": "bd035a035b24e0f9191790f4055b401bc9258687d4fa7545b338f727ce86076b"
     },
     {
       "path": "source/upstream/src/components/visualizer/diorama/DioramaActiveUnitPlanes.tsx",
@@ -4031,8 +4305,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/diorama/dioramaSceneLayout.ts",
-      "bytes": 10234,
-      "sha256": "e4bc621e11dd034f382d8b795521de57481e10484ce060cb0ee2b08cdcb4e219"
+      "bytes": 10557,
+      "sha256": "1d0ef0ee78535071b4d913a8e7cbb9e72ebb6822aec9b6f523c68b2920379338"
     },
     {
       "path": "source/upstream/src/components/visualizer/diorama/dioramaSceneTypes.ts",
@@ -4061,43 +4335,553 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/diorama/VisualizerDiorama.tsx",
-      "bytes": 34434,
-      "sha256": "cacea61225c29667f4b4e7b79a2fbbf0ef129b4438c439bdb7428cc25e62f532"
+      "bytes": 35582,
+      "sha256": "0a4475f4a3e74303a58ed329fd3c5d280aa08eecf7928a0fef1e73a3b513bc22"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/catalog.ts",
+      "bytes": 41686,
+      "sha256": "1173d4e8481cadf50045307f46cd097e6d4225b9e183b5978e0497d8ab071fd2"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/collage/collagePainters.ts",
+      "bytes": 27927,
+      "sha256": "1c2551fc3e073cc364d9190affe49d9aa32bee1b266b07b30f4ff65974414bc8"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/collage/collagePlan.ts",
+      "bytes": 29824,
+      "sha256": "b7f5e3f72c263c6534c595f82aa04c776c19a71c551c0d28e31d90eccac8643f"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/collage/collageViews.ts",
+      "bytes": 19649,
+      "sha256": "f2bdd7a59dc48ce377b94c1c049da91c26b4686fea5aaed09bbd71b2484d7bab"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/collage/unitCollage.ts",
+      "bytes": 3761,
+      "sha256": "248f5bb116b19562f09cf03a998afac1c49b5bb257352c28754eed00a3737b62"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/color.ts",
+      "bytes": 13304,
+      "sha256": "d339ca2c244cb86da004e3bc02ff28031822c84f3fd8cf34d5254a14546039fd"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/createHanabiPixiRuntime.ts",
+      "bytes": 29226,
+      "sha256": "002f86ec4d711cbb9a143f5d66470b4847a47df40bcd4bdeeeec5daf841ef466"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/credits.ts",
+      "bytes": 11429,
+      "sha256": "6cbd470e80ed1ce1b840f9ee16923d4f21d4ba5856f3861a937f0960b2a29a03"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiBeatFx.ts",
+      "bytes": 5501,
+      "sha256": "d9ff5593d0d8252ec2bd7d273b23e236f7233e5a91f93c7f97e2a9a6dedba0be"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiCreditsLayer.ts",
+      "bytes": 4305,
+      "sha256": "0bf88e5a8002357d05a842c6a5c13b609f9b54eaa70534c6bfcc6ee3116d3cd2"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiProgram.ts",
+      "bytes": 10693,
+      "sha256": "b083abf97ef9343fe41e885db43e91e2db121ca4f2edcce91a9c886ba96de168"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiRandom.ts",
+      "bytes": 460,
+      "sha256": "1cd1773823732a4eb5783fbce26457088a3d6d8e63d3bb55b1a939676c61d03d"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiSceneEntry.ts",
+      "bytes": 6216,
+      "sha256": "abfd16a25ed0cb2a7c621da54fe5a716ba6c9e5b97f7eeca6d2d294ca9dfb3e5"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiSceneFrames.ts",
+      "bytes": 4207,
+      "sha256": "73fa0281a63810b7a563d54d2eecc3686273b82a279d9bfae5db9825a919aa2e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiScreenBloom.ts",
+      "bytes": 3223,
+      "sha256": "faa2ee4246bac37042912e024fac2ba574435887f9f808a6cc112706619a470b"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiSky.ts",
+      "bytes": 3895,
+      "sha256": "66058e919fd5b2de04b062e6d5a5cc4c88bfc4b472188469fc97b9d1f2a3160c"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiTransitions.ts",
+      "bytes": 5834,
+      "sha256": "db8df523a65ecd02fd6b84983fb6325ea48b5ed58bcd90c7c1ef1f5de3161acd"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/hanabiTuning.ts",
+      "bytes": 6815,
+      "sha256": "3662def947be21a5aea8793e54fee4223befd6c4404b95d9514554ad5e2a792d"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/ambient.ts",
+      "bytes": 13740,
+      "sha256": "9b4346c7963ca2798faf80492b9b0a58cc03f0c49002a240aac336d082d7087e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/burstPlan.ts",
+      "bytes": 37785,
+      "sha256": "152d2f2fbd30606a16b4d20f421263ed0c3eaef25592a12c2987f2d398d56842"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/fireworks.ts",
+      "bytes": 5045,
+      "sha256": "325291d8e869b293b7833b818a9e18cc8c9dd902f9d9c96237b2263275d45d3e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/glow.ts",
+      "bytes": 2225,
+      "sha256": "23b71a66baa9086fe706da0e6e986a362930f9b33af683acd4e12a428bc24321"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/mgMath.ts",
+      "bytes": 3562,
+      "sha256": "b4c35beb71aed5ed5c8244a7d740c88bbfd813ab3a69167de57c29630072e9a2"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/ornamentKit.ts",
+      "bytes": 10668,
+      "sha256": "807d8c817e95d236b7454ea8c5094be8ffc99d4229c62a615b1ed96d78241247"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/ornamentLines.ts",
+      "bytes": 17691,
+      "sha256": "cea295773e893d8b941f2b87778ec8524d6e904f450233835125df218824397a"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/ornamentParticles.ts",
+      "bytes": 26741,
+      "sha256": "c794b9c6f72db83f1bcdd0d861a1dfb101cf4db5aadeffdfdb1343d32ed4ee72"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/ornaments.ts",
+      "bytes": 2502,
+      "sha256": "b0f2edbbae6fbb73eecc36de33994e7bc363fcb38c83293bf05b68472e29b60c"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/ornamentShapes.ts",
+      "bytes": 30023,
+      "sha256": "5074ecad98a79881e17e78eb2f9e1f437f33e82b72be8a922b1773e26673a808"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/mg/textures.ts",
+      "bytes": 6426,
+      "sha256": "c3830fdaf280e34b9d947a1e04f0191dd15ffa8a8756d90b19df6f2171f4fa0f"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/overlay.ts",
+      "bytes": 3348,
+      "sha256": "5ee10a21ad1131bf45b0da1d443db0ae5cfa763f76a34fc2577a6f84903af329"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/program.ts",
+      "bytes": 15725,
+      "sha256": "adc55aa1aa17e700a9d2dbff8fef18f47704efe5c239501601cdf117acaa4c67"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/scene.ts",
+      "bytes": 37937,
+      "sha256": "e871506dd2e9e4cd99f6910848a7292200ace2ee1a84cc6f1515deab6c9e2590"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/text/animations.ts",
+      "bytes": 27381,
+      "sha256": "489b9044a3ead0d722fa677064717100be36e9e03e175b04166c9ce1126b2120"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/text/blocks.ts",
+      "bytes": 32059,
+      "sha256": "027ac7909884a96368f5ef3c5df12ac378259803f8b107f0c9bdbf7271f63cae"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/text/glyphs.ts",
+      "bytes": 12710,
+      "sha256": "6a6c1d1355156f4e625bbf3e894f179aac90463498cb4e844a376141ed4ec73e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/text/layout.ts",
+      "bytes": 30031,
+      "sha256": "0321648b8031ce6cec8d987614846bb2ddef44504553a3d0fc6ad1e79a6bce2e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/text/lyricText.ts",
+      "bytes": 32790,
+      "sha256": "79ca0cb22fae804036d92d95d610457c18bd751e54a3e23073ba2315c4a75eee"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/timeline.ts",
+      "bytes": 15402,
+      "sha256": "808ccef7332ab3340b3a3b00c949d798e0adb03ccd4f7da003b000a56d6e5cb0"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/types.ts",
+      "bytes": 19427,
+      "sha256": "fd212a0d80f278e076a36cc666c47fe323a7876b68399f57a5ae6dcc2b3fccd3"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/hanabi/VisualizerHanabi.tsx",
+      "bytes": 10059,
+      "sha256": "bb77830d8ae76ef5f931d16304013fd9c76c89dc0641b0d08823b7e17f4f7895"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/lucidePath2d.ts",
+      "bytes": 2146,
+      "sha256": "68cf86c7af997db53c2e58e8d6fdd80fba56d66b7aeade3498bf002ed2b31fc2"
     },
     {
       "path": "source/upstream/src/components/visualizer/monet/monetLyricsModel.ts",
-      "bytes": 26064,
-      "sha256": "5dba25f9db4230df41f5e4a0a46049ff0f2a8b242551e7da4d7ac0d87e985c3b"
+      "bytes": 27324,
+      "sha256": "265766b55830d3db27ed7ff4b0d025699e78c5125488f63e8abf8bbc18de7819"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/createNebbiaRuntime.ts",
+      "bytes": 19331,
+      "sha256": "7809359e1779b0b43621ad950f412efcdfd08dc572a6dd68dd9166d692e4d1b5"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaAquaGlsl.ts",
+      "bytes": 8530,
+      "sha256": "602c931bf72a1b60232fd136dab7ce3279b55ddf4a79c7449ab06a6327957a88"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaAquarium.ts",
+      "bytes": 5659,
+      "sha256": "109d3b03dddd43a75b2176986c1310dd521284c120ec90e3d6d53aa9ccd486e2"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaBeatCursor.ts",
+      "bytes": 1989,
+      "sha256": "9cf27e259ad77e9ff7da3bd4de366faa382b60172249d12ec989c33eb47b970e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaBehind.ts",
+      "bytes": 2699,
+      "sha256": "13855f4cc7883f1ea77cc87ff9dde2f6b39ed4ec1f267a539a2c436947e43b1c"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaBlocks.ts",
+      "bytes": 7710,
+      "sha256": "a4dc2f0d36960006bf2d0ca4df562030f72a018030ee5e2f3ffefd217fa2f8f9"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaBreath.ts",
+      "bytes": 7379,
+      "sha256": "77747d8b7f4d1751536b3505809123380b13548fc9e6027848b3f02044f6cda9"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaBubbleGlsl.ts",
+      "bytes": 6127,
+      "sha256": "959e7ffac7e1ede97db07f878d0910484497aa0617433b15a1f921cc1e14f0fc"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaBuildingCache.ts",
+      "bytes": 7876,
+      "sha256": "105450a1cafe3efa4c82567890c76fa9b1a1a2d1e89f59df2e7821fcbda02fad"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaChars.ts",
+      "bytes": 5128,
+      "sha256": "cbcac3650c946d3b47d63b7948bdaa0e505da287a0fdaeb4beb96b4211e38eca"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaCompositions.ts",
+      "bytes": 10566,
+      "sha256": "40ba903bb2b2a72f291021667d08b5f1aa15c54bebbdf610f8494431f6262c5b"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaCondensation.ts",
+      "bytes": 9154,
+      "sha256": "dd95df2d705b635c507297ffcd23419895435d7ce108e6b2f498aa824c2938eb"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaConstants.ts",
+      "bytes": 1585,
+      "sha256": "5f4102024af0fc16d9f4c10d7f6a4ec689d1bfaa372c2fa30c18d1ef3c132571"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaCredits.ts",
+      "bytes": 3150,
+      "sha256": "d821fc06b74591eda2419f72cf84249f396aa79260b97695260476259540ac35"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaDrizzleRide.ts",
+      "bytes": 2418,
+      "sha256": "4d58421de7fb62aad5d3f9d34f91e6e08c418abb6f6d48ac9250cfc4dac2a80b"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaDrops.ts",
+      "bytes": 8926,
+      "sha256": "096da3f5959d561562b4183cc74065df0d7097d416ede3c4565d7468755b3123"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaDropSpring.ts",
+      "bytes": 3385,
+      "sha256": "daf0c64e73e5c7c1e79285c247b8c9713e2c9b7b8d13f2ab2259bfa2479662be"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaDrumBumps.ts",
+      "bytes": 2480,
+      "sha256": "d44b85aa84b2afcb756f6006838e5d668275e06f632977eaf48b1175e5afda90"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaFireflies.ts",
+      "bytes": 9886,
+      "sha256": "1729825cf5f95213efadd62e5eb798c7881b8aab4ee38337daa046077cf0f447"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaFireflyGl.ts",
+      "bytes": 7530,
+      "sha256": "ec7d1e854722089692c534a492d6cc8b56d44bbdae9b62b7529d28fd043e8487"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaFireGlsl.ts",
+      "bytes": 1478,
+      "sha256": "1ed99a5e28ce2c3f8396729aeda945b1dde34b7e4f32b18af1d645e851b6c070"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaFogGl.ts",
+      "bytes": 3427,
+      "sha256": "86ee40bb262f38d1e3ee302546e0fa9fc4f5d4032fbf535450b4dad7ed276130"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaFrameUniforms.ts",
+      "bytes": 1977,
+      "sha256": "c6e3b658a974af1f7abc5918b98a58ee9340647f04e7f36c5eac1a5fc6d8026e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaGl.ts",
+      "bytes": 18652,
+      "sha256": "470b402b3fc15a6e479c576d029d4a9624b385d18d7f49b759783865431d2709"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaGlUtils.ts",
+      "bytes": 3991,
+      "sha256": "7412ac48ac2c0aa2fb2cb049b80eeb1844dbbb0aaea637aa26632866a3d919f4"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaGlyphs.ts",
+      "bytes": 7962,
+      "sha256": "9804de1963bceb2cdab20b7e4f780e71c0ec67998acaa223151f70f8c7f5d655"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaHits.ts",
+      "bytes": 11578,
+      "sha256": "b99073cb84f3e8de8e130b9d43f5aec92f3eb4d9d1da69eab748ed062c960aa0"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaInk.ts",
+      "bytes": 10540,
+      "sha256": "90661eef9f3324dd7cd213c2323fbb7b035375cdc2dc14b9e25df6ce8d9c8440"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaInkIce.ts",
+      "bytes": 2898,
+      "sha256": "f4d2240a666aace9dc5eb05623ea54efd4cf8be71fec574f19d7f849a2db17ef"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaJellies.ts",
+      "bytes": 5098,
+      "sha256": "05f0208ae980c2c0c52245b65cce4e4a76250815dcd0a04347ab4fa1d55e8301"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaJellyGlsl.ts",
+      "bytes": 3546,
+      "sha256": "1f6bef34c1b38c441e4abb3bdd9d62513507318c4a4e70baa4ae9e443e68db72"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaLayout.ts",
+      "bytes": 10302,
+      "sha256": "b9b15f5a3968eca00c079ef2ef038722673c7ce6bddc8757e4d4f02a6964f530"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaMask.ts",
+      "bytes": 8682,
+      "sha256": "cfba2dd4156512d9eecde22a2a844ae93c9b56ea1f371b92633744ca22413d2f"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaMaskGl.ts",
+      "bytes": 5694,
+      "sha256": "72b23cdfdd6147234af5cc72ddc7923b4a995e2f78710d77ece69e1ee548ea82"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaNoiseTex.ts",
+      "bytes": 2683,
+      "sha256": "5e185cbdb498fc2b01f1b5d71cb07aec492d74e0cc8ea943e303444c41b6c2ef"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaPalette.ts",
+      "bytes": 2514,
+      "sha256": "389406c8167bd997a4dc187cf28c889e5335052280b8cfbdeb8c031ebcf2a344"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaPrograms.ts",
+      "bytes": 5862,
+      "sha256": "3cb1ea4f4d8bee1882702d66f2b5c72ac65b55c0cb205a69a9bc14f2c64850a6"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaScene.ts",
+      "bytes": 14665,
+      "sha256": "31892ebca98aae80fbd6f5b8f61c6de99c78475425608d9f7fbf1fba4e30a1e1"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSceneClock.ts",
+      "bytes": 932,
+      "sha256": "0a8cc15fe673ff575b7a3259ebabadde03ae00cebe0e453804269f7915f95b92"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSceneCommonGlsl.ts",
+      "bytes": 2611,
+      "sha256": "3bb797d886c4926b1c6c1ed60425e7dce0a4656dd7b7b64b73ab8896a51b46b4"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSceneGlsl.ts",
+      "bytes": 12864,
+      "sha256": "6eb70c7a4623f7b1d6beed8d60afdc016923a1be373307c0fa17b7d3c5caeb2c"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSegments.ts",
+      "bytes": 3092,
+      "sha256": "baede746048995272ed489df7c928d26f9f372c81d854bfb011a38f9c645efb7"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaShaders.ts",
+      "bytes": 16108,
+      "sha256": "b9b0202f27b6c964b47a1a6fcdf90b3599bb69ddb5c12865077e47fb22504920"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSkeleton.ts",
+      "bytes": 6322,
+      "sha256": "95def0bd6b9699f6fd0f1406e3364e37d69e6e8435f7b9ffc3199b0e2255166b"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnow.ts",
+      "bytes": 12776,
+      "sha256": "ce70f1760c1541bf0cec541820e7db980c9b610b2ca1b9d1ddecbf94b6a7c236"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowDraw.ts",
+      "bytes": 6344,
+      "sha256": "b787fcdd06489d635062619f5135a099fe316c0750d96d5262cff45015f6457d"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowFall.ts",
+      "bytes": 3903,
+      "sha256": "ceed5ab4f3ff2d1c7eb24e38f28b0d1d4c8b574f36a81d65f7cc14c43ecec7eb"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowFlakes.ts",
+      "bytes": 10044,
+      "sha256": "e5b13109923b177670717260d217cd958b7aaa3fe97b7773c0e6fa3c092ff64e"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowGl.ts",
+      "bytes": 10748,
+      "sha256": "f8fe24abf3f1f35989651e157f81755e345070d7246f6c15db132effe4252b49"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowGrid.ts",
+      "bytes": 2936,
+      "sha256": "2944debbfb8c331754c45a1a22de1467948c0d7d6d548c68a7a05d67b5d7e865"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowTrails.ts",
+      "bytes": 2057,
+      "sha256": "a58517c2a96750d365bda998d09ac40e8e4c5b6fd1558a4811455589f638aefe"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSnowWater.ts",
+      "bytes": 19942,
+      "sha256": "27d8b1978fa8a9050170a2d1a269e5e707464068c8ef44d061138da9a6f6624a"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSpot.ts",
+      "bytes": 4354,
+      "sha256": "3fbfaf939acce6d19e46193a625c763dd88bbe000ad0e9b41f8d7878f94ed5da"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaSpotGlsl.ts",
+      "bytes": 1462,
+      "sha256": "eb8ba3e5a887040539a21578b65ecbaefc122e8b103b98ca71cdd8fe1b837f52"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaStrokes.ts",
+      "bytes": 1728,
+      "sha256": "0f961360a920969fdaf4d3d139acc4be924643a4884e9fd7e8cb14710b7b8b42"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaWeedSway.ts",
+      "bytes": 1940,
+      "sha256": "6f575b70ce3747c721d7823261c046960fbb3ca485db191a16397ceb890601db"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/nebbiaWipe.ts",
+      "bytes": 5298,
+      "sha256": "f05988e3349cbcf6518d9fc837f82c5e3662130282744d769a8a0cf0ad2713aa"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/tuning.ts",
+      "bytes": 6102,
+      "sha256": "6ff764d0dba465a17f353d468ea9f1702cc0f0342c3e05175b311cb3290b8720"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/types.ts",
+      "bytes": 9390,
+      "sha256": "c700ab192dcfea87290b0ec8b9e62b8902ffef0f2ae9090058c564081ac653f8"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/nebbia/VisualizerNebbia.tsx",
+      "bytes": 8983,
+      "sha256": "d3b2687f0dc0bfdc342bc10c066fa6dae71de534e3a64becb3048a3cb650b221"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/paragraphStructure.ts",
+      "bytes": 7442,
+      "sha256": "47e448443d8c4ab1bc7cc6af346ef2f62cfec7dd12156c008c1e76a29a805cbc"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/PendoloActiveLyricSweep.tsx",
-      "bytes": 8482,
-      "sha256": "c54a40d6ce52146c1c31f94bb1ca8934dea519e317bd0ee9c01409daa1ff85f3"
+      "bytes": 8942,
+      "sha256": "5fb10f23758179c8357d99706b1845728b1eb3fd70f49a7d33f105aaf942e826"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloBeatFx.ts",
-      "bytes": 22970,
-      "sha256": "c6c9069df467918c0a781794ffa7fd49eab31cd786340793d0627da81b7ee581"
+      "bytes": 22982,
+      "sha256": "96f88138ca260d0bb8c283bd55646c40272bb23c6d90e9f1e68c519b6815e32c"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloBeatFxDraw.ts",
-      "bytes": 17651,
-      "sha256": "4df84ed4fdd2d63ad5e79139584a688e10df0f4382aac6364f8f247ca7a9e0dd"
+      "bytes": 18600,
+      "sha256": "93c06270571a0196887f95ed02454f34d5dd78e76f23657a0b457b80bb6efda5"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/PendoloClockworkCanvas.tsx",
-      "bytes": 17844,
-      "sha256": "c1eb893b52d7ea86c6078bb91cf75cfdd906c369b106cb74c5a057712d813d4e"
+      "bytes": 24098,
+      "sha256": "17bb4764fdb5618af1b210ba9c32b66fc78f5b89d9a588c9aef115204ba33093"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloClockworkDraw2d.ts",
-      "bytes": 15568,
-      "sha256": "52be6394ece743f3c3e97066b597000ee2d3d8ee0a172cb654e85aaf872a05c3"
+      "bytes": 15819,
+      "sha256": "d607bd7022abd3b3471421f5ee8e4499c36a29068895bacb62f47b1d9df4f2f9"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloClockworkMeshes.ts",
-      "bytes": 23004,
-      "sha256": "35bc353d99597598d84d099d04a8c7726bb72b93506377d48867135f7e109ab0"
+      "bytes": 31948,
+      "sha256": "e83c74cd54760ac1e0b76ece5407f201516207881675452fb9c39c73d2262f20"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloClockworkMotion.ts",
@@ -4106,13 +4890,13 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloClockworkScene.ts",
-      "bytes": 5918,
-      "sha256": "30b41281fefa61a6decc4154de288ec376d883d2c8b826c53d211163ae62de14"
+      "bytes": 7142,
+      "sha256": "ff0748c679f15c085196b1eff3de8b3826e0e8a6ec443ac11fd4e27720310543"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloClockworkWebGL.ts",
-      "bytes": 25367,
-      "sha256": "a0dbd5ca8311df27d362e74fffb8a53d5aeb3a6b292d43a42eb5d2df00533d30"
+      "bytes": 40426,
+      "sha256": "4e3fd315e996041b5bc424abd74d6db102b71ebbcbf02eb735a091d41a2893ee"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloColorRuns.ts",
@@ -4120,9 +4904,14 @@
       "sha256": "1c5b5b3607e0702470a14d52be98990bc8ce47a15de9caaf06e5391e62b7ef5f"
     },
     {
+      "path": "source/upstream/src/components/visualizer/pendolo/pendoloDialProjection.ts",
+      "bytes": 10662,
+      "sha256": "44ec74dd8346c9d668485c56c06f81500583937bc550b082e92ee50f1e9b999c"
+    },
+    {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloGeometry.ts",
-      "bytes": 5141,
-      "sha256": "896e277de978909cb46f9c1b53e91c6fff3158fbd6b599feeb54fc36c587d14d"
+      "bytes": 5698,
+      "sha256": "76c22844cda80ff59f4b6e0053504c071cc0614afe6550d710bfab2450338214"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloMotionProfile.ts",
@@ -4130,9 +4919,14 @@
       "sha256": "cf8cd1afcb0e9c22e8229fb405b8eccdf2da6042962943c2bc9f6bf01e9f1200"
     },
     {
+      "path": "source/upstream/src/components/visualizer/pendolo/pendoloParallax.ts",
+      "bytes": 3411,
+      "sha256": "da111fc9519c1ebaf16576640627e10105cf68edd21a61135697aa991204a39c"
+    },
+    {
       "path": "source/upstream/src/components/visualizer/pendolo/PendoloRotatingLine.tsx",
-      "bytes": 3722,
-      "sha256": "b3657b73759bd017d576187de05fc3562481454176a92c5f672bb6a87b8be7eb"
+      "bytes": 6335,
+      "sha256": "131fea3f8bde5d3942c70daff204acd7bff9212f0dbaa808c7cd6612f357cb84"
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/pendoloSubtitleTracks.ts",
@@ -4156,8 +4950,13 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/pendolo/VisualizerPendolo.tsx",
-      "bytes": 37993,
-      "sha256": "4d8ec05a787230a8284351b9449ba71655af1fbd30645d94fb930cde5b520575"
+      "bytes": 47312,
+      "sha256": "350d9606b0e592e031832923870aa1158f9f30b172f8d8ac00b1ae94ac4be5bc"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/pixi/bloomFilter.ts",
+      "bytes": 11569,
+      "sha256": "a33b0b20ef2f58207168a6a2d64cd1daa29ed0e5b99976036cda8c962f0a8a41"
     },
     {
       "path": "source/upstream/src/components/visualizer/pixi/loadPixi.ts",
@@ -4210,9 +5009,24 @@
       "sha256": "2e160f7bdd3c2c13b2e85d054e183146e1fc595dcf26c9eab4662f6647f2c95d"
     },
     {
+      "path": "source/upstream/src/components/visualizer/preview/frozenPicture.ts",
+      "bytes": 13668,
+      "sha256": "8f123221ea664ad880ff06619274a7d12443b0ce4e581e09ce96cfb19faba5b7"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/renderQuality/lyricRenderQualityPin.ts",
+      "bytes": 1657,
+      "sha256": "6f262c0904867db613b7507c11efba02f72ef4231336fae97259d30bd67614aa"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/renderQuality/useLyricRenderQuality.ts",
+      "bytes": 1348,
+      "sha256": "d6216b28b304afc79efebcb176d6a3dc05415756d96ccf1e0a4c396e08e7c87f"
+    },
+    {
       "path": "source/upstream/src/components/visualizer/runtime.ts",
-      "bytes": 4693,
-      "sha256": "4055fca28b1bddc4522318ce53c2239c7e681e0d8b0b711b22b19cb7556c3d47"
+      "bytes": 5230,
+      "sha256": "ad45607ae6d80d633286c78c99308972085e1286065c08b8acdcaa00533dd7ba"
     },
     {
       "path": "source/upstream/src/components/visualizer/songHandover.ts",
@@ -4236,8 +5050,13 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/sonnet/sonnetPrintFilters.ts",
-      "bytes": 5084,
-      "sha256": "f04b60aef792fb6cccad1af35e5476a118d20e4e4be940b5480a113245eac34e"
+      "bytes": 5588,
+      "sha256": "484ef9b815a937d57a69bf1d8269fedc814dfdf5171be5a6aca5482fb49c0dcb"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/still/VisualizerStill.tsx",
+      "bytes": 4620,
+      "sha256": "749f04809e95de7a6aaa11a145c8c535cdb4e364164c1ef40dd7988677e6aded"
     },
     {
       "path": "source/upstream/src/components/visualizer/styleTransition/firstFrame.ts",
@@ -4326,8 +5145,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/createTemperaPixiRuntime.ts",
-      "bytes": 31911,
-      "sha256": "bb71d142a0739e110adeba279ed1f72b2fc221491d66a69d8de2053b796082d1"
+      "bytes": 39464,
+      "sha256": "2647451eb6de9c325732c01f9cd62a2d4cb0b130e5cdcf5d186b65b536ba8228"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaBlocks.ts",
@@ -4355,9 +5174,14 @@
       "sha256": "cd99a41af6315c26e8b5b9153f62db789f4f99dbecd787314e3b1d15ad763895"
     },
     {
+      "path": "source/upstream/src/components/visualizer/tempera/temperaDepth.ts",
+      "bytes": 6763,
+      "sha256": "ca7ea13a2839807a4c1f917341d59bf8e109283e3eaea6a47174b8e48435274c"
+    },
+    {
       "path": "source/upstream/src/components/visualizer/tempera/temperaDifferenceFilter.ts",
-      "bytes": 8129,
-      "sha256": "8186c0e6521caa73d3b7b50faae1ab8661e2732dd57fcda6836b902a3aa45bd1"
+      "bytes": 8141,
+      "sha256": "47fe1457479220dba6615af1d2be331b918a0cb7a31bbb882efd9327ae32bcf9"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaEnterStyles.ts",
@@ -4371,13 +5195,18 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaImageLayer.ts",
-      "bytes": 7110,
-      "sha256": "373ccae7eff99d4ca1fddc8f3a4a8633d447e7bbb84b8d881b7e0058ba621098"
+      "bytes": 8676,
+      "sha256": "a2734595a53ab50775af320901dd9d4bd8b9f610331a10bf08407794e8ed8051"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaImageTextures.ts",
       "bytes": 3069,
       "sha256": "51ff4d9a23f38b196c5583722f65dd3c4b9639fba926d5cab81a7928684d7ea9"
+    },
+    {
+      "path": "source/upstream/src/components/visualizer/tempera/temperaInkFlash.ts",
+      "bytes": 21463,
+      "sha256": "25c632fce90172a2c205c6c1645790884fb20d0065b8f90591b1b1d5c04d058e"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaLayout.ts",
@@ -4406,8 +5235,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaPalette.ts",
-      "bytes": 9713,
-      "sha256": "179aa111814273dd4ccff6e6911175755f44ad6c06df16f89c35fc27a6f07c24"
+      "bytes": 9725,
+      "sha256": "ab14068b4e910797bb1aa8fec10fadce29ea5c95b54ffe5353ef3caaa6840abe"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaProgram.ts",
@@ -4421,8 +5250,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaSceneBuilder.ts",
-      "bytes": 25961,
-      "sha256": "3b0f52edc13b0d43e090e1a231e05365e0ba0f6c2b636fd86f31c345fda8374a"
+      "bytes": 27917,
+      "sha256": "5f1c855a4f93761be1539a5bd81cb65d82b92a5cf5fb14ba51b7eef4f75a4848"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaSceneFilters.ts",
@@ -4436,13 +5265,13 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaShapes.ts",
-      "bytes": 11780,
-      "sha256": "a5ca389c024e9f87cd2c14588cc5fc07cfb188e797e90a19c0640f760b43dfc7"
+      "bytes": 11792,
+      "sha256": "73b51300aec84c21310aec0ff48960ce4da9e30fb4c11c223c39e65b9bd744a3"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaShotFrame.ts",
-      "bytes": 5863,
-      "sha256": "9b9872459a443cad3676d4ee27ada2ec5d1e9a2b35a00b821a003e62f1d8f9da"
+      "bytes": 8699,
+      "sha256": "f4e8d387db7b028f0adf71b1a3cb353f6093ebdfb5088f0153a4743f7f3a817f"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaShotProfiles.ts",
@@ -4451,8 +5280,8 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaTextView.ts",
-      "bytes": 8031,
-      "sha256": "0e2503685fe24017aca9d48fec1dd204006fb35d73d57b5d2c8e741d08e000c8"
+      "bytes": 8751,
+      "sha256": "f78b2226b01c9691f1e469d69b9e81ba14c90a72290fccaa49794883b0e7a82c"
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/temperaTransitions.ts",
@@ -4466,23 +5295,23 @@
     },
     {
       "path": "source/upstream/src/components/visualizer/tempera/VisualizerTempera.tsx",
-      "bytes": 12613,
-      "sha256": "7dcd311036e40ac58b6b84dd80c009af508e33bd72119a7ae2d27251970639d9"
+      "bytes": 13807,
+      "sha256": "7542ecef9eb69e3c5bb17b49431935a9dbbf07f043f39ad54e1dc28274ae6dae"
     },
     {
-      "path": "source/upstream/src/components/visualizer/textMeasureCache.ts",
-      "bytes": 1764,
-      "sha256": "6c08e5469611a06c97ffbebb8096d90935bdf963b769dbd7c534a215e1edcd82"
+      "path": "source/upstream/src/components/visualizer/tuningDefinition.ts",
+      "bytes": 8541,
+      "sha256": "b97676d551d0086a573952f0af3c1493ece230806566299eb8256c91fa0c743f"
     },
     {
       "path": "source/upstream/src/components/visualizer/visualizerSeedHash.ts",
-      "bytes": 1112,
-      "sha256": "cdaeecf88ca1b762d3f4e57840835e2a367d6de1c2546fc7e530a931e60ee67f"
+      "bytes": 2217,
+      "sha256": "c0979fdcaf18506f780f6ac8f0deb92942d19ae2f34892d1b3499210b1545bdc"
     },
     {
       "path": "source/upstream/src/components/visualizer/VisualizerSubtitleOverlay.tsx",
-      "bytes": 11300,
-      "sha256": "b7cff006a5baff68360aa35af01d5f0982f1d022fd1eb9351314e2fcb81e6426"
+      "bytes": 13093,
+      "sha256": "1b1b449a8cf522fe43880ade2a1e8fe9c5b479db6da419b691cc540bd2e152e6"
     },
     {
       "path": "source/upstream/src/components/visualizer/wordColoring.ts",
@@ -4501,8 +5330,8 @@
     },
     {
       "path": "source/upstream/src/hooks/usePlayerBottomBarBottomPx.ts",
-      "bytes": 3937,
-      "sha256": "df73ff176fedd2ea53063b6b05b32be15505902fa66fbf8b2360c9b33cc4a293"
+      "bytes": 5109,
+      "sha256": "e2c915f1228506abecd901fea9135255d5f500ff9c58fad1c8769ca548a92583"
     },
     {
       "path": "source/upstream/src/services/baseThemes.ts",
@@ -4511,13 +5340,13 @@
     },
     {
       "path": "source/upstream/src/services/beatFx/beatEffects.ts",
-      "bytes": 3604,
-      "sha256": "88b6c4a6a415dba8fe6dd73367b9064f248b0c101129e85d7d589a3f95d9656b"
+      "bytes": 5774,
+      "sha256": "dd359367d26ba067a84c0017fbeb77460e3ae8f55ba9bfcb8e141539fc442c47"
     },
     {
       "path": "source/upstream/src/services/beatFx/beatFxLive.ts",
-      "bytes": 10650,
-      "sha256": "74d8a492b0008f6bb9cba5388fa29d92a5d39eedeaf57fc8683e20ae01459c5a"
+      "bytes": 11874,
+      "sha256": "9be680d9d666abeb86a2bce5e5c8ba0151bc883fcb606b722203c7fbeeeeeba2"
     },
     {
       "path": "source/upstream/src/services/beatFx/clock.ts",
@@ -4526,8 +5355,8 @@
     },
     {
       "path": "source/upstream/src/services/lucideIconResolver.ts",
-      "bytes": 7577,
-      "sha256": "96729bb239139b8f8dc9e92259b570406848b62f9b6e2511704b693033e59991"
+      "bytes": 9011,
+      "sha256": "675321425d26d367639eac5ec777b99819d953af550acbb95c10a25b8a6926b3"
     },
     {
       "path": "source/upstream/src/stores/motionSignals.ts",
@@ -4536,33 +5365,43 @@
     },
     {
       "path": "source/upstream/src/stores/storagePrimitives.ts",
-      "bytes": 1204,
-      "sha256": "98571da9e3789e57f995ce793d0e45a55a4572a437166b02567162c29b12cbef"
+      "bytes": 2056,
+      "sha256": "099ba7c2a1089d03e617fc32075b81ddfac899a23352089bb8b7765c5f1d8360"
+    },
+    {
+      "path": "source/upstream/src/stores/useBottomDockStore.ts",
+      "bytes": 6991,
+      "sha256": "0203d5e8a5de1032bc1ef31a2c8a016042a91a35d5cc719bfbb691daf2f9fb21"
     },
     {
       "path": "source/upstream/src/stores/usePlayerChromeSettingsStore.ts",
-      "bytes": 13861,
-      "sha256": "0c6b5c661d7c76279e5c8591c3d70d7c63919f5bfc68e823f3c78fa148677482"
+      "bytes": 21136,
+      "sha256": "0c8fab6ea340172f0de8ee6ddbf5a15c8fd9c6dcc0934a80065630ca65b8db57"
     },
     {
       "path": "source/upstream/src/stores/useStatusMessageStore.ts",
-      "bytes": 3233,
-      "sha256": "035ec2410bed5342cbe62e1068dbf51640f1f91085e1412f3f317aebd260bd87"
+      "bytes": 8532,
+      "sha256": "accb0841af8e240d4dc256269e71477842369e9ed9f979281d47ebd5953f7273"
     },
     {
       "path": "source/upstream/src/types.ts",
-      "bytes": 45370,
-      "sha256": "27e9dafb319bbdcf6b518cc7aaae06ef932f54c315742fa1c82cb612b79b8625"
+      "bytes": 57083,
+      "sha256": "c9b2a47c711e538a343dd326cb56857b9742db40f6f1de77fa72f8e7c85022b8"
     },
     {
       "path": "source/upstream/src/types/playerControlSlots.ts",
-      "bytes": 1253,
-      "sha256": "77dbea3247fbf587b41949c9fffe0794c877f5fd0a5d329af58082ffb58c4f68"
+      "bytes": 6342,
+      "sha256": "72ed933034c09bfef4caadf87bf58a5b782100ece488117c3e4f1d360c27f620"
     },
     {
       "path": "source/upstream/src/utils/colorExtractor.ts",
-      "bytes": 4488,
-      "sha256": "0d0a89b78ca0fbd974bc40546d45583c860d12f398d3f31eb6b4dc477638b088"
+      "bytes": 8196,
+      "sha256": "90e8208002afdd7bcd41b71c3fa28140b9142e535811dd0ed531decada970353"
+    },
+    {
+      "path": "source/upstream/src/utils/colorMix.ts",
+      "bytes": 4527,
+      "sha256": "5e3b4696fec3d151522b7439e98c59f9ed296cd464e9c5b7d1b403c3b265dd31"
     },
     {
       "path": "source/upstream/src/utils/colorPalette.ts",
@@ -4575,9 +5414,29 @@
       "sha256": "2f7e3f0a97e73fdc57e9a76a14f06a2cf94648737ae4b14670b00ff1282c702f"
     },
     {
+      "path": "source/upstream/src/utils/frameRateLimiter.ts",
+      "bytes": 7881,
+      "sha256": "baf0dc7044b79070515aadbfa2910e35a27ef21fd89561a1568ae5962971ecc2"
+    },
+    {
+      "path": "source/upstream/src/utils/glowBlurQuantize.ts",
+      "bytes": 5455,
+      "sha256": "71813bcb61cd010ee80e76697f4e767993d24107f83b0d1fce57b7afdf492ea2"
+    },
+    {
+      "path": "source/upstream/src/utils/lyricRenderQuality.ts",
+      "bytes": 4258,
+      "sha256": "e294ced40dcff02fc3b0173747b6342cc04b3f9b82bb5a9b35d4595b82811c10"
+    },
+    {
       "path": "source/upstream/src/utils/lyrics/alternateText.ts",
       "bytes": 3796,
       "sha256": "9eb306681021f599c6e010b4b07d8507b67adfae44ec4a6d1b6e6382b97c498f"
+    },
+    {
+      "path": "source/upstream/src/utils/lyrics/estimatedLineTiming.ts",
+      "bytes": 3100,
+      "sha256": "dd8c92dd09ca259e9f5d96db4d4fd285da4227b52bdfdf2e32689fd0cbe91e1b"
     },
     {
       "path": "source/upstream/src/utils/lyrics/graphemeTiming.ts",
@@ -4590,19 +5449,44 @@
       "sha256": "aca7b0f65815f24ecb3332a0215f3b5dfd80c8448f602c1c5bf8df650d855006"
     },
     {
+      "path": "source/upstream/src/utils/lyrics/subtitleOverlayLayout.ts",
+      "bytes": 6781,
+      "sha256": "f992bcbee1f714e8cb89a75d12426e0d82188feb2942fa5360731d65a01aec61"
+    },
+    {
       "path": "source/upstream/src/utils/lyrics/subtitleTrackStyle.ts",
       "bytes": 913,
       "sha256": "eac619bc4085edfeee04369fbc6b7452fb2f64b4a86fe1e08deb935855839f66"
     },
     {
+      "path": "source/upstream/src/utils/lyrics/textDirection.ts",
+      "bytes": 1206,
+      "sha256": "6be6388e42ce91fa7ef42e4729b903d9f08726208e1f41bd94d29576557bd14b"
+    },
+    {
       "path": "source/upstream/src/utils/lyrics/wordSegmentation.ts",
-      "bytes": 6745,
-      "sha256": "28e4fa5f6e5dc500c06f50aa08d1565fe9cdde9bedc12dd94a47363a47029832"
+      "bytes": 6720,
+      "sha256": "2cad89ab8c89d27e030d1af7745c7b08d6ce6982cec703d75eedaa8c0036fc76"
+    },
+    {
+      "path": "source/upstream/src/utils/nativeBlurSupport.ts",
+      "bytes": 759,
+      "sha256": "d9a6e0379ece5e3b275bd176905dc0d22475d714c515a318128e525806e67bd9"
+    },
+    {
+      "path": "source/upstream/src/utils/oklab.ts",
+      "bytes": 3883,
+      "sha256": "48f371d77578f33c886756d0c3f0d69fb8bc64901579ebca98ff3dd0fc938bc5"
     },
     {
       "path": "source/upstream/src/utils/playerBottomBarLayout.ts",
-      "bytes": 3921,
-      "sha256": "84bda796d294ba015265d9a267f8ca1b843d99e4171ce366f5480de31da6db79"
+      "bytes": 6156,
+      "sha256": "43e28ff32d75777ff9a0c8de2fa48c0902f83bc2c58fe727445440ccd21e3263"
+    },
+    {
+      "path": "source/upstream/src/utils/textMeasureCache.ts",
+      "bytes": 1748,
+      "sha256": "86ac04c59869322d760dfa8181ada8688e30efc34f6725b2fc788b1e7d348ee5"
     }
   ]
 }

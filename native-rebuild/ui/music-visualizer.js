@@ -15,6 +15,10 @@ export const MUSIC_VISUALIZERS = Object.freeze([
   Object.freeze({id:'pendolo',label:'时计'}),
   Object.freeze({id:'classic',label:'流光'}),
   Object.freeze({id:'tempera',label:'凝彩'}),
+  Object.freeze({id:'claddagh',label:'回环'}),
+  Object.freeze({id:'nebbia',label:'雾笺'}),
+  Object.freeze({id:'hanabi',label:'花火'}),
+  Object.freeze({id:'still',label:'静止'}),
 ]);
 export const DEFAULT_MUSIC_VISUALIZER = 'partita';
 export const resolveMusicVisualizer = mode => MUSIC_VISUALIZERS.some(item=>item.id===mode) ? mode : DEFAULT_MUSIC_VISUALIZER;

@@ -1,7 +1,7 @@
 // The newer Folia renderers share the reference stage protocol; only the mode list differs.
 export {preferenceSnapshot,EMPTY_ANALYSIS,analysisSnapshot,applyAnalysis,localArtwork} from '../../reference/src/protocol.js';
 import {createStateReducer as createReferenceStateReducer} from '../../reference/src/protocol.js';
-export const MODES=Object.freeze(['cappella','diorama','pendolo','tempera']);
+export const MODES=Object.freeze(['cappella','diorama','pendolo','tempera','claddagh','nebbia','hanabi','still']);
 
 export function createStateReducer(prepareLines) {
   const reducer=createReferenceStateReducer(prepareLines);

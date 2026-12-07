@@ -1,6 +1,6 @@
 // Accept the retired mode in saved settings so its removal cannot invalidate
 // the entire preference record; the visible mode resolver maps it to default.
-const MODES=['partita','fume','sonnet','gallery','3d','lumiere','motif','cadenza','tilt','cappella','diorama','pendolo','classic','tempera'];
+const MODES=['partita','fume','sonnet','gallery','3d','lumiere','motif','cadenza','tilt','cappella','diorama','pendolo','classic','tempera','claddagh','nebbia','hanabi','still'];
 const EFFECTS=['none','rain-window','snow','star-river'];
 const KEYS=['version','mode','fontFamily','animationIntensity','lyricsFontColor','lyricsKaraokeFillColor'];
 export const SONNET_COLOR_KEYS=Object.freeze(['lyricsFontColor','karaokeFillColor','glowColor']);

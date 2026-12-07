@@ -26,7 +26,8 @@ const {compile}=require('tailwindcss');
 const {Scanner}=require('@tailwindcss/oxide');
 const postcss=require('postcss');
 
-const modes={cappella:'cappella/VisualizerCappella.tsx',diorama:'diorama/VisualizerDiorama.tsx',pendolo:'pendolo/VisualizerPendolo.tsx',tempera:'tempera/VisualizerTempera.tsx'};
+const modes={cappella:'cappella/VisualizerCappella.tsx',diorama:'diorama/VisualizerDiorama.tsx',pendolo:'pendolo/VisualizerPendolo.tsx',tempera:'tempera/VisualizerTempera.tsx',
+  claddagh:'claddagh/VisualizerCladdagh.tsx',nebbia:'nebbia/VisualizerNebbia.tsx',hanabi:'hanabi/VisualizerHanabi.tsx',still:'still/VisualizerStill.tsx'};
 const slash=value=>value.replaceAll('\\','/');
 const sha256=value=>createHash('sha256').update(value).digest('hex');
 const sourceHashes=new Map();
@@ -52,17 +53,41 @@ function declaration(relative,name) {
 // remote settings) is absent rather than emulated.
 const virtual=new Map();
 const parser='src/utils/lyrics/parserCore.ts';
+// buildTimedWords moved from parserCore.ts to estimatedLineTiming.ts upstream
+// (signature unchanged); prefer the new location when present. It calls
+// splitLyricGraphemes from graphemeTiming.ts, so that whole module is imported
+// rather than AST-extracted: a bare declaration extraction would lose the
+// helper and throw at runtime, blanking every lyric style.
+const estimatedTiming='src/utils/lyrics/estimatedLineTiming.ts';
+const timedWordsSource=existsSync(upstreamFile(estimatedTiming))?estimatedTiming:parser;
+const graphemeTiming='src/utils/lyrics/graphemeTiming.ts';
+const timedWordsImport=timedWordsSource===estimatedTiming
+  ?`import {splitLyricGraphemes} from '${slash(upstreamFile(graphemeTiming))}';\n`
+  :'';
 virtual.set('next:parser',`${declaration(parser,'INTERLUDE_FULL_TEXT')}
-${declaration(parser,'buildTimedWords')}
+${timedWordsImport}${declaration(timedWordsSource,'buildTimedWords')}
 export const isInterludeLine = line => line.fullText === INTERLUDE_FULL_TEXT;
 export {INTERLUDE_FULL_TEXT, buildTimedWords};`);
 virtual.set('next:drum-hits',`// No separated drum stem exists in Lume: every track reports no drum hits,
 // which is the upstream path for a track without drums.
 export const DRUM_KICK = 0, DRUM_SNARE = 1, DRUM_HAT = 2;
 export const getDrumHits = () => null;`);
+virtual.set('next:vocal-envelope',`// No separated vocal stem exists in Lume: every track reports no vocal
+// envelope, the upstream path for a track without one. Nebbia's rain-with-vocals
+// mode falls back to band data (nebbiaHits checks env before using it).
+export const VOCAL_FPS = 50;
+export interface VocalEnvelope { fps: number; db: Float32Array; top: number; onsets: Uint32Array; from?: number; }
+export const getVocalEnvelope = (key) => null;
+export const rememberVocalEnvelope = async () => undefined;
+export const loadStoredVocalEnvelope = async () => null;`);
 virtual.set('next:visualizer-settings',`import {DEFAULT_SMART_BEAT_SETTINGS} from '${slash(upstreamFile('src/types.ts'))}';
+import {DEFAULT_LYRIC_RENDER_QUALITY} from '${slash(upstreamFile('src/utils/lyricRenderQuality.ts'))}';
 // Lume has no Folia visualizer settings store; renderers see the default settings.
-const state = {smartBeat: DEFAULT_SMART_BEAT_SETTINGS};
+// lyricRenderQuality joined the store upstream (issue #929): every style reads it
+// through useLyricRenderQuality, and a missing field resolves to undefined.scale.
+// visualizerMode/opacity and the setters are only touched by the settings panel,
+// which Lume does not bundle; the state stays a plain frozen object.
+const state = {smartBeat: DEFAULT_SMART_BEAT_SETTINGS,lyricRenderQuality:DEFAULT_LYRIC_RENDER_QUALITY};
 export const useVisualizerSettingsStore = selector => selector ? selector(state) : state;
 useVisualizerSettingsStore.getState = () => state;
 useVisualizerSettingsStore.subscribe = () => () => {};`);
@@ -124,6 +149,7 @@ const adaptations=[
   'stores/useVisualizerSettingsStore is replaced by the upstream default settings (smart beat off); the Folia settings registry is not bundled.',
   'services/temperaLayerImages is replaced by an empty image pool (Folia stores user canvas images in IndexedDB).',
   'services/analysis/drumHits is replaced by a module reporting no drum hits (Lume has no separated drum stem); Pendolo beat effects use the smart beat path or stay idle.',
+  'services/analysis/vocalEnvelope is replaced by a module reporting no vocal envelope (Lume has no separated vocal stem); Nebbia rain-with-vocals falls back to band data.',
   'parserCore is reduced to INTERLUDE_FULL_TEXT, buildTimedWords (exact AST declarations) and isInterludeLine; line-timed words are marked estimated-from-line.',
   'The lyric theme is the upstream DEFAULT_THEME (secondary colour kept) with Lume lyric colour as primary and accent, karaoke colour, font family and animation intensity preferences, using the reference bundle mapping.',
   'Vite import.meta.glob for Cappella avatars and emoji is expanded at build time into static imports of the same files.',
@@ -175,6 +201,17 @@ const patches={
     ["    private renderFrame = () => {\n        if (this.destroyed) return;",
      "    private lumeRefreshed = false;\n    private renderFrame = () => {\n        this.lumeRefreshed = false;\n        if (this.destroyed) return;"],
   ],
+  // Hanabi reads its tuning from props.visualizerTunings upstream (the tuning
+  // bundle, passed through entry.tsx). Lume's mode table mounts the component
+  // file directly, so no wrapper feeds the prop and the component destructures
+  // hanabiTuning without a default: undefined reaches `.render` and throws.
+  // nebbia defaults its prop; give hanabi the same treatment here.
+  'src/components/visualizer/hanabi/VisualizerHanabi.tsx':[
+    ['import { loadLucideIcons } from \'../../../services/lucideIconResolver\';',
+     'import { loadLucideIcons } from \'../../../services/lucideIconResolver\';\nimport { DEFAULT_HANABI_TUNING } from \'./types\';'],
+    ['        hanabiTuning,\n    } = props;',
+     '        hanabiTuning = DEFAULT_HANABI_TUNING,\n    } = props;'],
+  ],
 };
 
 const forbidden=/(?:^|\/)(?:App\.[tj]sx?|electron|providers?|accounts?)(?:\/|$)|components\/app\/|services\/(?:onlineMusic|db|appDatabase|repositories|analysis)\b|(?:^|\/)node:/i;
@@ -190,6 +227,7 @@ const plugin={name:'reference-next-boundary',setup(build){
     if(/services\/temperaLayerImages$/.test(args.path))return {path:'next:tempera-images',namespace:'reference'};
     if(/stores\/useVisualizerSettingsStore$/.test(args.path))return {path:'next:visualizer-settings',namespace:'reference'};
     if(/analysis\/drumHits$/.test(args.path))return {path:'next:drum-hits',namespace:'reference'};
+    if(/analysis\/vocalEnvelope$/.test(args.path))return {path:'next:vocal-envelope',namespace:'reference'};
     if(/lyrics\/parserCore$/.test(args.path))return {path:'next:parser',namespace:'reference'};
     if(args.path.startsWith('virtual:'))throw new Error(`Unhandled Vite virtual module ${args.path} from ${args.importer}`);
     if(args.path.startsWith('node:'))throw new Error(`Node runtime import forbidden: ${args.path}`);
@@ -224,11 +262,11 @@ const entryPoints={entry:path.join(output,'src/entry.tsx'),
   ...Object.fromEntries(Object.entries(modes).map(([name,file])=>[`mode-${name}`,visualizer(file)]))};
 const result=await esbuild.build({absWorkingDir:upstream,entryPoints,outdir:output,
   bundle:true,splitting:true,format:'esm',platform:'browser',target:['es2022'],jsx:'automatic',
-  minify:true,metafile:true,write:false,legalComments:'eof',
+  minify:process.env.LUME_NO_MINIFY?false:true,metafile:true,write:false,legalComments:'eof',
   chunkNames:'chunks/[name]-[hash]',entryNames:'[name]',assetNames:'assets/[name]-[hash]',
   loader:{'.png':'file','.jpg':'file','.jpeg':'file','.gif':'file','.webp':'file','.svg':'file'},
   nodePaths:[path.join(upstream,'node_modules')],
-  define:{'process.env.NODE_ENV':'"production"','import.meta.env.DEV':'false','import.meta.env.PROD':'true'},
+  define:{'process.env.NODE_ENV':'"production"','import.meta.env.DEV':'false','import.meta.env.PROD':'true','import.meta.env.BASE_URL':'"./"'},
   plugins:[plugin],logLevel:'warning'});
 
 const inputPaths=Object.keys(result.metafile.inputs).map(slash);

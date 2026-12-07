@@ -1,4 +1,5 @@
 const INTERLUDE_FULL_TEXT = '......';
+import {splitLyricGraphemes} from 'E:/ceshi/third-party/folia-major/src/utils/lyrics/graphemeTiming.ts';
 const buildTimedWords = (text: string, startTime: number, endTime: number): Word[] => {
     const duration = Math.max(endTime - startTime, 0.1);
     const rawTokens = text.split(/\s+/).filter(token => token);
@@ -8,7 +9,8 @@ const buildTimedWords = (text: string, startTime: number, endTime: number): Word
 
     for (const token of rawTokens) {
         if (/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/.test(token)) {
-            token.split('').forEach(char => {
+            // By grapheme, not UTF-16 unit: an emoji or a CJK Extension B character stays one token.
+            splitLyricGraphemes(token).forEach(char => {
                 const isPunctuation = /[，。！？、：；"'）]/.test(char);
                 const weight = isPunctuation ? 0 : 1;
                 tokens.push({ text: char, weight });
