@@ -1050,6 +1050,10 @@ struct IslandWindow::Impl {
                    const auto& media=view.media;
             // 颜文字取代频谱柱：播放中按歌曲轮换开心的音乐颜文字，暂停时显示
             // 困倦听歌的颜文字。歌词显示时仍然优先歌词。
+
+            // Dynamic kaomoji: the two faces of the playing emoticon swap on
+            // the beat, the whole thing bobs vertically and pulses with the
+            // track's energy — paused shows the sleepy face, still.
             const wchar_t* playingKaomoji[] = {
                 L"\u266A\uFF08\u00B4\u25EE\u25E1\uFF09\u266A",
                 L"\u266A\uFF08\uFF47\u25EE\u25E1\uFF09\u266A",
@@ -1057,12 +1061,27 @@ struct IslandWindow::Impl {
                 L"\u266A\uFF08\uFF56\uFF0F\uFF56\uFF09",
                 L"\u266A\uFF08\u00B4\u002D\u03C9\u002D\u0060\uFF09"};
             const wchar_t* pausedKaomoji = L"\u266A\uFF08\u00B4\u002D\u03C9\u002D\u0060\uFF09";
+            const float time = static_cast<float>(GetTickCount64() % 100000) / 1000.f;
             const wchar_t* kaomoji = media.playing
                 ? playingKaomoji[std::hash<std::string>{}(media.id) % 5]
                 : pausedKaomoji;
+            // Swap the face inside the chosen kaomoji on every beat-ish half
+            // second: the eyes cycle between two shapes while the body stays.
+            std::wstring animated(kaomoji);
+            if (media.playing) {
+                const wchar_t* eyes[] = {L"\u25EE\u25E1", L"\u00B4\u25EE`"};
+                const auto swap = static_cast<int>(time * 2.f) % 2;
+                std::wstring eyesWide = eyes[swap];
+                const auto faceStart = animated.find(eyes[0]);
+                if (faceStart != std::wstring::npos)
+                    animated = animated.substr(0, faceStart) + eyesWide +
+                        animated.substr(faceStart + std::wstring(eyes[0]).size());
+            }
+            const float bob = media.playing ? std::sin(time * 5.5f) * 1.8f : 0.f;
+            const float pulse = media.playing ? 10.f + media.energy * 2.5f : 10.f;
             const float kaomojiWidth = barsWidth;
             const float kaomojiLeft = barsLeft;
-            canvas->Text(kaomoji, {kaomojiLeft, (h - 18) / 2, kaomojiWidth, 18}, 10,
+            canvas->Text(animated.data(), {kaomojiLeft, (h - 18) / 2 + bob, kaomojiWidth, 18}, pulse,
                 0xffffff, alpha * (media.playing ? .9f : .6f),
                 WidgetTextWeight::Normal, WidgetTextAlign::Right);
     if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
