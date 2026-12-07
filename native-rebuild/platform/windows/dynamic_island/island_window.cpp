@@ -693,7 +693,7 @@ struct IslandWindow::Impl {
     }
     void Pulse() {
         if (!hwnd) return;
-        if (BarsShown()) SetTimer(hwnd, BarsTimer, notice && notice->voiceCaption ? 30 : 80, nullptr);
+        if (BarsShown()) SetTimer(hwnd, BarsTimer, notice && notice->voiceCaption ? 30 : 40, nullptr);
         else KillTimer(hwnd, BarsTimer);
     }
     // Advances the smoothed spectrum one BarsTimer tick toward view.media.spectrum.

@@ -1348,7 +1348,13 @@ private:
                     return;
                 }
                 if (host && model.Snapshot().playing) {
-                    condition.wait_for(lock, std::chrono::milliseconds(250),
+                    // While playing, poll at ~16 Hz: each hello carries the
+                    // audio analysis the dynamic island's spectrum bars draw
+                    // from, and at the old 4 Hz the bars visibly jumped and
+                    // trailed the beat. The host's analysis is a cheap
+                    // 256-point DFT over its playback buffer, so the extra
+                    // polls cost almost nothing.
+                    condition.wait_for(lock, std::chrono::milliseconds(60),
                         [this] { return stopWorker || !operations.empty(); });
                 } else condition.wait(lock, [this] { return stopWorker || !operations.empty(); });
                 if (stopWorker) break;
