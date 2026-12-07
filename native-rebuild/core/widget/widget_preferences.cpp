@@ -33,7 +33,12 @@ bool Decode(const std::string& input,Preferences& out,Limits limits){
         if(seen&bit)return false;
         seen|=bit;
     }while(reader.Take(','));
-    if(!reader.Take('}')||!reader.End()||(seen&511)!=511||!Valid(p,limits))return false;
+    // The five shared fields (version/enabled/locked/material/placed) are
+    // required. Geometry (x/y/width/height) was added later: presets and older
+    // builds legitimately omit it, so keep Defaults() instead of treating a
+    // valid legacy file as corrupt. panelColor has always been optional.
+    constexpr unsigned required=1|2|4|8|16;
+    if(!reader.Take('}')||!reader.End()||(seen&required)!=required||!Valid(p,limits))return false;
     out=p;return true;
 }
 bool Encode(const Preferences& p,std::string& out,Limits limits){
