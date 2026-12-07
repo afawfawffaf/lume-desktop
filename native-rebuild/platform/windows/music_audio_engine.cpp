@@ -517,6 +517,23 @@ AudioAnalysis WindowsAudioEngine::Analysis() const {
         return Analyze(buffer.pcm.data() + offset * impl_->format.nChannels,
             buffer.frames - offset, impl_->format.nChannels, impl_->volume);
     }
+    // The playback cursor can sit between buffers: waveOut finished the last
+    // queued buffer, but Pump has not yet refilled from the decoder. Analyzing
+    // nothing there collapses the island's spectrum to zero on every poll
+    // inside the gap, so the bars drop and stay down. Fall back to the most
+    // recently played buffer — the audio the listener just heard — instead of
+    // reporting silence the ears never heard.
+    const Impl::Buffer* recent = nullptr;
+    for (const auto& buffer : impl_->buffers) {
+        if (buffer.firstFrame > cursor) continue;
+        if (!recent || buffer.firstFrame > recent->firstFrame) recent = &buffer;
+    }
+    if (recent && recent->frames) {
+        const auto offset = static_cast<std::size_t>(
+            std::min<std::uint64_t>(cursor - recent->firstFrame, recent->frames - 1));
+        return Analyze(recent->pcm.data() + offset * impl_->format.nChannels,
+            recent->frames - offset, impl_->format.nChannels, impl_->volume);
+    }
     return {};
 }
 
