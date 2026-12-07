@@ -520,6 +520,9 @@ struct DesktopApplication::State {
                 Post(musicOnline.HandlePage(*onlineCommand));
             }
             else if(const auto libraryCommand=ui::ParseMusicLibraryCommand(message)) {
+                platform::windows::diag::Log("music-library",
+                    std::string("library command from webview: ") + libraryCommand->action +
+                    " visible=" + (libraryCommand->action=="visibility" && libraryCommand->visible ? "true" : "false"));
                 musicLibraryCoordinator.Command(*libraryCommand);
             }
             else if(const auto replies=NotesReply(message)) {
@@ -548,12 +551,14 @@ struct DesktopApplication::State {
             } else if(const auto musicCommand=ui::ParseMusicPageJson(message)) {
                 if(musicCommand->action==ui::MusicAction::Close ||
                    (musicCommand->action==ui::MusicAction::Visibility&&!musicCommand->flag)) {
+                    platform::windows::diag::Log("music-library", "page close or visibility=false from webview");
                     musicAccounts.CancelActive();musicFonts.Cancel();
                     musicOnline.Cancel();
                     musicLibrary.SetVisible(false);
                     musicBackground.CancelActive();musicBackground.SetVisible(false);
                 } else if(musicCommand->action==ui::MusicAction::Open ||
                           (musicCommand->action==ui::MusicAction::Visibility&&musicCommand->flag)) {
+                    platform::windows::diag::Log("music-library", "page open or visibility=true from webview");
                     musicBackground.SetVisible(true);
                     musicLibrary.SetVisible(true);
                     Post(musicBackground.State());

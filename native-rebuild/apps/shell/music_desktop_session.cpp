@@ -48,7 +48,9 @@ std::optional<Message> Parse(const std::wstring& input) {
         if (json["action"] == "setEnabled" && json.size() == 4 &&
             json.contains("value") && json["value"].is_boolean())
             return Message{true, json["value"].get<bool>()};
-        platform::windows::diag::Log("music-desktop", "parsed but rejected action: " + json["action"].get<std::string>());
+        std::string narrow;
+        for (const auto ch : input) narrow.push_back(ch > 0 && ch < 128 ? static_cast<char>(ch) : '?');
+        platform::windows::diag::Log("music-desktop", "parsed but rejected action: " + json["action"].get<std::string>() + " input: " + narrow);
     } catch (...) {
         std::string narrow;
         narrow.reserve(std::min<size_t>(input.size(), 120));

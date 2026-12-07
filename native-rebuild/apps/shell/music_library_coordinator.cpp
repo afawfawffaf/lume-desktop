@@ -1,4 +1,5 @@
 #include "apps/shell/music_library_coordinator.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
@@ -12,7 +13,12 @@ MusicLibraryCoordinator::MusicLibraryCoordinator(bool available, LibraryPort lib
       import_(std::move(import)), post_(std::move(post)) {}
 
 void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
-    if (command.action == "visibility") { library_.setVisible(command.visible); return; }
+    if (command.action == "visibility") {
+        platform::windows::diag::Log("music-library",
+            std::string("visibility command: ") + (command.visible ? "true" : "false"));
+        library_.setVisible(command.visible);
+        return;
+    }
     // 导入动作先于 available_ 判定：同步由独立进程完成，不依赖库已就绪。
     if (command.action == "import-folder") {
         if (import_.importFolder) import_.importFolder();

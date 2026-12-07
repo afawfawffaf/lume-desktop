@@ -124,7 +124,11 @@ export function createAppMusic({ bridge, content, getState, showNotice, t,
     if (key === musicLyricsRequestKey) return;
     if (bridge.music("loadLyrics", { session: musicState.session, id: track.id })) musicLyricsRequestKey = key;
   }
-  function updateVisibility(visible) {
+  // Pushes the runtime's own visibility into the native component. Named
+  // separately from the injected updateVisibility: calling the app-level one
+  // bare here passed undefined into this function and the library flipped
+  // visible true/false forever (the music-page hang).
+  function updateMusicRuntimeVisibility(visible) {
     musicRuntime?.setVisible(visible, musicState);
     if (musicRuntime && musicNativeVisible !== visible) {
       musicNativeVisible = visible;
@@ -220,7 +224,7 @@ export function createAppMusic({ bridge, content, getState, showNotice, t,
     isMusicRoot,
     toggleDesktop,
     handleKeydown,
-    updateVisibility,
+    updateMusicRuntimeVisibility,
     dispose,
   };
 }

@@ -348,7 +348,7 @@ function updateVisibility() {
   // two positions reads them, so collapsing Preview into End is behavior-neutral.
   wallpaper.updateVisibilityStart(visible);
   if(!visible)radialShortcut.cancel();
-  music.updateVisibility(visible);
+  music.updateMusicRuntimeVisibility(visible);
   clockTimer.update({
     nativeVisible: state.visible,
     documentVisible: document.visibilityState === "visible",
