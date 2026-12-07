@@ -1038,7 +1038,9 @@ struct IslandWindow::Impl {
         const float barsWidth = 4 * 3 + 3 * 2.5f;
         const float barsLeft=w-inset-pad-4-barsWidth;
         if(attached>.01f) {
-            // Five short upright bars stay centered and readable even when paused.
+            // Five mini bars, one per range group, colored with the same
+            // green -> pink hue sweep as the expanded spectrum row so the
+            // compact capsule previews the full rainbow row.
             const auto& media=view.media;
             const bool live=std::any_of(smoothedSpectrum.begin(),smoothedSpectrum.end(),[](float v){return v>.01f;});
             const float time=static_cast<float>(GetTickCount64()%100000)/1000.f;
@@ -1048,8 +1050,10 @@ struct IslandWindow::Impl {
                 const float level=!media.playing?resting:live?std::clamp(smoothedSpectrum[sample]+media.energy*.12f,0.f,1.f):
                     std::clamp(resting+.22f*std::sin(time*(4.5f+static_cast<float>(i))+.9f*static_cast<float>(i)),0.f,1.f);
                 const float bar=5+11*level;
+                const float t=static_cast<float>(i)/4;
+                const auto color=Hue(130+t*230,.82f);
                 canvas->Rounded({barsLeft+static_cast<float>(i)*4.25f,(h-bar)/2,2.5f,bar},1.f,
-                                accent,alpha*attached*(media.playing?.82f:.66f));
+                                color,alpha*attached*(media.playing?.82f:.66f));
             }
         }
         if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
