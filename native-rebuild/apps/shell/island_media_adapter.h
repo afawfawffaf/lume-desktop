@@ -24,5 +24,7 @@ private:
     ConvertLyrics convertLyrics_;
     std::string lyricsKey_;
     dynamic_island::LyricCues lyrics_;
+    // Rolling peak of the analysis bins for the spectrum auto-gain.
+    float rollingPeak_ = 0;
 };
 }

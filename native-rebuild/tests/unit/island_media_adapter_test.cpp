@@ -1,4 +1,5 @@
 #include "apps/shell/island_media_adapter.h"
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -54,8 +55,8 @@ void EmptyAndProjection() {
     Check(f.artworkCalls == 1 && f.resolvedId == "track-a" && f.lyricReads == 0 && f.lyricConversions == 0 && !media.lyrics,
         "disabled island lyrics do not read or convert provider data");
     for (std::size_t i = 0; i < media.spectrum.size(); ++i)
-        Check(media.spectrum[i] == static_cast<float>(2 * i + 1) / 32,
-            "32 analysis bins project to 16 pair maxima in the same order");
+        Check(std::abs(media.spectrum[i] - static_cast<float>(2 * i + 1) / 31) < 0.01f,
+            "32 analysis bins project to 16 pair maxima, auto-gained to the rolling peak");
 
     f.snapshot.status = music::PlaybackStatus::Paused; f.snapshot.playing = false;
     const auto paused = f.adapter.Project(f.snapshot, false);
@@ -68,8 +69,8 @@ void EmptyAndProjection() {
     f.snapshot.analysis.bins[0] = -.5; f.snapshot.analysis.bins[1] = -1;
     f.snapshot.analysis.bins[30] = 2; f.snapshot.analysis.bins[31] = 1.5;
     const auto peaks = f.adapter.Project(f.snapshot, false);
-    Check(peaks.spectrum.front() == 0 && peaks.spectrum.back() == 2,
-        "existing zero-baseline maxima and unbounded positive values are preserved");
+    Check(peaks.spectrum.front() == 0 && peaks.spectrum.back() == 1,
+        "zero-baseline maxima stay zero and the rolling peak scales the loudest bar to one");
 }
 void LyricsAndCache() {
     Fixture f;

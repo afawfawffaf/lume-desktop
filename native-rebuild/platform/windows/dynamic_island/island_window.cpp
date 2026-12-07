@@ -744,6 +744,24 @@ struct IslandWindow::Impl {
         MONITORINFO info{sizeof(info)};
         if (!ReadMonitor(info)) return false;
         if (!Draw()) return false;
+        // Hash the composed bitmap once per second: if the hash changes the
+        // canvas truly repaints, and a frozen screen then indicts the
+        // surface/composition upload instead of the drawing code.
+        {
+            static std::chrono::steady_clock::time_point lastHashLog;
+            const auto hashNow = std::chrono::steady_clock::now();
+            if (hashNow - lastHashLog > std::chrono::seconds(1)) {
+                lastHashLog = hashNow;
+                std::size_t hash = 1469598103934665603ull;
+                for (const auto pixel : bitmap.pixels) {
+                    hash ^= pixel; hash *= 1099511628211ull;
+                }
+                float barSum = 0; for (const auto v : smoothedSpectrum) barSum += v;
+                platform::windows::diag::Log("island-bars", "frame hash=" +
+                    std::to_string(hash & 0xffff) + " smoothed-sum=" +
+                    std::to_string(barSum).substr(0, 6));
+            }
+        }
         // Centre on the composed bitmap so every animation frame stays symmetric.
         const int center = info.rcWork.left + (info.rcWork.right - info.rcWork.left) / 2;
         // Tucked, the capsule slides up past the very top of the screen, leaving a
