@@ -1035,7 +1035,7 @@ struct IslandWindow::Impl {
         const float attached=std::clamp(shape.x,0.f,1.f),inset=dynamic_island::IslandShoulder(h)*attached;
         const float art = h - 12, pad = (h - art) / 2;
         FadeImage(cover, {pad + 2 + inset, pad, art, art}, art * .3f, alpha);
-        const float barsWidth = 62.f;  // kaomoji slot width (was the 5-bar spectrum strip)
+        const float barsWidth = 92.f;  // kaomoji slot width (was the 5-bar spectrum strip)
         const float barsLeft=w-inset-pad-4-barsWidth;  // kaomoji draws right-aligned inside this slot
         if(attached>.01f) {
             const auto& media=view.media;
@@ -1053,7 +1053,7 @@ struct IslandWindow::Impl {
                 : pausedKaomoji;
             const float kaomojiWidth = barsWidth;
             const float kaomojiLeft = barsLeft;
-            canvas->Text(kaomoji, {kaomojiLeft, (h - 18) / 2, kaomojiWidth, 18}, 11,
+            canvas->Text(kaomoji, {kaomojiLeft, (h - 18) / 2, kaomojiWidth, 18}, 10,
                 0xffffff, alpha * attached * (media.playing ? .9f : .6f),
                 WidgetTextWeight::Normal, WidgetTextAlign::Right);
         }if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
