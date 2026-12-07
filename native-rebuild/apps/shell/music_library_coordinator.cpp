@@ -14,8 +14,6 @@ MusicLibraryCoordinator::MusicLibraryCoordinator(bool available, LibraryPort lib
 
 void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     if (command.action == "visibility") {
-        platform::windows::diag::Log("music-library",
-            std::string("visibility command: ") + (command.visible ? "true" : "false"));
         library_.setVisible(command.visible);
         return;
     }

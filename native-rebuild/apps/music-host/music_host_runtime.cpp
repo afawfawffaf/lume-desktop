@@ -43,13 +43,6 @@ std::optional<std::string> MusicHostRuntime::Handle(std::string_view frame) {
     lastSequence_ = command->sequence;
 
     if (command->action == "hello") {
-        static std::chrono::steady_clock::time_point lastHelloLog;
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastHelloLog > std::chrono::seconds(1)) {
-            lastHelloLog = now;
-            platform::windows::diag::Log("music-host", std::string("hello: loaded=") + (loaded_ ? "1" : "0") +
-                " playing=" + (audio_.Playing() ? "1" : "0") + " status=" + (loaded_ ? "ready" : "empty"));
-        }
         return Event(command->sequence, loaded_ ? "ready" : "empty", "", command->analysis);
     }
     if (command->action == "setVolume" || command->action == "setMuted") {

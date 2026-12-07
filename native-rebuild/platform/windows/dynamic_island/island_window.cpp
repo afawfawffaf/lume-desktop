@@ -10,6 +10,7 @@
 #include <shlobj.h>
 #include "core/dynamic_island/island_shape.h"
 #include "platform/windows/dynamic_island/island_shape_mask.h"
+#include "platform/windows/dynamic_island/island_kaomoji_pool.h"
 // 本 fork：OLE 拖放目标。WM_DROPFILES 只在松手落在窗口上时才触发，
 // 拖到附近岛不会展开也没有反馈；IDropTarget 在拖拽途中就能收到通知。
 #include "platform/windows/dynamic_island/island_drop_target.h"
@@ -37,6 +38,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <deque>
 #include <cmath>
 #include <iterator>
@@ -289,6 +291,12 @@ struct IslandWindow::Impl {
     // 视觉上连续且攻击感保留（快速上升、缓步回落）。
     std::array<float, 40> smoothedSpectrum{};
     bool smoothedValid = false;
+    // 本 fork：胶囊颜文字的随机轮换状态。playingSwapAt: 下一次换表情的
+    // 时刻（tick 计数），playingIndex: 当前选中的表情下标，
+    // lastPlayingId: 检测切歌，切歌时立即换一个表情。
+    ULONGLONG playingSwapAt = 0;
+    int playingIndex = 0;
+    std::string lastPlayingId;
     bool musicVolumeDragging = false;
     double musicSeekPreview = 0;    // 秒
     double musicVolumePreview = 0;  // 0..1
@@ -1048,41 +1056,37 @@ struct IslandWindow::Impl {
         const float barsWidth = 92.f;  // kaomoji slot width (was the 5-bar spectrum strip)
         const float barsLeft=w-inset-pad-4-barsWidth;  // kaomoji draws right-aligned inside this slot
                    const auto& media=view.media;
-            // 颜文字取代频谱柱：播放中按歌曲轮换开心的音乐颜文字，暂停时显示
-            // 困倦听歌的颜文字。歌词显示时仍然优先歌词。
+            // 颜文字取代频谱柱：播放中每隔几秒随机换一个表情，暂停时固定
+            // 显示困倦脸。歌词显示时仍然优先歌词。
 
-            // Dynamic kaomoji: the two faces of the playing emoticon swap on
-            // the beat, the whole thing bobs vertically and pulses with the
-            // track's energy — paused shows the sleepy face, still.
-            const wchar_t* playingKaomoji[] = {
-                L"\u266A\uFF08\u00B4\u25EE\u25E1\uFF09\u266A",
-                L"\u266A\uFF08\uFF47\u25EE\u25E1\uFF09\u266A",
-                L"\uFF08\u2267\u25BD\u2266\uFF09\u266A",
-                L"\u266A\uFF08\uFF56\uFF0F\uFF56\uFF09",
-                L"\u266A\uFF08\u00B4\u002D\u03C9\u002D\u0060\uFF09"};
-            const wchar_t* pausedKaomoji = L"\u266A\uFF08\u00B4\u002D\u03C9\u002D\u0060\uFF09";
-            const float time = static_cast<float>(GetTickCount64() % 100000) / 1000.f;
-            const wchar_t* kaomoji = media.playing
-                ? playingKaomoji[std::hash<std::string>{}(media.id) % 5]
-                : pausedKaomoji;
-            // Swap the face inside the chosen kaomoji on every beat-ish half
-            // second: the eyes cycle between two shapes while the body stays.
-            std::wstring animated(kaomoji);
-            if (media.playing) {
-                const wchar_t* eyes[] = {L"\u25EE\u25E1", L"\u00B4\u25EE`"};
-                const auto swap = static_cast<int>(time * 2.f) % 2;
-                std::wstring eyesWide = eyes[swap];
-                const auto faceStart = animated.find(eyes[0]);
-                if (faceStart != std::wstring::npos)
-                    animated = animated.substr(0, faceStart) + eyesWide +
-                        animated.substr(faceStart + std::wstring(eyes[0]).size());
+            const ULONGLONG tick = GetTickCount64();
+            // 随机轮换：每 4~8 秒从兴奋颜文字池里换一个（不重复当前那个）。
+            // 池子收录在 island_kaomoji_pool.h。切歌立即换。
+            const auto& pool = kaomoji::PlayingPool;
+            const int poolSize = static_cast<int>(pool.size());
+            if (!media.playing) playingIndex = 0;
+            else if (media.id != lastPlayingId || tick >= playingSwapAt) {
+                if (media.id != lastPlayingId) lastPlayingId = media.id;
+                int next = playingIndex;
+                while (next == playingIndex) next = rand() % poolSize;
+                playingIndex = next;
+                playingSwapAt = tick + 4000 + rand() % 4000;
             }
-            const float bob = media.playing ? std::sin(time * 5.5f) * 1.8f : 0.f;
+            const wchar_t* kaomojiText = media.playing
+                ? pool[static_cast<std::size_t>(playingIndex)].data()
+                : kaomoji::Paused.data();
+            const std::wstring animated(kaomojiText);
+            const float now = static_cast<float>(GetTickCount64() % 1000000) / 1000.f;
+            const float bob = media.playing ? std::sin(now * 5.5f) * 1.8f : 0.f;
             const float pulse = media.playing ? 10.f + media.energy * 2.5f : 10.f;
+            // 颜色：跟展开页频谱条同一套色相（130 绿 → 360 粉），按时间
+            // 扫过色环，和频谱的彩虹条保持一致观感。暂停灰色。
+            const float hueTime = static_cast<float>(GetTickCount64() % 100000) / 1000.f;
+            const std::uint32_t faceColor = media.playing ? Hue(130 + hueTime * 2.3f, .82f) : 0xa1a1a6;
             const float kaomojiWidth = barsWidth;
             const float kaomojiLeft = barsLeft;
             canvas->Text(animated.data(), {kaomojiLeft, (h - 18) / 2 + bob, kaomojiWidth, 18}, pulse,
-                0xffffff, alpha * (media.playing ? .9f : .6f),
+                faceColor, alpha * (media.playing ? .95f : .6f),
                 WidgetTextWeight::Normal, WidgetTextAlign::Right);
     if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
         const float left = pad + art + 10 + inset, right = w - inset - pad - barsWidth - 12;
