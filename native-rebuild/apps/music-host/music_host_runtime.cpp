@@ -49,7 +49,6 @@ std::optional<std::string> MusicHostRuntime::Handle(std::string_view frame) {
             lastHelloLog = now;
             platform::windows::diag::Log("music-host", std::string("hello: loaded=") + (loaded_ ? "1" : "0") +
                 " playing=" + (audio_.Playing() ? "1" : "0") + " status=" + (loaded_ ? "ready" : "empty"));
-        platform::windows::diag::Log("music-host", std::string("hello tick playing=") + (audio_.Playing() ? "1" : "0"));
         }
         return Event(command->sequence, loaded_ ? "ready" : "empty", "", command->analysis);
     }

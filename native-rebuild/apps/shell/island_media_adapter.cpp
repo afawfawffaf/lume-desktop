@@ -34,11 +34,16 @@ dynamic_island::Media IslandMediaAdapter::Project(const music::MusicSnapshot& sn
     // rolling peak and scale the bars toward it, the way the standalone
     // spectrum widget's auto sensitivity works. Silence stays silence: the
     // rolling peak decays when every bin is zero.
-    float peak = 0;
-    for (const auto bin : snapshot.analysis.bins) peak = std::max(peak, static_cast<float>(bin));
-    if (peak > rollingPeak_) rollingPeak_ = peak;
-    else rollingPeak_ = std::max(peak, rollingPeak_ * 0.995f);
-    const auto scale = rollingPeak_ > 0.02f ? 1.0f / rollingPeak_ : 1.0f;
+    // Normalize by the rolling MEAN bar level, not the peak: peak
+    // normalization lets one dominant bass bin flatten every other bar into
+    // invisibility. The mean keeps relative proportions while the scale
+    // adapts to output volume and track loudness. The mean decays in
+    // silence, and the scale is clamped so silence stays silence.
+    float sum = 0;
+    for (const auto bin : snapshot.analysis.bins) sum += static_cast<float>(bin);
+    const float mean = sum / static_cast<float>(music::kMusicAnalysisBins);
+    rollingMean_ = rollingMean_ > 0 ? rollingMean_ * 0.9f + mean * 0.1f : mean;
+    const float scale = rollingMean_ > 0.01f ? std::clamp(0.35f / rollingMean_, 0.5f, 8.0f) : 1.0f;
     for (std::size_t i = 0; i < media.spectrum.size(); ++i) {
         const auto begin = i * music::kMusicAnalysisBins / media.spectrum.size();
         const auto end = std::max(begin + 1, (i + 1) * music::kMusicAnalysisBins / media.spectrum.size());

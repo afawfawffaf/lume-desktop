@@ -701,18 +701,6 @@ struct IslandWindow::Impl {
     // chasing the target here turns stepped jumps into continuous motion. The
     // factor is asymmetric on purpose: attacks snap up, releases fall smoothly.
     void SmoothBars() {
-        // One summary line per second: proves the bars timer runs and shows
-        // the raw target sum vs the smoothed value during spectrum freezes.
-        static std::chrono::steady_clock::time_point lastBarsLog;
-        const auto barsNow = std::chrono::steady_clock::now();
-        if (barsNow - lastBarsLog > std::chrono::seconds(1)) {
-            lastBarsLog = barsNow;
-            float sum = 0; for (const auto v : view.media.spectrum) sum += v;
-            platform::windows::diag::Log("island-bars", "tick playing=" +
-                std::to_string(view.media.playing ? 1 : 0) + " target-sum=" +
-                std::to_string(sum).substr(0, 5) + " animating=" + (animating ? "1" : "0") +
-                " visible=" + (visible ? "1" : "0") + " suppressed=" + (suppressed ? "1" : "0"));
-        }
         const auto& target = view.media.spectrum;
         if (!smoothedValid || !view.media.playing) {
             smoothedSpectrum = target;
