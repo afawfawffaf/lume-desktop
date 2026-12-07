@@ -1477,7 +1477,6 @@ void CheckShelfControls(){
     double volume=.25;
     unsigned volumeReads=0,volumeWrites=0,seeks=0;
     bool externalReady=false;
-    bool pinned=false;
     shell::DynamicIslandSession* current=nullptr;
     shell::DynamicIslandSessionOptions options;
     options.preferencesPath="shelf-controls.json";
@@ -1490,8 +1489,8 @@ void CheckShelfControls(){
     options.musicVolume=[&]{++volumeReads;return volume;};
     options.musicSetVolume=[&](double value){volume=value;++volumeWrites;};
     options.musicSeekTo=[&](double){++seeks;};
-    options.musicPinned=[&]{return pinned;};
-    options.musicSetPinned=[&](bool value){pinned=value;current->RefreshControls();};
+    // The music pin is session-owned and persisted; the options callbacks are
+    // no longer consulted, so no injection here.
     options.externalMedia=[&]()->std::optional<dynamic_island::Media>{
         if(!externalReady)return std::nullopt;
         dynamic_island::Media value;value.available=true;value.session=2;value.id="external";value.title=L"External player";value.duration=200;
@@ -1508,13 +1507,15 @@ void CheckShelfControls(){
     dynamic_island::Media media;media.available=true;media.session=1;media.id="paused";media.title=L"Paused";media.duration=200;
     session.Update(media);session.Open();Pump(700,session.Handle());
     Click(session.Handle(),234,28);Pump(60,session.Handle());
-    Check(pinned&&State(session)["expanded"]==false,"pin keeps compact lyric capsule visible and collapses controls");
+    // The pin is session-owned and persisted to the display preferences; the
+    // injected options callbacks no longer see it.
+    Check(State(session)["musicPinned"]==true&&State(session)["expanded"]==false,"pin keeps compact lyric capsule visible and collapses controls");
     session.Open();Pump(700,session.Handle());
     SendMessageW(session.Handle(),WM_APP+0x6e3,0,0);
     SendMessageW(session.Handle(),WM_TIMER,4,0);
-    Check(pinned&&State(session)["expanded"]==false,"pinned controls collapse on outside click while compact pin survives");
+    Check(State(session)["musicPinned"]==true&&State(session)["expanded"]==false,"pinned controls collapse on outside click while compact pin survives");
     session.HandlePage(PageCommand::IslandCollapse);
-    Check(pinned&&State(session)["expanded"]==false,"explicit collapse keeps the compact capsule pinned");
+    Check(State(session)["musicPinned"]==true&&State(session)["expanded"]==false,"explicit collapse keeps the compact capsule pinned");
     session.Open();Pump(700,session.Handle());
     rows.insert(rows.begin(),{100,L"new clipboard",{},false});
     session.RefreshControls();Pump(100,session.Handle());

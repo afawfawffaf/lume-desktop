@@ -245,11 +245,8 @@ struct DesktopApplication::State {
             command.volume=volume;
             musicCommands.push_back(command);Wake();
         };
-        value.musicSetPinned=[this](bool pinned){
-            islandPinned=pinned;
-            PostCurrentState();
-        };
-        value.musicPinned=[this]{return islandPinned;};
+        // 本 fork：常驻图钉由岛会话自持并持久化到显示偏好（dynamic-island-preferences-display.json），
+        // 宿主不再经手，重启后恢复上次的选择。
         value.musicVolume=[this]{
             const auto snapshot=music.Snapshot();
             return snapshot.volume;
@@ -1648,8 +1645,7 @@ struct DesktopApplication::State {
     bool clipboardHistoryReady=false;
     int clipboardRetries=0;
     unsigned long clipboardRetrySequence=0;
-    // 本 fork：音乐卡上的「钉住」。钉住后整个岛不再自动收起，方便一直看歌词。
-    bool islandPinned=false;
+    // 本 fork：音乐卡上的「钉住」由岛会话自持并持久化（dynamic-island-preferences-display.json）。
     // 历史落盘位置，与其它音乐偏好同级；空表示不持久化。
     std::filesystem::path clipboardPath;
     std::unique_ptr<lume::platform::windows::clipboard::HistoryWriter> clipboardWriter;

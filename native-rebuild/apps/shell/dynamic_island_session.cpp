@@ -87,6 +87,10 @@ struct DynamicIslandSession::Impl {
     std::vector<std::unique_ptr<IslandWindow>> mirrors;
     std::vector<IslandMonitor> screens;
     ULONGLONG screensChecked=0;
+    // 本 fork：小灵动岛常驻图钉。属于音乐胶囊的选择，与 IslandDisplay 的窗口
+    // 布局无关：不入 IslandDisplay，免得设置页的 CommitDisplay 带着旧值覆盖它。
+    // 与显示偏好同文件持久化，键为 musicPinned。
+    bool musicPinned = false;
     std::string error;
     IslandDisplay display;
     std::unique_ptr<IslandPreviewRenderer> previewRenderer;
@@ -228,6 +232,8 @@ struct DynamicIslandSession::Impl {
         const auto flag=[&](const char* key,bool& out){const auto it=json.find(key);if(it!=json.end()&&it->is_boolean())out=it->get<bool>();};
         flag("hideFullscreen",display.hideFullscreen);
         flag("topmost",display.topmost);flag("hoverExpand",display.hoverExpand);flag("autoHide",display.autoHide);
+        // 本 fork：小灵动岛常驻图钉，随显示偏好一起恢复。缺字段保持默认 false。
+        flag("musicPinned",musicPinned);
         // Legacy chat-message preferences are intentionally no longer consumed.
         const auto layout=json.find("expandedLayout");
         if(layout!=json.end()&&layout->is_number_integer()&&*layout>=0&&*layout<=dynamic_island::ExpandedLayoutMaximum)
@@ -284,7 +290,8 @@ struct DynamicIslandSession::Impl {
             {"calendarStyle",CalendarStyleName(next.calendarStyle)},
             {"hoverDelayMs",next.hoverDelayMs},{"animationSpeed",SpeedName(next.animationSpeed)},{"bounce",BounceName(next.bounce)},
             {"leftWidget",dynamic_island::CompactWidgetId(next.leftWidget)},
-            {"rightWidget",dynamic_island::CompactWidgetId(next.rightWidget)}}.dump();
+            {"rightWidget",dynamic_island::CompactWidgetId(next.rightWidget)},
+            {"musicPinned",musicPinned}}.dump();
         const auto temporary=path+".tmp";
         if(files.Write(temporary,text)&&files.Rename(temporary,path))return true;
         files.Remove(temporary);return false;
@@ -296,6 +303,12 @@ struct DynamicIslandSession::Impl {
         if(prefs.enabled&&!ProjectDisplay(prefs,next)){error=ProjectDisplay(prefs,previous)?"runtime":"rollback";Paint();return false;}
         if(!SaveDisplay(next)){error=!prefs.enabled||ProjectDisplay(prefs,previous)?"save":"rollback";Paint();return false;}
         display=next;SyncWeatherConsumer(prefs.enabled);RefreshWeather();error.clear();return true;
+    }
+    // 本 fork：小灵动岛常驻图钉落盘。只写文件，不动窗口：pinned 不属于窗口布局，
+    // 图钉点击时窗口自己已经翻转了状态，这里只负责把它记到显示偏好里。
+    bool PersistPinned(bool pinned) {
+        musicPinned=pinned;
+        return SaveDisplay(display);
     }
     void SyncWeatherConsumer(bool enabled) {
         const auto& notifications=notificationPreferences.Snapshot();
@@ -526,6 +539,7 @@ struct DynamicIslandSession::Impl {
             {"material",MaterialName(display.material)},{"shape",ShapeName(display.shape)},{"clockStyle",ClockStyleName(display.clockStyle)},
             {"calendarStyle",CalendarStyleName(display.calendarStyle)},
             {"hoverDelayMs",display.hoverDelayMs},{"animationSpeed",SpeedName(display.animationSpeed)},{"bounce",BounceName(display.bounce)},
+            {"musicPinned",musicPinned},
             {"leftWidget",static_cast<int>(display.leftWidget)},{"rightWidget",static_cast<int>(display.rightWidget)},
             {"expandedLayout",dynamic_island::EncodeExpandedLayout(ReleasedDisplay(display).expandedWidgets)},
             {"loadStatus",LoadStatus()},{"error",error},
@@ -551,8 +565,9 @@ struct DynamicIslandSession::Impl {
             false, 0.0,
             external?std::function<void(double)>{}:options.musicSeekTo,
             external?std::function<void(double)>{}:options.musicSetVolume,
-            options.musicPinned?options.musicPinned():false,
-            options.musicSetPinned};
+            // 本 fork：常驻图钉由 session 自持并持久化到显示偏好，宿主不再经手。
+            musicPinned,
+            [this](bool pinned){PersistPinned(pinned);}};
         paintedPresentation=view;
         EachWindow([&](auto& target){target.Update(view);});
     }
@@ -567,7 +582,7 @@ struct DynamicIslandSession::Impl {
             });
         const double volume=!external&&options.musicVolume?options.musicVolume():1.0;
         const bool muted=!external&&options.musicMuted?options.musicMuted():false;
-        const bool pinned=options.musicPinned?options.musicPinned():false;
+        const bool pinned=musicPinned;
         if(!sameRows||previous.volume!=volume||previous.muted!=muted||previous.pinned!=pinned||
            static_cast<bool>(previous.seekTo)!=(!external&&static_cast<bool>(options.musicSeekTo))||
            static_cast<bool>(previous.setVolume)!=(!external&&static_cast<bool>(options.musicSetVolume)))Paint();
