@@ -1033,12 +1033,21 @@ struct IslandWindow::Impl {
         if (!HasMedia()) return;
         // The shoulders belong to the outline, outside the compact content lane.
         const float attached=std::clamp(shape.x,0.f,1.f),inset=dynamic_island::IslandShoulder(h)*attached;
+        static std::chrono::steady_clock::time_point lastAttachedLog;
+        const auto attachedNow = std::chrono::steady_clock::now();
+        if (attachedNow - lastAttachedLog > std::chrono::seconds(1)) {
+            lastAttachedLog = attachedNow;
+            platform::windows::diag::Log("island-bars", "compact attached=" +
+                std::to_string(attached).substr(0, 5) + " hasWidgets=" +
+                std::to_string(HasCompactWidgets() ? 1 : 0) + " hasMedia=" +
+                std::to_string(HasMedia() ? 1 : 0) + " playing=" +
+                std::to_string(view.media.playing ? 1 : 0));
+        }
         const float art = h - 12, pad = (h - art) / 2;
         FadeImage(cover, {pad + 2 + inset, pad, art, art}, art * .3f, alpha);
         const float barsWidth = 92.f;  // kaomoji slot width (was the 5-bar spectrum strip)
         const float barsLeft=w-inset-pad-4-barsWidth;  // kaomoji draws right-aligned inside this slot
-        if(attached>.01f) {
-            const auto& media=view.media;
+                   const auto& media=view.media;
             // 颜文字取代频谱柱：播放中按歌曲轮换开心的音乐颜文字，暂停时显示
             // 困倦听歌的颜文字。歌词显示时仍然优先歌词。
             const wchar_t* playingKaomoji[] = {
@@ -1054,9 +1063,9 @@ struct IslandWindow::Impl {
             const float kaomojiWidth = barsWidth;
             const float kaomojiLeft = barsLeft;
             canvas->Text(kaomoji, {kaomojiLeft, (h - 18) / 2, kaomojiWidth, 18}, 10,
-                0xffffff, alpha * attached * (media.playing ? .9f : .6f),
+                0xffffff, alpha * (media.playing ? .9f : .6f),
                 WidgetTextWeight::Normal, WidgetTextAlign::Right);
-        }if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
+    if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
         const float left = pad + art + 10 + inset, right = w - inset - pad - barsWidth - 12;
         if (ShowLyric()) Lyric({left, (h - 18) / 2, right - left, 18}, 12, 0xffffff, .92f * alpha);
         else canvas->Text(FitWeightedText(*canvas, view.media.title, right - left, 12, WidgetTextWeight::Medium), {left, (h - 18) / 2, right - left, 18},
