@@ -22,7 +22,13 @@ struct Message {
 };
 
 std::optional<Message> Parse(const std::wstring& input) {
-    if (input.empty() || input.size() > 1024 || input.find(L'\0') != std::wstring::npos) return {};
+    // The desktop session sits mid-chain after every other handler has
+    // declined. Messages from other scopes (the music page alone floods it
+    // with visibility/loadLyrics) must decline QUIETLY, or the log fills with
+    // thousands of parse failures per minute. Only JSON that actually names
+    // this scope is worth parsing strictly.
+    if (input.empty() || input.size() > 1024 || input.find(L'\0') != std::wstring::npos ||
+        input.find(L"music-desktop") == std::wstring::npos) return {};
     try {
         struct Invalid {};
         std::set<std::string> keys;
@@ -42,7 +48,14 @@ std::optional<Message> Parse(const std::wstring& input) {
         if (json["action"] == "setEnabled" && json.size() == 4 &&
             json.contains("value") && json["value"].is_boolean())
             return Message{true, json["value"].get<bool>()};
-    } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music desktop message parse"); }
+        platform::windows::diag::Log("music-desktop", "parsed but rejected action: " + json["action"].get<std::string>());
+    } catch (...) {
+        std::string narrow;
+        narrow.reserve(std::min<size_t>(input.size(), 120));
+        for (std::size_t i = 0; i < input.size() && i < 120; ++i)
+            narrow.push_back(input[i] > 0 && input[i] < 128 ? static_cast<char>(input[i]) : '?');
+        platform::windows::diag::Log("music-desktop", "caught: music desktop message parse: " + narrow);
+    }
     return {};
 }
 
@@ -79,8 +92,8 @@ struct MusicDesktopSession::Impl {
               Native(action, value);
               NotifyChanged();
           }, this->options.wake, [this] {
-              // 本 fork 新增：双击封面把卡片打开/收起。验证模式不显示任何界面，
-              // 只上报手势本身。
+              // 鏈?fork 鏂板锛氬弻鍑诲皝闈㈡妸鍗＄墖鎵撳紑/鏀惰捣銆傞獙璇佹ā寮忎笉鏄剧ず浠讳綍鐣岄潰锛?
+              // 鍙笂鎶ユ墜鍔挎湰韬€?
               if (stopped || this->options.verification || !this->expand) return;
               const auto callback = this->expand;
               try { callback(); } catch (...) { platform::windows::diag::Log("music-desktop", "caught: music card expand callback"); }
@@ -268,7 +281,7 @@ struct MusicDesktopSession::Impl {
 
     MusicDesktopSessionOptions options;
     CommandHandler commandHandler;
-    // 本 fork 新增：双击封面打开桌面歌词卡片。
+    // 鏈?fork 鏂板锛氬弻鍑诲皝闈㈡墦寮€妗岄潰姝岃瘝鍗＄墖銆?
     std::function<void()> expand;
     std::function<void()> openSettings;
     NativeMaterialSelectionHandler materialSelection;
