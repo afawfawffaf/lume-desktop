@@ -132,8 +132,8 @@ int main(int argc, char** argv) {
     Expect(Eventually([&] {
         const auto analysis = audio.Analysis();
         const auto peak = std::max_element(analysis.bins.begin(), analysis.bins.end()) - analysis.bins.begin();
-        return analysis.energy > 0.3 && analysis.energy < 0.4 && peak == 7;
-    }), "decoded 1 kHz PCM produces measured RMS and its real frequency bin");
+        return analysis.energy > 0.3 && analysis.energy < 0.4 && peak >= 20 && peak <= 23;
+    }), "decoded 1 kHz PCM produces measured RMS and its real log-spaced frequency group");
     Expect(audio.SetVolume(0.25), "native gain changes");
     Expect(Eventually([&] { const auto energy = audio.Analysis().energy; return energy > 0.07 && energy < 0.10; }),
         "analysis follows actual output gain");
@@ -148,7 +148,7 @@ int main(int argc, char** argv) {
     Expect(Eventually([&] {
         const auto analysis = audio.Analysis();
         const auto peak = std::max_element(analysis.bins.begin(), analysis.bins.end()) - analysis.bins.begin();
-        return analysis.energy > 0.3 && peak == 15;
+        return analysis.energy > 0.3 && peak >= 25 && peak <= 28;
     }), "seeking to 2 kHz replaces the old frequency bins");
     Expect(Eventually([&] { return !audio.Playing(); }), "decoded EOF drains real output");
     Expect(audio.Position() > 2.99 && audio.Analysis().energy == 0, "EOF clears analysis at the real duration");
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
             Expect(Eventually([&] {
                 const auto analysis = audio.Analysis();
                 const auto peak = std::max_element(analysis.bins.begin(), analysis.bins.end()) - analysis.bins.begin();
-                return audio.Position() > 2.25 && analysis.energy > 0.01 && peak == 2;
+                return audio.Position() > 2.25 && analysis.energy > 0.01 && peak >= 25 && peak <= 28;
             }), "compressed candidate plays the 2 kHz target, not the 1 kHz opening tone");
             audio.Stop();
             continue;

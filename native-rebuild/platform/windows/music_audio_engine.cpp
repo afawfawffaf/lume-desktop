@@ -41,7 +41,8 @@ std::wstring WideSource(const std::string& source) {
     return wide;
 }
 
-AudioAnalysis Analyze(const std::int16_t* pcm, std::size_t frames, std::size_t channels, double gain) {
+AudioAnalysis Analyze(const std::int16_t* pcm, std::size_t frames, std::size_t channels, double gain,
+    unsigned sampleRate) {
     AudioAnalysis result;
     frames = std::min(frames, kWindowFrames);
     if (!frames || !channels || gain <= 0) return result;
@@ -65,8 +66,16 @@ AudioAnalysis Analyze(const std::int16_t* pcm, std::size_t frames, std::size_t c
             real += mono[i] * window * std::cos(phase);
             imaginary -= mono[i] * window * std::sin(phase);
         }
-        const auto bin = (frequency - 1) / (kWindowFrames / 2 / kMusicAnalysisBins);
-        result.bins[bin] = std::max(result.bins[bin],
+        // Log-spaced grouping: linear bins cram all music energy into the
+        // lowest few groups (the DFT here resolves 187 Hz per bin), leaving
+        // the upper bars permanently empty. Group the DFT bins the way the
+        // bars display them: logarithmically from 50 Hz to the Nyquist.
+        const double hz = static_cast<double>(frequency) * sampleRate / kWindowFrames;
+        const double low = 50.0, high = sampleRate / 2.0;
+        const auto group = static_cast<std::size_t>(std::clamp(
+            std::log(hz / low) / std::log(high / low) * kMusicAnalysisBins, 0.0,
+            static_cast<double>(kMusicAnalysisBins - 1)));
+        result.bins[group] = std::max(result.bins[group],
             std::clamp(4 * std::hypot(real, imaginary) / kWindowFrames, 0.0, 1.0));
     }
     return result;
@@ -544,7 +553,7 @@ AudioAnalysis WindowsAudioEngine::Analysis() const {
         if (!buffer.queued || cursor < buffer.firstFrame || cursor >= buffer.firstFrame + buffer.frames) continue;
         const auto offset = static_cast<std::size_t>(cursor - buffer.firstFrame);
         return Analyze(buffer.pcm.data() + offset * impl_->format.nChannels,
-            buffer.frames - offset, impl_->format.nChannels, impl_->volume);
+            buffer.frames - offset, impl_->format.nChannels, impl_->volume, impl_->format.nSamplesPerSec);
     }
     // The playback cursor can sit between buffers: waveOut finished the last
     // queued buffer, but Pump has not yet refilled from the decoder. Analyzing
@@ -562,7 +571,8 @@ AudioAnalysis WindowsAudioEngine::Analysis() const {
         // (cursor to end) applied the Hann window near-zero start to real
         // audio, collapsing every magnitude toward zero: the island bars
         // then sat at their resting stubs and looked frozen.
-        return Analyze(recent->pcm.data(), recent->frames, impl_->format.nChannels, impl_->volume);
+        return Analyze(recent->pcm.data(), recent->frames, impl_->format.nChannels, impl_->volume,
+        impl_->format.nSamplesPerSec);
     }
     const auto now = std::chrono::steady_clock::now();
     if (now - impl_->lastSpectrumLog > std::chrono::seconds(1)) {

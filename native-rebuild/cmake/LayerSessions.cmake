@@ -192,6 +192,7 @@ add_library(lume-island-media-adapter STATIC apps/shell/island_media_adapter.cpp
 target_include_directories(lume-island-media-adapter PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-island-media-adapter PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_features(lume-island-media-adapter PUBLIC cxx_std_17)
+target_link_libraries(lume-island-media-adapter PUBLIC lume-platform-windows)
 lume_enable_native_warnings(lume-island-media-adapter)
 
 add_library(lume-wallpaper-session STATIC apps/shell/wallpaper_session.cpp platform/windows/wallpaper/download.cpp)

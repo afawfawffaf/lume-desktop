@@ -1,6 +1,8 @@
 #include "apps/shell/island_media_adapter.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/text_util.h"
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace lume::shell {
@@ -50,6 +52,16 @@ dynamic_island::Media IslandMediaAdapter::Project(const music::MusicSnapshot& sn
         float bar = 0;
         for (auto n = begin; n < end; ++n) bar = std::max(bar, static_cast<float>(snapshot.analysis.bins[n]));
         media.spectrum[i] = std::clamp(bar * scale, 0.0f, 1.0f);
+    }
+    {
+        static std::chrono::steady_clock::time_point last;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last > std::chrono::seconds(1)) {
+            last = now;
+            std::string bars;
+            for (const auto v : media.spectrum) bars += " " + std::to_string(v).substr(0, 4);
+            platform::windows::diag::Log("island-spectrum", "bars:" + bars);
+        }
     }
     return media;
 }
