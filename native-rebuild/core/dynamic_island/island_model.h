@@ -20,7 +20,10 @@ struct Media {
     bool available = false, playing = false;
     double position = 0, duration = 0;
     float energy = 0;
-    std::array<float, 16> spectrum{};
+    // 40 bars so the island spectrum can show bass, mids, vocals and highs
+    // as separate range groups (the host supplies 32 analysis bins, the
+    // adapter interpolates them onto this row).
+    std::array<float, 40> spectrum{};
     std::string app;  // UTF-8 AppUserModelID of the playing program; empty for Lume's own player.
     // Timed lines of the track, shared and immutable; null without lyrics or
     // when position is not the true playback position. The island picks the

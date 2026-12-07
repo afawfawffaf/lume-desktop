@@ -182,6 +182,25 @@ std::shared_ptr<const WidgetBitmap> DecodeArtwork(const std::string& value) {
     return bitmap;
 }
 // A lively accent taken from the artwork for the spectrum, like iOS.
+    // HSV-ish hue sweep for the music page's spectrum row: 0 = red, 120 =
+    // green, 240 = blue; saturation and value fixed to match the reference.
+    std::uint32_t Hue(float degrees, float saturation) {
+        degrees = std::fmod(degrees, 360.f);
+        if (degrees < 0) degrees += 360;
+        const float v = 1.f, c = v * saturation,
+            x = c * (1 - std::fabs(std::fmod(degrees / 60, 2.f) - 1)), m = v - c;
+        float r = 0, g = 0, b = 0;
+        if (degrees < 60) { r = c; g = x; }
+        else if (degrees < 120) { g = c; r = x; }
+        else if (degrees < 180) { g = c; b = x; }
+        else if (degrees < 240) { b = c; g = x; }
+        else if (degrees < 300) { b = c; r = x; }
+        else { r = c; b = x; }
+        const auto byte = [&](float value) {
+            return static_cast<std::uint32_t>(std::lround((value + m) * 255));
+        };
+        return byte(r) << 16 | byte(g) << 8 | byte(b);
+    }
 std::uint32_t Accent(const std::shared_ptr<const WidgetBitmap>& cover) {
     constexpr std::uint32_t fallback = 0x30d158;
     if (!cover || cover->pixels.empty()) return fallback;
@@ -268,7 +287,7 @@ struct IslandWindow::Impl {
     // 本 fork：频谱平滑。宿主每 250ms 才发布一次分析（4 Hz），直接画出来
     // 杆子一跳一跳且总慢半拍。BarsTimer 每 80ms 走一次，每帧朝目标收拢，
     // 视觉上连续且攻击感保留（快速上升、缓步回落）。
-    std::array<float, 16> smoothedSpectrum{};
+    std::array<float, 40> smoothedSpectrum{};
     bool smoothedValid = false;
     bool musicVolumeDragging = false;
     double musicSeekPreview = 0;    // 秒
@@ -887,6 +906,37 @@ struct IslandWindow::Impl {
                             barWidth / 2, accent, alpha * (media.playing ? 1.f : .45f));
         }
     }
+    // The expanded music page's full spectrum row: one thin bar per analysis
+    // slot, mirrored about its center line, hue sweeping green -> cyan ->
+    // blue -> purple -> pink across the four range groups (bass, mids,
+    // vocals, highs). A resting bar keeps a short pill so the row never
+    // vanishes.
+    void SpectrumRow(WidgetRect area, float alpha) {
+        const auto count = smoothedSpectrum.size();
+        if (!count || alpha <= .01f) return;
+        const float gap = 2.5f;
+        const float bar = std::clamp((area.width - gap * (count - 1)) / count, 1.5f, 4.f);
+        const float pitch = bar + gap;
+        const float total = count * pitch - gap;
+        const float left = area.x + (area.width - total) / 2;
+        const float middle = area.y + area.height / 2;
+        const float reach = area.height / 2 - 2;
+        constexpr float rest = 2.5f;
+        const float live = std::any_of(smoothedSpectrum.begin(), smoothedSpectrum.end(),
+            [](float v) { return v > .01f; }) ? 1.f : 0.f;
+        const float time = static_cast<float>(GetTickCount64() % 100000) / 1000.f;
+        for (std::size_t i = 0; i < count; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(count - 1);
+            const auto color = Hue(130 + t * 230, .82f);
+            const float target = smoothedSpectrum[i] * live;
+            // During gaps in the data a gentle per-bar sway keeps the row alive.
+            const float synthetic = (.18f + .14f * std::sin(time * (5.1f + static_cast<float>(i % 7)) + static_cast<float>(i) * .8f)) * (1 - live);
+            const float level = std::clamp(target + synthetic, 0.f, 1.f);
+            const float span = std::max(rest, std::clamp(level * 1.1f, 0.f, 1.f) * reach * 2);
+            canvas->Ellipse({left + static_cast<float>(i) * pitch, middle - span / 2, bar, span}, color,
+                alpha * (view.media.playing ? .95f : .6f));
+        }
+    }
     // ---- lyrics ----
     // The island picks the line from the playback position, carried forward
     // from the last snapshot while playing, so lines change on time between
@@ -1057,7 +1107,10 @@ struct IslandWindow::Impl {
         if (ShowLyric()) Lyric({88, 46, textWidth, 20}, 12.5f, 0xe5e5ea, alpha, &below);
         else canvas->Text(FitWeightedText(*canvas, media.artist, textWidth, 12.5f, WidgetTextWeight::Normal), {88, 46, textWidth, 20}, 12.5f,
                      0xa1a1a6, alpha);
-        Bars(w - 18 - 5 * 3 - 4 * 2.5f, 58, 26, 5, 3, 2.5f, alpha);
+        // Full-width spectrum row, styled like the reference: thin rounded
+        // bars mirrored about their center line, hue sweeping green -> cyan
+        // -> blue -> purple -> pink across four range groups.
+        SpectrumRow({88, 46, textWidth, 20}, alpha);
         const auto elapsed = Duration(static_cast<unsigned>(std::max(0.0, media.position)));
         const auto remaining = L"-" + Duration(static_cast<unsigned>(std::max(0.0, media.duration - media.position)));
         canvas->Text(elapsed, {18, 89, 42, 16}, 11, 0xffffff, .6f * alpha);

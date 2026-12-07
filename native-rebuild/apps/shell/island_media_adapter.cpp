@@ -31,37 +31,28 @@ dynamic_island::Media IslandMediaAdapter::Project(const music::MusicSnapshot& sn
     }
     // Auto-gain: the analysis bins scale with Lume's output volume (the host
     // analyzes its playback buffer), so at low volume the bars collapsed to
-    // their resting stubs — with vocals, whose sustained spectrum the
-    // smoothing flattens further, the bars looked completely frozen. Track a
-    // rolling peak and scale the bars toward it, the way the standalone
-    // spectrum widget's auto sensitivity works. Silence stays silence: the
-    // rolling peak decays when every bin is zero.
-    // Normalize by the rolling MEAN bar level, not the peak: peak
-    // normalization lets one dominant bass bin flatten every other bar into
-    // invisibility. The mean keeps relative proportions while the scale
-    // adapts to output volume and track loudness. The mean decays in
-    // silence, and the scale is clamped so silence stays silence.
+    // their resting stubs. Track a rolling mean bar level and scale the bars
+    // toward it; the mean decays in silence, and the scale is clamped so
+    // silence stays silence.
     float sum = 0;
     for (const auto bin : snapshot.analysis.bins) sum += static_cast<float>(bin);
     const float mean = sum / static_cast<float>(music::kMusicAnalysisBins);
     rollingMean_ = rollingMean_ > 0 ? rollingMean_ * 0.9f + mean * 0.1f : mean;
     const float scale = rollingMean_ > 0.01f ? std::clamp(0.35f / rollingMean_, 0.5f, 8.0f) : 1.0f;
-    for (std::size_t i = 0; i < media.spectrum.size(); ++i) {
-        const auto begin = i * music::kMusicAnalysisBins / media.spectrum.size();
-        const auto end = std::max(begin + 1, (i + 1) * music::kMusicAnalysisBins / media.spectrum.size());
-        float bar = 0;
-        for (auto n = begin; n < end; ++n) bar = std::max(bar, static_cast<float>(snapshot.analysis.bins[n]));
-        media.spectrum[i] = std::clamp(bar * scale, 0.0f, 1.0f);
-    }
-    {
-        static std::chrono::steady_clock::time_point last;
-        const auto now = std::chrono::steady_clock::now();
-        if (now - last > std::chrono::seconds(1)) {
-            last = now;
-            std::string bars;
-            for (const auto v : media.spectrum) bars += " " + std::to_string(v).substr(0, 4);
-            platform::windows::diag::Log("island-spectrum", "bars:" + bars);
-        }
+    // Interpolate the 32 analysis bins onto the 40 island bars: each bar
+    // samples the bin-space position it covers, keeping every range group
+    // (bass, mids, vocals, highs) visible across the wider row.
+    constexpr auto barCount = decltype(media.spectrum){}.size();
+    for (std::size_t i = 0; i < barCount; ++i) {
+        const double position = static_cast<double>(i) * (music::kMusicAnalysisBins - 1) / (barCount - 1);
+        const auto low = static_cast<std::size_t>(std::floor(position));
+        const auto high = std::min(low + 1, music::kMusicAnalysisBins - 1);
+        const float fraction = static_cast<float>(position - low);
+        const float lowValue = static_cast<float>(snapshot.analysis.bins[low]);
+        const float highValue = static_cast<float>(snapshot.analysis.bins[high]);
+        const float interpolated = lowValue * (1 - fraction) + highValue * fraction;
+        const float peak = std::max(interpolated, std::max(lowValue, highValue) * 0.6f);
+        media.spectrum[i] = std::clamp(peak * scale, 0.0f, 1.0f);
     }
     return media;
 }
