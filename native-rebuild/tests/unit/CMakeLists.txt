@@ -118,7 +118,7 @@ lume_add_test(lume-music-host-runtime-test music_host_runtime_test.cpp
   LIBS lume-music-host-runtime)
 
 lume_add_test(lume-music-audio-engine-test music_audio_engine_test.cpp
-  LIBS lume-music-host-audio)
+  LIBS lume-music-host-audio lume-platform-windows)
 
 lume_add_test(lume-music-http-stream-test music_http_stream_test.cpp
   LIBS lume-music-host-audio ws2_32 TIMEOUT 20)

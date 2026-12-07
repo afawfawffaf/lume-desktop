@@ -63,7 +63,7 @@ foreach(target IN ITEMS LumeLauncher LumeShell LumeMusicHost)
 endforeach()
 target_link_libraries(LumeShell PRIVATE lume-core)
 target_link_libraries(LumeShell PRIVATE lume-platform-windows)
-target_link_libraries(LumeMusicHost PRIVATE lume-music-host-runtime lume-music-host-audio shell32 ole32)
+target_link_libraries(LumeMusicHost PRIVATE lume-music-host-runtime lume-music-host-audio lume-platform-windows shell32 ole32)
 target_link_libraries(LumeShell PRIVATE lume-native-clock)
 add_dependencies(LumeShell lume-material-dll)
 

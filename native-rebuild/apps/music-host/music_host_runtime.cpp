@@ -1,6 +1,9 @@
 #include "apps/music-host/music_host_runtime.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 
 #include <utility>
+
+#include <chrono>
 
 namespace lume::music {
 
@@ -39,7 +42,17 @@ std::optional<std::string> MusicHostRuntime::Handle(std::string_view frame) {
     if (command->sequence <= lastSequence_) return Error(command->sequence, "sequence");
     lastSequence_ = command->sequence;
 
-    if (command->action == "hello") return Event(command->sequence, loaded_ ? "ready" : "empty", "", command->analysis);
+    if (command->action == "hello") {
+        static std::chrono::steady_clock::time_point lastHelloLog;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastHelloLog > std::chrono::seconds(1)) {
+            lastHelloLog = now;
+            platform::windows::diag::Log("music-host", std::string("hello: loaded=") + (loaded_ ? "1" : "0") +
+                " playing=" + (audio_.Playing() ? "1" : "0") + " status=" + (loaded_ ? "ready" : "empty"));
+        platform::windows::diag::Log("music-host", std::string("hello tick playing=") + (audio_.Playing() ? "1" : "0"));
+        }
+        return Event(command->sequence, loaded_ ? "ready" : "empty", "", command->analysis);
+    }
     if (command->action == "setVolume" || command->action == "setMuted") {
         const bool volume = command->action == "setVolume";
         if (!(volume ? audio_.SetVolume(command->value) : audio_.SetMuted(command->flag)))

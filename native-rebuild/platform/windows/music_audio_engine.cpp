@@ -1,5 +1,6 @@
 #include "platform/windows/music_audio_engine.h"
 #include "platform/windows/music_http_flac_decoder.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -412,6 +413,8 @@ struct WindowsAudioEngine::Impl {
     std::optional<LONGLONG> discardBefore;
     std::chrono::steady_clock::time_point seekStarted;
     bool preparing = false, prepared = false, followSeek = false;
+    // Throttles the spectrum diagnostics to one line per second.
+    mutable std::chrono::steady_clock::time_point lastSpectrumLog;
     UINT32 sourceChannels = 2, sourceBits = 16;
     double duration = 0, basePosition = 0, volume = 1;
     bool muted = false, playing = false, loaded = false;
@@ -509,8 +512,34 @@ bool WindowsAudioEngine::SetMuted(bool muted) {
 
 AudioAnalysis WindowsAudioEngine::Analysis() const {
     std::lock_guard lock(impl_->mutex);
-    if (!impl_->playing || impl_->muted || impl_->volume == 0 || impl_->failed) return {};
+    if (!impl_->playing || impl_->muted || impl_->volume == 0 || impl_->failed) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - impl_->lastSpectrumLog > std::chrono::seconds(1)) {
+            impl_->lastSpectrumLog = now;
+            const std::string why = !impl_->playing ? "not-playing" : impl_->muted ? "muted" :
+                impl_->volume == 0 ? "volume-zero" : "engine-failed";
+            platform::windows::diag::Log("music-host", "analysis empty: " + why);
+        }
+        return {};
+    }
     const auto cursor = impl_->OutputFrames();
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - impl_->lastSpectrumLog > std::chrono::seconds(1)) {
+            impl_->lastSpectrumLog = now;
+            std::uint32_t queuedCount = 0;
+            std::uint64_t firstQueued = 0, lastEnd = 0;
+            for (const auto& b : impl_->buffers) {
+                queuedCount += b.queued ? 1 : 0;
+                if (b.queued && !firstQueued) firstQueued = b.firstFrame;
+                if (b.queued) lastEnd = b.firstFrame + b.frames;
+            }
+            platform::windows::diag::Log("music-host", "analysis: cursor=" + std::to_string(cursor) +
+                " queued=" + std::to_string(queuedCount) + " range=" + std::to_string(firstQueued) +
+                "-" + std::to_string(lastEnd) + " energy-of-first-bin=" +
+                std::to_string(impl_->buffers[0].pcm[0]));
+        }
+    }
     for (const auto& buffer : impl_->buffers) {
         if (!buffer.queued || cursor < buffer.firstFrame || cursor >= buffer.firstFrame + buffer.frames) continue;
         const auto offset = static_cast<std::size_t>(cursor - buffer.firstFrame);
@@ -529,10 +558,20 @@ AudioAnalysis WindowsAudioEngine::Analysis() const {
         if (!recent || buffer.firstFrame > recent->firstFrame) recent = &buffer;
     }
     if (recent && recent->frames) {
-        const auto offset = static_cast<std::size_t>(
-            std::min<std::uint64_t>(cursor - recent->firstFrame, recent->frames - 1));
-        return Analyze(recent->pcm.data() + offset * impl_->format.nChannels,
-            recent->frames - offset, impl_->format.nChannels, impl_->volume);
+        // Analyze the whole most-recent buffer. Analyzing only its tail
+        // (cursor to end) applied the Hann window near-zero start to real
+        // audio, collapsing every magnitude toward zero: the island bars
+        // then sat at their resting stubs and looked frozen.
+        return Analyze(recent->pcm.data(), recent->frames, impl_->format.nChannels, impl_->volume);
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now - impl_->lastSpectrumLog > std::chrono::seconds(1)) {
+        impl_->lastSpectrumLog = now;
+        std::uint32_t queuedCount = 0;
+        for (const auto& b : impl_->buffers) queuedCount += b.queued ? 1 : 0;
+        platform::windows::diag::Log("music-host", "analysis gap: cursor=" + std::to_string(cursor) +
+            " queued=" + std::to_string(queuedCount) + " submitted=" + std::to_string(impl_->submitted) +
+            " completed=" + std::to_string(impl_->completed));
     }
     return {};
 }

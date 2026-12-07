@@ -1,9 +1,12 @@
 #include "apps/music-host/music_host_runtime.h"
+#include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/music_audio_engine.h"
 
 #include <windows.h>
+#include <filesystem>
 #include <shellapi.h>
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -39,13 +42,24 @@ int RunPipe(const wchar_t* pipeName) {
 
     lume::music::WindowsAudioEngine audio;
     lume::music::MusicHostRuntime runtime(audio);
+    // The music host shares the shell's diagnostic log: its Analysis and
+    // Pump paths were invisible when the island spectrum froze mid-song.
+    wchar_t local[MAX_PATH * 2]{};
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH * 2)) {
+        const std::filesystem::path logDirectory = std::filesystem::path(local) / L"Lume" / L"Diagnostics";
+        lume::platform::windows::diag::Initialize(logDirectory);
+        lume::platform::windows::diag::Log("music-host", "host started");
+    }
     for (;;) {
         std::uint32_t size = 0;
         if (!ReadExact(pipe, &size, sizeof(size))) break;
         if (size == 0 || size > lume::music::kMaxMusicHostFrameBytes) break;
         std::string frame(size, '\0');
         if (!ReadExact(pipe, frame.data(), size)) break;
+        const auto handleStart = std::chrono::steady_clock::now();
         const auto response = runtime.Handle(frame);
+        const auto handleMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - handleStart).count();
+        if (handleMs > 100) lume::platform::windows::diag::Log("music-host", "handle slow: " + std::to_string(handleMs) + "ms");
         if (response) {
             const auto responseSize = static_cast<std::uint32_t>(response->size());
             if (responseSize > lume::music::kMaxMusicHostFrameBytes ||

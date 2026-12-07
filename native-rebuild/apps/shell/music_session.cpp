@@ -1368,8 +1368,15 @@ private:
                 playbackInFlight = true;
             }
             if (operation.poll) {
-                if (host && IsCurrent(operation.target)) SendTarget(operation.target, "hello", true, 0.0,
-                    sourcePending ? resolvedCurrent : std::function<bool()>{});
+                if (host && IsCurrent(operation.target)) {
+                    const auto pollStart = std::chrono::steady_clock::now();
+                    SendTarget(operation.target, "hello", true, 0.0,
+                        sourcePending ? resolvedCurrent : std::function<bool()>{});
+                    const auto pollMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - pollStart).count();
+                    if (pollMs > 100) platform::windows::diag::Log("music-session",
+                        "poll round trip slow: " + std::to_string(pollMs) + "ms");
+                }
             } else {
                 ApplyPlayback(operation.target);
                 bool releasePausedHost = false;
