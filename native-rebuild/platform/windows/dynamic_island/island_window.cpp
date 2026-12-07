@@ -728,8 +728,8 @@ struct IslandWindow::Impl {
         }
         for (std::size_t i = 0; i < smoothedSpectrum.size(); ++i) {
             const float now = smoothedSpectrum[i], goal = target[i];
-            smoothedSpectrum[i] = now < goal ? now + (goal - now) * .55f
-                                             : now + (goal - now) * .30f;
+            smoothedSpectrum[i] = now < goal ? now + (goal - now) * .72f
+                                             : now + (goal - now) * .42f;
         }
     }
     void Show(bool show) {

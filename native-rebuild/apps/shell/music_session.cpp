@@ -1354,7 +1354,7 @@ private:
                     // trailed the beat. The host's analysis is a cheap
                     // 256-point DFT over its playback buffer, so the extra
                     // polls cost almost nothing.
-                    condition.wait_for(lock, std::chrono::milliseconds(60),
+                    condition.wait_for(lock, std::chrono::milliseconds(40),
                         [this] { return stopWorker || !operations.empty(); });
                 } else condition.wait(lock, [this] { return stopWorker || !operations.empty(); });
                 if (stopWorker) break;
