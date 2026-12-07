@@ -1035,28 +1035,28 @@ struct IslandWindow::Impl {
         const float attached=std::clamp(shape.x,0.f,1.f),inset=dynamic_island::IslandShoulder(h)*attached;
         const float art = h - 12, pad = (h - art) / 2;
         FadeImage(cover, {pad + 2 + inset, pad, art, art}, art * .3f, alpha);
-        const float barsWidth = 4 * 3 + 3 * 2.5f;
-        const float barsLeft=w-inset-pad-4-barsWidth;
+        const float barsWidth = 62.f;  // kaomoji slot width (was the 5-bar spectrum strip)
+        const float barsLeft=w-inset-pad-4-barsWidth;  // kaomoji draws right-aligned inside this slot
         if(attached>.01f) {
-            // Five mini bars, one per range group, colored with the same
-            // green -> pink hue sweep as the expanded spectrum row so the
-            // compact capsule previews the full rainbow row.
             const auto& media=view.media;
-            const bool live=std::any_of(smoothedSpectrum.begin(),smoothedSpectrum.end(),[](float v){return v>.01f;});
-            const float time=static_cast<float>(GetTickCount64()%100000)/1000.f;
-            for(int i=0;i<5;++i) {
-                const float resting=.35f+.45f*(1-std::abs(static_cast<float>(i)-2)/2);
-                const auto sample=static_cast<std::size_t>(i)*(smoothedSpectrum.size()-1)/4;
-                const float level=!media.playing?resting:live?std::clamp(smoothedSpectrum[sample]+media.energy*.12f,0.f,1.f):
-                    std::clamp(resting+.22f*std::sin(time*(4.5f+static_cast<float>(i))+.9f*static_cast<float>(i)),0.f,1.f);
-                const float bar=5+11*level;
-                const float t=static_cast<float>(i)/4;
-                const auto color=Hue(130+t*230,.82f);
-                canvas->Rounded({barsLeft+static_cast<float>(i)*4.25f,(h-bar)/2,2.5f,bar},1.f,
-                                color,alpha*attached*(media.playing?.82f:.66f));
-            }
-        }
-        if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
+            // 颜文字取代频谱柱：播放中按歌曲轮换开心的音乐颜文字，暂停时显示
+            // 困倦听歌的颜文字。歌词显示时仍然优先歌词。
+            const wchar_t* playingKaomoji[] = {
+                L"\u266A\uFF08\u00B4\u25EE\u25E1\uFF09\u266A",
+                L"\u266A\uFF08\uFF47\u25EE\u25E1\uFF09\u266A",
+                L"\uFF08\u2267\u25BD\u2266\uFF09\u266A",
+                L"\u266A\uFF08\uFF56\uFF0F\uFF56\uFF09",
+                L"\u266A\uFF08\u00B4\u002D\u03C9\u002D\u0060\uFF09"};
+            const wchar_t* pausedKaomoji = L"\u266A\uFF08\u00B4\u002D\u03C9\u002D\u0060\uFF09";
+            const wchar_t* kaomoji = media.playing
+                ? playingKaomoji[std::hash<std::string>{}(media.id) % 5]
+                : pausedKaomoji;
+            const float kaomojiWidth = barsWidth;
+            const float kaomojiLeft = barsLeft;
+            canvas->Text(kaomoji, {kaomojiLeft, (h - 18) / 2, kaomojiWidth, 18}, 11,
+                0xffffff, alpha * attached * (media.playing ? .9f : .6f),
+                WidgetTextWeight::Normal, WidgetTextAlign::Right);
+        }if(attached<.99f)Bars(barsLeft,h-pad,art*.82f,4,3,2.5f,alpha*(1-attached));
         const float left = pad + art + 10 + inset, right = w - inset - pad - barsWidth - 12;
         if (ShowLyric()) Lyric({left, (h - 18) / 2, right - left, 18}, 12, 0xffffff, .92f * alpha);
         else canvas->Text(FitWeightedText(*canvas, view.media.title, right - left, 12, WidgetTextWeight::Medium), {left, (h - 18) / 2, right - left, 18},
