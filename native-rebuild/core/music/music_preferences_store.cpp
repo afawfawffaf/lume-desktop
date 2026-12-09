@@ -20,9 +20,13 @@ bool UnsupportedEnvelopeVersion(const Json& value) {
 }
 
 bool UnsupportedPreferenceVersion(const Json& value) {
+    // Every version the decoder can migrate is supported here too. A version this
+    // list omits makes the whole record Unsupported, which fails the load and
+    // silently falls back to defaults -- so a new version must be added here in
+    // the same change that teaches DecodeMusicPreferences about it.
     return value.is_object() && value.contains("version") &&
-        (!value.at("version").is_number_integer() ||
-            (value.at("version") != 1 && value.at("version") != 2 && value.at("version") != 3));
+        (!value.at("version").is_number_integer() || (value.at("version") != 1 && value.at("version") != 2 &&
+            value.at("version") != 3 && value.at("version") != 4));
 }
 
 Record Read(settings::IFileStore& files, const std::string& path) {

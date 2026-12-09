@@ -1,5 +1,8 @@
 import {Mineradio3DStageRuntime} from './vendor/mineradio-stage.js';
 import {localArtwork,preferenceSnapshot} from './reference/preference-protocol.js';
+// The bundled protocol validates against the contract frozen at its build time and
+// throws on newer fields, so the live record is reduced before it is handed over.
+import {stripForRenderer} from '../music-preference-boundary.js';
 import {resolvePreferenceTheme,resolveThemeFontStack} from './reference/preference-theme.js';
 import {registerMusicMaterialSceneSource} from '../music-material/registry.js';
 
@@ -18,7 +21,7 @@ export function mountThreeD(host, state) {
   let latest = state;
   let preferences,theme=defaultTheme;
   const toStageState = value => {
-    const nextPreferences=preferenceSnapshot(preferences,value.preferences);
+    const nextPreferences=preferenceSnapshot(preferences,stripForRenderer(value.preferences));
     if(nextPreferences!==preferences) {
       const nextTheme=resolvePreferenceTheme('3d',nextPreferences);
       // The original 3D canvas accepts CSS strings directly; resolve quoting before passing a family.

@@ -67,8 +67,9 @@ Json V2Preferences() {
 }
 Json Preferences() {
     auto value = V2Preferences();
-    value["version"] = 3;
+    value["version"] = 4;
     value["effectMode"] = "none";
+    value["lyricsVisible"] = true;
     return value;
 }
 Json Apply(std::uint64_t request = 1, std::uint64_t revision = 0) {
@@ -90,8 +91,8 @@ std::string Disk(const Json& preferences, std::uint64_t revision) {
 }
 
 void Codec() {
-    Check(MusicPreferences{}.version == 3, "native preferences default to version 3");
-    Check(EncodeMusicPreferences({}) == Preferences(), "eight exact default fields with no effect and original Sonnet colors");
+    Check(MusicPreferences{}.version == 4, "native preferences default to version 4");
+    Check(EncodeMusicPreferences({}) == Preferences(), "default fields, no effect, original Sonnet colors, lyrics on");
     MusicPreferences output;
     output.mode = "partita";
     const auto reject = [&](const Json& value) {
@@ -106,7 +107,7 @@ void Codec() {
         value = Preferences(); value[field] = nullptr; reject(value);
     }
     auto value = Preferences(); value["tuning"] = Json::object(); reject(value);
-    for (const auto& version : {Json(0), Json(4), Json(3.0), Json(true), Json("3")}) {
+    for (const auto& version : {Json(0), Json(5), Json(4.0), Json(true), Json("4")}) {
         value = Preferences(); value["version"] = version; reject(value);
     }
     value = Preferences(); value["mode"] = "cadenze"; reject(value);
@@ -283,11 +284,11 @@ void EffectCodecAndEquality() {
             Check(threw, "typed encoder rejects an invalid effect instead of defaulting it");
         }
     }
-    for (const auto version : {0, 1, 2, 4}) {
+    for (const auto version : {0, 1, 2, 5}) {
         auto typed = changed; typed.version = version;
         auto output = original;
         Check(!NormalizeMusicPreferences(typed, output) && output == original,
-              "typed normalization only accepts v3 and does not migrate old typed values");
+              "typed normalization only accepts v4 and does not migrate old typed values");
         bool threw = false;
         try { static_cast<void>(EncodeMusicPreferences(typed)); }
         catch (const std::invalid_argument&) { threw = true; }
@@ -303,7 +304,7 @@ void LegacyMigration() {
     expected["mode"] = "sonnet"; expected["fontFamily"] = "Arial"; expected["animationIntensity"] = "calm";
     expected["lyricsFontColor"] = "#ab12ef"; expected["lyricsKaraokeFillColor"] = "#fedcba";
     MusicPreferences migrated;
-    Check(DecodeMusicPreferences(legacy, migrated) && migrated.version == 3 &&
+    Check(DecodeMusicPreferences(legacy, migrated) && migrated.version == 4 &&
           EncodeMusicPreferences(migrated) == expected, "v1 migration preserves globals and uses original Sonnet defaults");
     for (const auto* field : {"version", "mode", "fontFamily", "animationIntensity",
                              "lyricsFontColor", "lyricsKaraokeFillColor"}) {
@@ -346,12 +347,12 @@ void V2Migration() {
     legacy["sonnetColors"] = Json{{"lyricsFontColor", "#ABC123"}, {"karaokeFillColor", "#DEF456"},
         {"glowColor", "#789ABC"}};
     auto expected = legacy;
-    expected["version"] = 3; expected["effectMode"] = "none";
+    expected["version"] = 4; expected["effectMode"] = "none"; expected["lyricsVisible"] = true;
     expected["lyricsFontColor"] = "#123abc"; expected["lyricsKaraokeFillColor"] = "#456def";
     expected["sonnetColors"] = Json{{"lyricsFontColor", "#abc123"}, {"karaokeFillColor", "#def456"},
         {"glowColor", "#789abc"}};
     MusicPreferences migrated;
-    Check(DecodeMusicPreferences(legacy, migrated) && migrated.version == 3 &&
+    Check(DecodeMusicPreferences(legacy, migrated) && migrated.version == 4 &&
           EncodeMusicPreferences(migrated) == expected, "v2 migrates to no effect while preserving all colors and globals");
     const auto reject = [&](const Json& invalid) {
         const auto before = migrated;
@@ -410,7 +411,7 @@ void Protocol() {
     value = Apply(); value["preferences"]["sonnetColors"]["glowColor"] = "#xyzxyz"; reject(value);
     value = Apply(); value["preferences"]["effectMode"] = "rain"; reject(value);
     value = Apply(); value["preferences"].erase("effectMode"); reject(value);
-    value = Apply(); value["preferences"]["version"] = 4; reject(value);
+    value = Apply(); value["preferences"]["version"] = 5; reject(value);
     for (const auto& legacy : {LegacyPreferences(), V2Preferences()}) {
         value = Apply(); value["preferences"] = legacy;
         const auto migrated = DecodeMusicPreferencesCommand(value);
@@ -467,7 +468,7 @@ void Protocol() {
     MusicPreferencesMessage message;
     message.preferences.fontFamily = u8"\u5fae\u8f6f\u96c5\u9ed1";
     const auto messageJson = Json::parse(EncodeMusicPreferencesPageState(message));
-    Check(messageJson["version"] == 1 && messageJson["preferences"]["version"] == 3 &&
+    Check(messageJson["version"] == 1 && messageJson["preferences"]["version"] == 4 &&
           messageJson["preferences"]["effectMode"] == "none" &&
           messageJson["preferences"]["sonnetColors"] == Preferences()["sonnetColors"] &&
           messageJson["preferences"]["fontFamily"] == message.preferences.fontFamily,
@@ -670,7 +671,7 @@ void RecoveryAndVersions() {
     }
     Files appeared;
     MusicPreferencesSession fresh("p", appeared);
-    auto future = Json::parse(backup); future["preferences"]["version"] = 4;
+    auto future = Json::parse(backup); future["preferences"]["version"] = 5;
     appeared.data["p"] = future.dump();
     Check(Reply(fresh, Apply())["error"] == "load" && appeared.writes == 0, "late unsupported nested version protected");
     Files deepFuture;

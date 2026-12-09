@@ -18,7 +18,8 @@ Json SonnetDefaults() {
 }
 Json AppliedPreferences() {
     auto value = LegacyPreferences();
-    value["version"] = 3;
+    value["version"] = 4;
+    value["lyricsVisible"] = true;
     value["effectMode"] = "star-river";
     value["sonnetColors"] = Json{{"lyricsFontColor", "#abcdef"}, {"karaokeFillColor", "#123abc"},
         {"glowColor", "#456def"}};
@@ -44,13 +45,13 @@ struct Probe {
         const auto& preferences = json.at("preferences");
         if (request == 0 && !migrated) {
             auto expected = LegacyPreferences();
-            expected["version"] = 3; expected["sonnetColors"] = SonnetDefaults(); expected["effectMode"] = "none";
+            expected["version"] = 4; expected["lyricsVisible"] = true; expected["sonnetColors"] = SonnetDefaults(); expected["effectMode"] = "none";
             Check(json.value("status", "") == "ready" && json.value("revision", 0) == 4 && preferences == expected,
                   "native bridge starts with migrated v1 settings, no effect and original Sonnet defaults");
             migrated = true;
         } else if (request >= 100 && request <= 108) {
             auto expected = LegacyPreferences();
-            expected["version"] = 3; expected["sonnetColors"] = SonnetDefaults(); expected["effectMode"] = "none";
+            expected["version"] = 4; expected["lyricsVisible"] = true; expected["sonnetColors"] = SonnetDefaults(); expected["effectMode"] = "none";
             Check(request == 100 + static_cast<int>(barriers) && json.value("status", "") == "error" &&
                   json.value("error", "") == "conflict" && json.value("revision", 0) == 4 &&
                   preferences == expected, "ordered stale-revision barriers preserve the migrated preferences between invalid commands");
@@ -78,9 +79,9 @@ struct Probe {
                   preferences == expected, "native bridge effect-only change preserves renderer and every color");
             effectChanged = true;
         } else if (request == 43) {
-            const auto expected = Json{{"version", 3}, {"mode", "partita"}, {"fontFamily", ""}, {"effectMode", "none"},
+            const auto expected = Json{{"version", 4}, {"mode", "partita"}, {"fontFamily", ""}, {"effectMode", "none"},
                 {"animationIntensity", "normal"}, {"lyricsFontColor", "#ffffff"},
-                {"lyricsKaraokeFillColor", "#ffffff"}, {"sonnetColors", SonnetDefaults()}};
+                {"lyricsKaraokeFillColor", "#ffffff"}, {"lyricsVisible", true}, {"sonnetColors", SonnetDefaults()}};
             Check(effectChanged && json.value("status", "") == "ready" && json.value("revision", 0) == 9 &&
                   preferences == expected, "native bridge whole reset restores no effect and original Sonnet defaults");
             reset = true;
@@ -126,8 +127,8 @@ int main() {
         (() => {
             const webview = window.chrome.webview;
             const preferences = {
-                version:3, mode:'gallery', fontFamily:'Arial', animationIntensity:'calm', effectMode:'star-river',
-                lyricsFontColor:'#FF2200', lyricsKaraokeFillColor:'#00AAFF',
+                version:4, mode:'gallery', fontFamily:'Arial', animationIntensity:'calm', effectMode:'star-river',
+                lyricsFontColor:'#FF2200', lyricsKaraokeFillColor:'#00AAFF', lyricsVisible:true,
                 sonnetColors:{lyricsFontColor:'#ABCDEF',karaokeFillColor:'#123ABC',glowColor:'#456DEF'}};
             const post = (action, request, revision, value) => webview.postMessage({
                 version:1, scope:'music-preferences', action, request, revision,
@@ -140,7 +141,7 @@ int main() {
                         const [request, value] = invalid[nextInvalid++];
                         post('apply', request, 4, value);
                         post('apply', 100 + nextInvalid, 3, preferences);
-                    } else post('apply', 38, 4, {...withoutEffect,version:2});
+                    } else post('apply', 38, 4, {...legacyV2,version:2});
                     return;
                 }
                 if (data.status !== 'ready') return;
@@ -160,12 +161,16 @@ int main() {
                     webview.removeEventListener('message', receive);
                 }
             };
-            const {effectMode, ...withoutEffect} = preferences;
+            // v1/v2 fixtures must carry exactly the keys those versions had: the
+            // decoder checks the key set, so a stray lyricsVisible would make the
+            // migration case test a rejection instead.
+            const {effectMode, lyricsVisible, ...withoutEffect} = preferences;
             const {sonnetColors, ...v1} = withoutEffect;
+            const legacyV2 = {...withoutEffect, sonnetColors};
             const invalid = [
                 [30, {...preferences,effectMode:'rain'}], [31, withoutEffect],
                 [32, {...preferences,version:2}], [33, {...v1,version:1,effectMode:'none'}],
-                [34, {...preferences,effectMode:null}], [35, {...preferences,version:4}],
+                [34, {...preferences,effectMode:null}], [35, {...preferences,version:5}],
                 [39, {...preferences,sonnetColors:{...preferences.sonnetColors,unknown:'#ffffff'}}],
                 [40, {...preferences,sonnetColors:{...preferences.sonnetColors,glowColor:'invalid'}}],
             ];
@@ -197,7 +202,7 @@ int main() {
     std::string bytes;
     const auto persisted = files.ReadBounded(path.u8string(), lume::music::kMusicPreferencesMaxBytes, bytes);
     probe.Check(persisted && Json::parse(bytes) == Json({{"version", 1}, {"revision", 10},
-                {"preferences", AppliedPreferences()}}), "persisted envelope stays v1 with canonical v3 preferences");
+                {"preferences", AppliedPreferences()}}), "persisted envelope stays v1 with canonical v4 preferences");
     const auto savedBytes = bytes;
     const auto resetCommand = lume::ui::DecodeMusicPreferencesCommand(Json{{"version", 1},
         {"scope", "music-preferences"}, {"action", "reset"}, {"request", 46}, {"revision", 10}});

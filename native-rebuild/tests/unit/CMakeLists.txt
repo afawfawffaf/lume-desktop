@@ -869,6 +869,62 @@ lume_add_test(lume-desktop-almanac-test desktop_almanac_test.cpp
   OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 add_dependencies(lume-desktop-almanac-test lume-ui-assets lume-material-dll)
 
+# Local probe (not a test, not packaged): runs the real Bilibili lookup for a few
+# songs and prints the resolved video-only track. Hand-run only.
+add_executable(lume-music-mv-probe ${CMAKE_CURRENT_SOURCE_DIR}/../tools/music_mv_probe.cpp)
+target_link_libraries(lume-music-mv-probe PRIVATE lume-music-mv)
+target_compile_definitions(lume-music-mv-probe PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(MSVC)
+  target_compile_options(lume-music-mv-probe PRIVATE /utf-8)
+endif()
+lume_enable_native_warnings(lume-music-mv-probe)
+
+# Local probe (not a test, not packaged): drives the real MV session end to end
+# and fetches bytes from the loopback URL it publishes. Hand-run only.
+add_executable(lume-music-mv-probe-session ${CMAKE_CURRENT_SOURCE_DIR}/../tools/music_mv_probe_session.cpp)
+target_link_libraries(lume-music-mv-probe-session PRIVATE lume-music-mv-session winhttp)
+target_compile_definitions(lume-music-mv-probe-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(MSVC)
+  target_compile_options(lume-music-mv-probe-session PRIVATE /utf-8)
+endif()
+lume_enable_native_warnings(lume-music-mv-probe-session)
+
+# Local probe (not a test, not packaged): proves the resolved DASH track is
+# actually fetchable, with and without the anti-hotlink headers. Hand-run only.
+add_executable(lume-music-mv-probe-stream ${CMAKE_CURRENT_SOURCE_DIR}/../tools/music_mv_probe_stream.cpp)
+target_link_libraries(lume-music-mv-probe-stream PRIVATE lume-music-mv winhttp)
+target_compile_definitions(lume-music-mv-probe-stream PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(MSVC)
+  target_compile_options(lume-music-mv-probe-stream PRIVATE /utf-8)
+endif()
+lume_enable_native_warnings(lume-music-mv-probe-stream)
+
+# Bilibili MV lookup: wbi signing, response parsing and the resolve flow against
+# fixture payloads. No network.
+lume_add_test(lume-music-mv-protocol-test music_mv_protocol_test.cpp
+  LIBS lume-music-mv TIMEOUT 30)
+
+# MV wire format: the parser must accept both surfaces' frames (bridge `scope`
+# and card `type`), which is exactly the wiring bug this guards.
+lume_add_test(lume-music-mv-protocol-wire-test music_mv_protocol_wire_test.cpp
+  LIBS lume-music-mv-session TIMEOUT 30)
+
+# Independent-background pin: exercises the real session state machine with an
+# injected transport and reader, so it never touches the network.
+lume_add_test(lume-music-mv-session-pin-test music_mv_session_pin_test.cpp
+  LIBS lume-music-mv-session TIMEOUT 60)
+
+# Differential probe for the bili-mv-window port: replays shared cases through
+# core/music/music_mv.cpp and compares against the original JS output. Not a
+# ctest entry because it needs the reference JSON produced by node.
+add_executable(lume-music-mv-diff ${CMAKE_CURRENT_SOURCE_DIR}/../tools/music_mv_diff.cpp)
+target_link_libraries(lume-music-mv-diff PRIVATE lume-core)
+target_compile_definitions(lume-music-mv-diff PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(MSVC)
+  target_compile_options(lume-music-mv-diff PRIVATE /utf-8)
+endif()
+lume_enable_native_warnings(lume-music-mv-diff)
+
 # Local diagnostic probe (not a test, not packaged): read-only provider queries
 # against the signed-in accounts, written redacted to a JSON lines file.
 add_executable(lume-music-diag-probe ${CMAKE_CURRENT_SOURCE_DIR}/../tools/music_diag_probe.cpp)

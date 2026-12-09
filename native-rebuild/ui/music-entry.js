@@ -10,6 +10,7 @@ import {createMusicFontQuery} from './music-font-query.js';
 import {createMusicFontAssetQuery} from './music-font-asset-query.js';
 import {createMusicFontAssets} from './music-font-assets.js';
 import {musicCommand} from './music-runtime-state.js';
+import {receive as receiveBilibiliAccount, snapshot as bilibiliAccountSnapshot} from './bilibili-account-protocol.js';
 
 export function createMusicRuntime({
   bridge, content, showNotice, translate, getDefaultBackground, syncDesktopControls,
@@ -21,6 +22,10 @@ export function createMusicRuntime({
   // later toggle/seek/next as "unavailable" while playback continues.
   let latestMusicState=null;
   let musicLyricsRequestKey='';
+  // The B站 frame can arrive before the music view is mounted (the shell pushes
+  // it every pump tick). Holding the snapshot here means a late mount still
+  // paints the signed-in state instead of falling back to "未登录".
+  let latestBilibili=null;
   const queryMusicFonts=createMusicFontQuery(bridge);
   const queryMusicBackgrounds=createMusicBackgroundCatalogQuery(bridge);
   const musicFontAssets=createMusicFontAssets();
@@ -165,9 +170,12 @@ export function createMusicRuntime({
       ensureFont:ensureMusicFont,onFontUpload:uploadMusicFont,queryBackgrounds:queryMusicBackgrounds,
       onBackgroundSelect:id=>musicBackground.select(id),viewState:musicViewState,
       send:(action,fields)=>sendMusic(action,fields,latestMusicState||musicState),
+      sendMv:(action,fields)=>bridge.musicMv?.(action,fields),
+      sendBilibili:(action,fields)=>bridge.bilibiliAccount?.(action,fields),
       onImport:files=>bridge.musicDropFiles(files),onNotice:text=>showNotice?.(text),
       preferences:musicPreferences.snapshot(),onPreferencePreview:patch=>musicPreferences.preview(patch),
       onPreferenceCommit:patch=>musicPreferences.commit(patch),background:musicBackground.snapshot(),
+      bilibili:latestBilibili||bilibiliAccountSnapshot(),
       defaultBackground:getDefaultBackground?.(),
       onBackgroundAction:action=>action==='choose'?musicBackground.choose():
         action==='clear'&&musicBackground.clear(),
@@ -197,6 +205,16 @@ export function createMusicRuntime({
       if(message.type==='music-library-state')return musicLibrary.receive(message);
       if(message.type==='music-desktop-state')return musicDesktop.receive(message);
       if(message.type==='music-components-state')return componentControls.receive(message);
+      // The MV layer is its own scope: the shell pushes it whenever the pin, the
+      // resolved URL or the mode changes, and the view owns nothing of it.
+      if(message.type==='music-mv-state'){musicView?.updateMv?.(message);return true;}
+      // B站扫码登录：只影响 MV 画质。开着面板时由视图负责重绘，关着则只留状态。
+      if(message.type==='bilibili-account-state'){
+        if(!receiveBilibiliAccount(message))return false;
+        latestBilibili=bilibiliAccountSnapshot();
+        musicView?.updateBilibili?.(latestBilibili);
+        return true;
+      }
       if(['music-fonts-state','music-font-assets-state','music-background-catalog'].includes(message.type))return true;
       return false;
     },

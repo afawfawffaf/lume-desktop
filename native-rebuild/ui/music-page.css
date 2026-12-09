@@ -41,6 +41,22 @@ body {
   background: transparent;
 }
 
+/* The MV layer's own shapes are defined in music.css: the manager's music view
+   is a different document that never loads this sheet, so the rules live where
+   both surfaces can see them. Only the card-specific scrim stays here. */
+
+/* Lyrics hidden: the entire lyric stage is removed so a full-bleed MV shows alone. */
+#music-page.is-lyrics-hidden .MusicPageStage { display: none; }
+
+/* A window-mode MV sits over the lyrics, so the stage needs the same scrim a
+   background medium gets; without it the words fight the picture. */
+#music-page.has-mv-background .MusicPageStage {
+  background: radial-gradient(ellipse at center,
+      rgba(0, 0, 0, 0.30) 0%,
+      rgba(0, 0, 0, 0.18) 42%,
+      rgba(0, 0, 0, 0) 78%);
+}
+
 #music-page.is-desktop-fullscreen {
   border-radius: 0;
   cursor: default;
@@ -283,6 +299,185 @@ body {
 
 .MusicCardMenuAction:hover {
   background: rgba(255, 255, 255, 0.14);
+}
+
+/* The MV search box. A native dialog element, because WebView2 suppresses the
+   script dialogs window.prompt would open. */
+.MusicCardDialog {
+  min-width: 280px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  color: #f2f2f4;
+  background: rgba(22, 22, 26, 0.96);
+  backdrop-filter: blur(28px) saturate(140%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  font-size: 13px;
+}
+
+.MusicCardDialog::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.MusicCardDialog h2 {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.MusicCardDialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.MusicCardDialog input {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  font: inherit;
+}
+
+.MusicCardDialog input:focus {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+
+.MusicCardDialogHint {
+  margin: 10px 0 0;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.MusicCardDialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.MusicCardDialogActions button {
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.MusicCardDialogActions button[type="submit"] {
+  border-color: rgba(255, 255, 255, 0.7);
+  color: #15171b;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.MusicCardDialogActions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Alignment row inside the MV submenu. */
+.MusicCardMenuMvOffset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 6px 2px;
+}
+
+.MusicCardMenuMvOffset button {
+  min-width: 34px;
+  padding: 4px 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.MusicCardMenuMvOffset button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.MusicCardMenuMvOffset span {
+  min-width: 44px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+
+/* Candidate rows in the MV picker: a cover thumbnail, title and play count. */
+.MusicCardChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(52vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.MusicCardChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.MusicCardChoice:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.MusicCardChoice img,
+.MusicCardChoiceCover {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.MusicCardChoiceBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.MusicCardChoiceTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.MusicCardChoiceMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+}
+
+.MusicCardChoiceWaiting {
+  padding: 16px 0;
+  text-align: center;
 }
 
 /* The stage draws its own frame; inside the card it must not add another one. */

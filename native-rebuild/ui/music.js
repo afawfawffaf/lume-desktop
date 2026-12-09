@@ -57,7 +57,7 @@ function safeImage(value) {
   try {
     if(value.startsWith('//'))value=`https:${value}`;
     const url = new URL(value);
-    if(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[a-f0-9]{64}\/media\.png$/.test(value)&&Number(url.port)<=65535)return url.href;
+    if(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[a-f0-9]{64}\/(?:media|cover)\.(?:png|jpg|jpeg|webp)$/.test(value)&&Number(url.port)<=65535)return url.href;
     if (!['https:','http:'].includes(url.protocol) || url.username || url.password || url.port) return '';
     const providerHost = ['music.126.net','qq.com','gtimg.cn','kugou.com','kgimg.com']
       .some(domain=>url.hostname===domain||url.hostname.endsWith(`.${domain}`));
@@ -412,10 +412,10 @@ function playlistRail(state,view,library) {
     <div class="MusicPanelBody">${body}${library.appending&&library.loading?'<div class="MusicLoadMore" role="status">正在加载...</div>':''}${library.appending&&library.error?`<div class="MusicLoadMore" role="status">${escapeHtml(musicOnlineError(library.error))}${control('online-retry','重试','reset')}</div>`:''}</div></aside></div>`;
 }
 
-function panel(state, view, preferences, background, library) {
+function panel(state, view, preferences, background, library, options={}) {
   if (!view.panel) return '';
   const dismiss='<button class="MusicPanelDismiss" type="button" tabindex="-1" data-music-action="close-panel" aria-label="关闭面板"></button>';
-  if(view.panel==='lyrics')return dismiss+musicPlayerPanel(state,view,preferences,background);
+  if(view.panel==='lyrics')return dismiss+musicPlayerPanel(state,view,preferences,background,options);
   if(view.screen==='player')return (view.railPinned?'':dismiss)+playlistRail(state,view,library);
   return `${dismiss}<aside class="MusicPanel MusicQueuePanel" data-music-panel="queue" aria-label="播放队列">
     <header><h2>播放队列</h2>${control('clear-queue','清空播放列表','remove',{disabled:!state.queue.length})}${control('close-panel','关闭面板','close')}</header><div class="MusicPanelBody">${trackTable(state,state.queue,'',{queue:true})}</div></aside>`;
@@ -452,7 +452,7 @@ export function musicPage(input = initialMusicState(), options = {}) {
     ${player ? `<section class="MusicPlayback" data-music-drop-zone="local"><div class="MusicStage" data-music-stage aria-label="歌词"></div>${control('back-home','返回音乐','back',{extra:'data-music-return'})}<div class="MusicImmersiveHoverZone" data-music-immersive-zone aria-hidden="true"></div>${playerBar(state,library,{...options,view})}</section><div class="MusicRailHotspot" data-music-rail-hotspot aria-hidden="true"></div>` :
       `${sidebar(state,view,library)}<main class="MusicMain"><header class="MusicTopbar"><form class="MusicSearchShell" data-music-search-form role="search"><button type="submit" aria-label="搜索">${icon('search')}</button><input data-music-search type="search" maxlength="512" value="${escapeHtml(view.query)}" placeholder="搜索歌曲、歌手或歌单" aria-label="搜索歌曲、歌手或歌单">${control('clear-search','清空搜索','close',{extra:view.query?'':'hidden'})}</form></header><div class="MusicContent" data-music-drop-zone="local">${homeContent(state,view,library)}</div></main>${state.current ? control('open-player','返回播放器','forward',{extra:'data-music-open-player'}) : ''}`}
     ${control('lyrics','音乐设置','settings',{active:view.panel==='lyrics',extra:'data-music-settings-toggle'})}
-    ${panel(state,view,options.preferences,options.background,library)}<span class="MusicPlayerStatus" role="status">${escapeHtml(musicPlaybackError(state.error))}</span></div>`;
+    ${panel(state,view,options.preferences,options.background,library,options)}<span class="MusicPlayerStatus" role="status">${escapeHtml(musicPlaybackError(state.error))}</span></div>`;
 }
 
 export function updateMusicPlayback(root, state, {seeking=false} = {}) {

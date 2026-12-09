@@ -9,8 +9,12 @@
 #include "core/ui/webview_lifecycle.h"
 #include "platform/windows/webview_process_memory.h"
 #include "platform/windows/ui_integrity.h"
+#include "platform/windows/debug_switches.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include <WebView2.h>
+#include <WebView2EnvironmentOptions.h>
+#include <wrl/client.h>
+#include <wrl/implements.h>
 #include <shlobj.h>
 #include <shellscalingapi.h>
 #include "platform/windows/rounded_window_surface.h"
@@ -780,7 +784,30 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
                 if (FAILED(hr)) self->Fail(L"无法创建页面窗口", hr);
                 return S_OK;
             });
-        const auto hr = create(nullptr, profile.c_str(), nullptr, environmentReady.Get());
+        // Debug-only: --remote-debugging-port=NNNN opens a loopback DevTools
+        // endpoint so the page console can be inspected without a rebuild. The
+        // option object is only built when the switch was actually passed, so a
+        // normal launch keeps WebView2's defaults untouched.
+        //
+        // CoreWebView2EnvironmentOptions has a protected destructor and must be
+        // allocated by Make, so it is held in WRL's ComPtr (the project's local
+        // ComPtr has no cross-type As()). The interface pointer handed to create
+        // is borrowed for the call and released right after it returns.
+        Microsoft::WRL::ComPtr<CoreWebView2EnvironmentOptions> debugOptions;
+        ICoreWebView2EnvironmentOptions* environmentOptions = nullptr;
+        const auto browserArguments = debug_switches::AdditionalBrowserArguments();
+        if (!browserArguments.empty()) {
+            debugOptions = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+            if (debugOptions && SUCCEEDED(debugOptions->put_AdditionalBrowserArguments(browserArguments.c_str()))) {
+                if (SUCCEEDED(debugOptions->QueryInterface(IID_PPV_ARGS(&environmentOptions)))) {
+                    diag::Log("webview-debug", "remote debugging on 127.0.0.1:" +
+                        std::to_string(debug_switches::RemoteDebuggingPort()));
+                }
+            }
+        }
+        const auto hr = create(nullptr, profile.c_str(), environmentOptions, environmentReady.Get());
+        // The runtime copies the arguments during create; drop the extra reference.
+        if (environmentOptions) environmentOptions->Release();
         if (FAILED(hr)) Fail(L"无法创建 WebView2 Environment", hr);
     }
 };

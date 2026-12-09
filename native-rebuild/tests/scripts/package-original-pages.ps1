@@ -498,6 +498,14 @@ if ($WallpaperValidationOnly) {
 $iss = Join-Path $repoRoot 'native-rebuild\packaging\LumeSetup.iss'
 $icon = Join-Path $repoRoot 'native-rebuild\packaging\lume.ico'
 $shutdownHelper = Join-Path $releaseRoot 'LumeSetupShutdown.exe'
+# Release gate: the installer must never carry a binary built with developer
+# artifacts. The 1.1.6 release shipped LumeGlass.dll containing an
+# E:\ceshi\sbc.trace debug trace whose unchecked fopen() made fputs() fast-fail
+# with 0xC0000409 on every machine without that local directory.
+Write-Host '[gate] Scanning staged payload for developer artifacts'
+$gateNode = (Get-Command node -ErrorAction Stop).Source
+& $gateNode (Join-Path $repoRoot 'native-rebuild\tools\release\release-gate.mjs') $stage
+if ($LASTEXITCODE -ne 0) { throw 'Release gate rejected the installer payload (see findings above)' }
 Complete-PackagePhase 'stage-and-source-hashes'
 $notificationIdentityHashArgument = if ($notificationIdentityPackageHash) { $notificationIdentityPackageHash } else { '' }
 $isccArguments = @("/DSourceDir=$stage", "/DOutputDir=$outputRoot", "/DOutputBaseFilename=$([IO.Path]::GetFileNameWithoutExtension($outputName))",

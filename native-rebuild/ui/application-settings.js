@@ -138,6 +138,7 @@ const sectionIcon={
  * DOM：button[data-settings-section]、[data-settings-panel] 使用 general/user/autostart/diagnostics/about。
  */
 export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=()=>{},onAccountBusyChange=()=>{},onUpdateChange=()=>{},
+  onSectionChange=()=>{},
   diagnostics=null,getDiagnosticsContext=()=>({})}={}) {
   const doc=host.ownerDocument,root=doc.createElement('div');
   root.className='application-settings';root.dataset.applicationSettings='';
@@ -350,6 +351,7 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     if(disposed) return null;
     if(nextSection==='diagnostics'&&!DIAGNOSTICS_ENABLED)nextSection='general';
     captureScroll();
+    const previousSection=section;
     if(sections.includes(nextSection))section=nextSection;
     if(root.parentNode!==host)host.replaceChildren(root);
     panels.forEach(panel=>{panel.hidden=panel.dataset.settingsPanel!==section;});
@@ -357,7 +359,17 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
     panel.scrollTop=scroll.get(section) || 0;
     sync();
     if(section==='diagnostics')try {bridge?.diagnostics?.('snapshot');} catch {}
-    if(section==='support'){supportChecks=null;syncSupport();try {bridge?.diagnosticReport?.('self-check');} catch {}}
+    // Only ask for the self-check when the user actually opens this panel. A
+    // plain re-render (the shell refreshes the view on every host state frame)
+    // must not clear the result and re-request it: that turned the evidence list
+    // into a flicker between "checking" and the real result.
+    if(section==='support'&&previousSection!=='support'){
+      supportChecks=null;
+      syncSupport();
+      try {bridge?.diagnosticReport?.('self-check');} catch {}
+    } else if(section==='support') {
+      syncSupport();
+    }
     return root;
   }
   function request(action,fields={}) {
@@ -425,7 +437,16 @@ export function mountApplicationSettings(host,{bridge,onBack=()=>{},onLanguage=(
       import('./user-agreement.js').then(({USER_AGREEMENT})=>{if(disposed)return;panel.textContent=USER_AGREEMENT;panel.hidden=false;panel.scrollIntoView({block:'nearest'});});
       return;
     }
-    if(button.dataset.settingsSection) {render(button.dataset.settingsSection);return;}
+    if(button.dataset.settingsSection) {
+      const next=button.dataset.settingsSection;
+      const changed=next!==section;
+      render(next);
+      // The shell re-renders this view from its own remembered section on any
+      // host frame. Without this the user's choice lived only in the component
+      // and the next refresh silently snapped back to "general".
+      if(changed)onSectionChange(section);
+      return;
+    }
     if(button.dataset.settingsAction && !button.disabled && button.getAttribute('aria-disabled')!=='true')
       request(button.dataset.settingsAction);
     if(button.dataset.supportAction) {

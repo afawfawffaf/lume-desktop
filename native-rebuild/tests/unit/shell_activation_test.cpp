@@ -29,6 +29,18 @@ int main() {
     Check(ParseShellLaunch({L"--login-callback", uri, L"extra"}).kind == ShellLaunchKind::Invalid, "extra arguments rejected");
     Check(ParseShellLaunch({uri}).kind == ShellLaunchKind::Invalid, "unqualified URI is not an implicit command");
     Check(ParseShellLaunch({L"--tray-only", L"--login-callback", uri}).kind == ShellLaunchKind::Invalid, "ambiguous modes rejected");
+    // Debug switches are tolerated but never change the launch mode: the shell
+    // reads them separately from the process command line. Without this the shell
+    // exited with code 2 before showing anything when started with the switch.
+    Check(ParseShellLaunch({L"--remote-debugging-port=9333"}).kind == ShellLaunchKind::Interactive,
+        "debug switch alone still opens the manager");
+    Check(ParseShellLaunch({L"--tray-only", L"--remote-debugging-port=9333"}).kind == ShellLaunchKind::TrayOnly,
+        "debug switch keeps tray-only mode");
+    const auto debugLogin = ParseShellLaunch({L"--login-callback", uri, L"--remote-debugging-port=9333"});
+    Check(debugLogin.kind == ShellLaunchKind::LoginCallback && debugLogin.callback == uri,
+        "debug switch keeps protocol activation");
+    Check(ParseShellLaunch({L"--remote-debugging-port=9333", L"--unknown-switch"}).kind == ShellLaunchKind::Invalid,
+        "unknown switches are still rejected");
     for (const auto& invalid : {L"https://login?code=a", L"lume://login.evil?code=a",
         L"lume://login:443?code=a", L"lume://login?code=a#fragment",
         L"lume://login?code=a\" --anything", L"lume://login?code=a\\b",

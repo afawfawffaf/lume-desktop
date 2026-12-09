@@ -55,6 +55,12 @@ $records = @(Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object {
     [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/'); sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
 })
 $records | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $stage 'payload-sha256.json') -Encoding utf8
+# Release gate: an update package must not carry a binary built with developer
+# artifacts. See tools/release/release-gate.mjs for the 1.1.6 incident.
+Write-Host '[gate] Scanning staged payload for developer artifacts'
+$node = (Get-Command node -ErrorAction Stop).Source
+& $node (Join-Path $source 'tools\release\release-gate.mjs') $stage
+if ($LASTEXITCODE -ne 0) { throw 'Release gate rejected the staged payload (see findings above)' }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 # Verify the actual archive, including the embedded runtime, after extraction.
 $verification = Join-Path $output ($name + '-verification')

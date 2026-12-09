@@ -36,10 +36,22 @@ bool IsLoginActivationUri(std::wstring_view value) noexcept {
 
 ShellLaunch ParseShellLaunch(const std::vector<std::wstring>& arguments) {
     if (arguments.empty()) return {ShellLaunchKind::Interactive, {}};
-    if (arguments.size() == 1 && (arguments[0] == L"--tray-only" || arguments[0] == L"-tray-only"))
+    // Debug switches are tolerated alongside the ordinary launch forms. They are
+    // read separately by debug_switches (the process command line), so this
+    // parser only has to stop rejecting them: an unknown argument used to make
+    // the whole launch Invalid, and the shell exited with code 2 before showing
+    // anything. Only the exact documented prefix is accepted.
+    std::vector<std::wstring> filtered;
+    filtered.reserve(arguments.size());
+    for (const auto& argument : arguments) {
+        if (argument.rfind(L"--remote-debugging-port=", 0) == 0) continue;
+        filtered.push_back(argument);
+    }
+    if (filtered.empty()) return {ShellLaunchKind::Interactive, {}};
+    if (filtered.size() == 1 && (filtered[0] == L"--tray-only" || filtered[0] == L"-tray-only"))
         return {ShellLaunchKind::TrayOnly, {}};
-    if (arguments.size() == 2 && arguments[0] == L"--login-callback" && IsLoginActivationUri(arguments[1]))
-        return {ShellLaunchKind::LoginCallback, arguments[1]};
+    if (filtered.size() == 2 && filtered[0] == L"--login-callback" && IsLoginActivationUri(filtered[1]))
+        return {ShellLaunchKind::LoginCallback, filtered[1]};
     return {};
 }
 

@@ -3484,7 +3484,7 @@
     "src/entry.tsx": "f4b1699e9e4e4470215c0589d59c1600370ed62fa3280575f8f9bf37ba8a2733",
     "src/protocol.js": "73172ce07a0c15bfbedd03f916c9a0c513af063d7cefafe92d91eb77ab4a18f6",
     "index.html": "1596a579130e7a1885be843db8b5920cfd8c22b196cc09c2aec3bb831b958c07",
-    "../../music-preference-values.js": "26f0d6396363f375e958937549158f5cdf1e3b899494a0dd5533985aa481abbe",
+    "../../music-preference-values.js": "0f69b6451a979d979e9c6383edaa94f568a10a0780dae2e2d719b7d0a4ae0027",
     "../reference/src/protocol.js": "99b64b48a761c0449bc0adc4a11c7273e76cf04b14b56ba523647f4da6e6f801"
   },
   "buildScriptSha256": "c4912348f62a3f258489262dd5ca5e7ad57d4b7172b304b48f79c3be2ab7f4f5",

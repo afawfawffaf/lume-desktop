@@ -1,7 +1,9 @@
 import {analysisSnapshot,EMPTY_ANALYSIS} from './reference/preference-protocol.js';
-// The generated reference bundle carries a snapshot of the preference rules from
-// its build, whose style list predates the newer renderers: validate with the live rules.
+// The generated bundle's snapshot validates against the contract frozen at its
+// build time, but the host normalises the app's current record before reducing it
+// for the renderer, so it must use the live rules.
 import {musicPreferenceSnapshot as preferenceSnapshot} from '../music-preference-values.js';
+import {stripForRenderer} from '../music-preference-boundary.js';
 import {createMusicFontGate} from '../music-font-assets.js';
 
 // Each historical renderer gets an unloadable realm; native playback stays outside it.
@@ -46,6 +48,11 @@ export function mountReference(host,initial,mode,{ensureFont,onError}={}) {
       else if(!active()&&keepAlive!==null){window.cancelAnimationFrame(keepAlive);keepAlive=null;}
     };
   }
+  // The renderer bundles inside the iframes carry their own frozen copy of the
+  // preference contract, which predates the newest fields. They validate what they
+  // receive and throw on anything they do not know, so the live record is reduced
+  // to the shape those bundles understand before it crosses the message boundary.
+  // stripForRenderer owns the field list; see music-preference-boundary.js.
   const publish=()=>{
     if(disposed)return;
     steady?.();
@@ -67,7 +74,7 @@ export function mountReference(host,initial,mode,{ensureFont,onError}={}) {
         desktopSurface:state.desktopSurface===true,
         analysis:lastAnalysis===analysis?undefined:analysis,
         lines:lastLines===lines?undefined:lines,current:sameTrack?undefined:current,
-        preferences:lastPreferences===resolved?undefined:resolved}},source.origin);
+        preferences:lastPreferences===resolved?undefined:stripForRenderer(resolved)}},source.origin);
     lastLines=lines;lastTrack=current;lastPreferences=resolved;lastAnalysis=analysis;
   };
   const receive=event=>{

@@ -6,6 +6,7 @@ add_library(lume-platform-windows STATIC
   platform/windows/win32_window_backend.cpp
   platform/windows/d3d11_glass_backend.cpp
   platform/windows/webview2_runtime.cpp
+  platform/windows/debug_switches.cpp
   platform/windows/mpv_process_controller.cpp
   platform/windows/diagnostics/runtime_log.cpp
   platform/windows/wallpaper/media_server.cpp
@@ -24,7 +25,7 @@ add_library(lume-platform-windows STATIC
 target_include_directories(lume-platform-windows PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-platform-windows PUBLIC cxx_std_17)
 target_compile_definitions(lume-platform-windows PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-platform-windows PRIVATE lume-core lume-widget-ui user32 gdi32 d3d11 dxgi dcomp uuid ws2_32 bcrypt dwmapi windowscodecs ole32 advapi32 dbghelp)
+target_link_libraries(lume-platform-windows PRIVATE lume-core lume-widget-ui user32 gdi32 d3d11 dxgi dcomp uuid ws2_32 bcrypt dwmapi windowscodecs ole32 advapi32 dbghelp shell32)
 lume_enable_native_warnings(lume-platform-windows)
 
 # mpv C plugin: reads protected wallpapers over a named pipe (lume:// URLs).
@@ -50,6 +51,17 @@ target_include_directories(lume-music-host-audio PUBLIC ${CMAKE_CURRENT_SOURCE_D
 target_compile_definitions(lume-music-host-audio PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(lume-music-host-audio PUBLIC lume-core PRIVATE winmm mfplat mfreadwrite mfuuid ole32 winhttp)
 lume_enable_native_warnings(lume-music-host-audio)
+
+# Bilibili MV lookup (bili-mv-window port). Reaches api.bilibili.com only; the
+# CDN is reached later through the local media proxy.
+add_library(lume-music-mv STATIC
+  platform/windows/music_providers/bilibili_mv.cpp
+  platform/windows/music_providers/bilibili_account.cpp
+  platform/windows/music_providers/bilibili_cdn.cpp)
+target_include_directories(lume-music-mv PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-music-mv PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-music-mv PUBLIC lume-core PRIVATE winhttp bcrypt)
+lume_enable_native_warnings(lume-music-mv)
 
 add_library(lume-music-host-client STATIC platform/windows/music_host_client.cpp)
 target_include_directories(lume-music-host-client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

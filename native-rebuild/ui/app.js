@@ -191,6 +191,9 @@ const applicationSettings = mountApplicationSettings(content, {
     modal.syncUpdate(update, busy, false);
   },
   onAccountBusyChange: (busy) => titlebar.setAccountBusy(busy),
+  // The settings component owns the section while the user clicks around; the
+  // shell only needs the value so a later refresh reopens the same panel.
+  onSectionChange: (section) => { applicationSettingsSection = section; },
   onBack: () => dispatch({ type: "back" }),
   onLanguage: (language) => {
     setLanguage(language);

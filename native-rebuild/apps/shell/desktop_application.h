@@ -6,6 +6,8 @@
 #include "apps/shell/account_session.h"
 #include "apps/shell/music_session.h"
 #include "apps/shell/music_background_session.h"
+#include "apps/shell/music_mv_session.h"
+#include "core/ui/music_mv_protocol.h"
 #include "apps/shell/music_provider_account_session.h"
 #include "apps/shell/music_online_session.h"
 #include "apps/shell/music_library_worker.h"

@@ -9,7 +9,7 @@ function safeImage(value) {
   try {
     if(value.startsWith('//'))value=`https:${value}`;
     const url = new URL(value);
-    if(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[a-f0-9]{64}\/media\.png$/.test(value)&&Number(url.port)<=65535)return url.href;
+    if(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[a-f0-9]{64}\/(?:media|cover)\.(?:png|jpg|jpeg|webp)$/.test(value)&&Number(url.port)<=65535)return url.href;
     if (!['https:','http:'].includes(url.protocol) || url.username || url.password || url.port) return '';
     const providerHost = ['music.126.net','qq.com','gtimg.cn','kugou.com','kgimg.com']
       .some(domain=>url.hostname===domain||url.hostname.endsWith(`.${domain}`));

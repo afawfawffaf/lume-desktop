@@ -6,6 +6,8 @@ import {
 } from "./settings-account-protocol.js";
 import {validMusicPreferencesCommand,validMusicPreferencesMessage} from './music-preferences.js';
 import {validMusicBackgroundCommand,validMusicBackgroundMessage,validMusicBackgroundCatalogMessage} from './music-background.js';
+import {validMusicMvCommand,validMusicMvMessage} from './music-mv-protocol.js';
+import {validBilibiliAccountCommand,validBilibiliAccountState} from './bilibili-account-protocol.js';
 import {validMusicProviderAccountCommand,validMusicProviderAccountMessage} from './music-provider-account.js';
 import {validMusicFontCommand,validMusicFontMessage} from './music-font-query.js';
 import {validMusicFontAssetCommand,validMusicFontAssetMessage} from './music-font-asset-query.js';
@@ -352,6 +354,12 @@ export function validHostMessage(m) {
   if (m.type === "music-library-state") return validMusicLibraryMessage(m);
   if (m.type === "music-desktop-state") return validMusicDesktopMessage(m);
   if (m.type === "music-components-state") return validMusicComponentState(m);
+  // The MV layer is its own scope: the shell owns the pin and the resolved
+  // loopback lease, and the page only renders what this frame says.
+  if (m.type === "music-mv-state") return validMusicMvMessage(m);
+  // B站扫码登录：只抬 MV 画质上限，不碰曲库。会话 cookie 留在壳层，
+  // 这一帧里只有状态和一个会过期的扫码 URL。
+  if (m.type === "bilibili-account-state") return validBilibiliAccountState(m);
   if (m.type === "notes-state") return validNotesMessage(m);
   if (m.type === "music-fonts-state") return validMusicFontMessage(m);
   if (m.type === "music-font-assets-state") return validMusicFontAssetMessage(m);
@@ -542,6 +550,14 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
     },
     musicBackground(action, fields = {}) {
       return postScoped('music-background',action,fields,validMusicBackgroundCommand);
+    },
+    // The MV layer is its own scope, exactly like the background: it is not a
+    // playback command and must not be validated as one.
+    musicMv(action, fields = {}) {
+      return postScoped('music-mv',action,fields,validMusicMvCommand);
+    },
+    bilibiliAccount(action, fields = {}) {
+      return postScoped('bilibili-account',action,fields,validBilibiliAccountCommand);
     },
     musicProviderAccount(action, fields = {}) {
       return postScoped('music-provider-account',action,fields,validMusicProviderAccountCommand);

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "core/settings/file_store.h"
+#include "core/ui/bilibili_account_protocol.h"
 #include "core/ui/music_background_protocol.h"
+#include "core/ui/music_mv_protocol.h"
 #include "core/ui/music_page_protocol.h"
 #include "core/ui/music_preferences_protocol.h"
 #include "core/widget/widget_preferences.h"
@@ -37,6 +39,13 @@ public:
     using PreferencesHandler = std::function<void(const ui::MusicPreferencesCommand&)>;
     // Background media the card chose from its menu; shared with the main window.
     using BackgroundHandler = std::function<void(const ui::MusicBackgroundCommand&)>;
+    // B站 sign-in the card asked for. The card is a separate WebView, so its
+    // account commands need their own route back to the shell's session.
+    using BilibiliHandler = std::function<void(const ui::BilibiliAccountCommand&)>;
+    // MV settings the card changed from its menu. Without a dedicated route these
+    // frames were silently dropped: the card has no path to the main window's
+    // WebView message handler.
+    using MusicMvHandler = std::function<void(const ui::MusicMvCommand&)>;
     // The card asked to open the manager's music settings page.
     using SettingsHandler = std::function<void()>;
     // The page's script is live and can receive Web messages.
@@ -44,7 +53,8 @@ public:
 
     // UI-thread only; the parent owns the COM apartment and the message pump.
     MusicPageSession(HINSTANCE, MusicPageSessionOptions, CommandHandler, PreferencesHandler = {},
-                     BackgroundHandler = {}, SettingsHandler = {}, ReadyHandler = {});
+                     BackgroundHandler = {}, SettingsHandler = {}, ReadyHandler = {},
+                     BilibiliHandler = {}, MusicMvHandler = {});
     ~MusicPageSession();
     MusicPageSession(const MusicPageSession&) = delete;
     MusicPageSession& operator=(const MusicPageSession&) = delete;

@@ -3,7 +3,7 @@ import {lxSyncSummary} from './music-library.js';
 import {DEFAULT_MUSIC_VISUALIZER, mountMusicVisualizer, resolveMusicVisualizer} from "./music-visualizer.js";
 import {musicCollectionKey} from './music-collections.js';
 import {DEFAULT_MUSIC_PREFERENCES,SONNET_COLOR_KEYS,sameMusicPreferences} from './music-preference-values.js';
-import {DEFAULT_MUSIC_BACKGROUND,closeMusicVisualizerPicker,setMusicVisualizerPickerOpen,setMusicEffectPickerOpen,setMusicBackgroundPickerOpen,positionMusicBackgroundPicker,updateMusicSettings,updateMusicBackground,createMusicFontPicker} from './music-settings.js';
+import {DEFAULT_MUSIC_BACKGROUND,closeMusicVisualizerPicker,setMusicVisualizerPickerOpen,setMusicEffectPickerOpen,setMusicBackgroundPickerOpen,positionMusicBackgroundPicker,updateMusicSettings,updateMusicBackground,updateMusicMv,updateMusicBilibili,createMusicFontPicker} from './music-settings.js';
 import {MUSIC_PANEL_TABS,updateMusicPlayerPanel} from './music-player-panel.js';
 import {mountMusicBackground} from './music-background-view.js';
 import {mountMusicEffects} from './music-effects.js';
@@ -11,6 +11,9 @@ import {copySongInfo} from './music-cover-actions.js';
 import {mountMusicProviderAccountView} from './music-provider-account.js';
 import {createMusicWallpaperGallery} from './music-wallpaper-gallery.js';
 import {openMusicPlaylistSelection} from './music-playlist-selection.js';
+import {mountMusicMv} from './music-mv.js';
+import {mountBilibiliAccountDialog} from './bilibili-account.js';
+import {DEFAULT_BILIBILI_ACCOUNT,snapshot as bilibiliSnapshot,receive as receiveBilibiliAccount,rowLabel as bilibiliRowLabel} from './bilibili-account-protocol.js';
 import {musicTrackLiked,canLikeMusicTrack} from './music-online.js';
 
 const NAVS = ["recommendations", "albums", "favorites", "recent", "local", "playlists"];
@@ -105,7 +108,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   background=DEFAULT_MUSIC_BACKGROUND,onBackgroundAction,createBackground=mountMusicBackground,
   createEffects=mountMusicEffects,providerAccount,queryFonts,createMaterial=loadMaterial,
   ensureFont,onFontUpload,getFontLabel,queryBackgrounds,onBackgroundSelect,online,localLibrary,desktopControls,onDesktopBack,
-  getComponentControls,onComponentToggle,
+  getComponentControls,onComponentToggle,sendMv,sendBilibili,bilibili:initialBilibili,
   onExitFullscreen,onImmersiveChange,defaultBackground} = {}) {
   let state = normalizeMusicState(snapshot), view;
   let disposed = false, surface = null;
@@ -114,6 +117,14 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   let accountView = null;
   let playlistDialog=null;
   let playlistSelection=null;
+  // 本 fork：MV 图层。mv 是壳层推来的状态，mvRenderer 是画面本身。
+  let mv=null,mvRenderer=null;
+  let mvQueryDialog=null;
+  // B站账号：cookie 在壳层，这里只有登录态和画质上限。
+  let bilibili=initialBilibili?{...DEFAULT_BILIBILI_ACCOUNT,...initialBilibili}:{...DEFAULT_BILIBILI_ACCOUNT};
+  let bilibiliDialog=null;
+  // Bumped by the shell when the candidate list changes.
+  let lastMvChoicesRevision=0;
   // 本 fork：已经处理过的 LX 歌单批次，避免重复弹框。
   let handledLxListKey='';
   // 本 fork：上一次是否在同步，用于检测「刚刚结束」。
@@ -122,6 +133,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   const LOCAL_SORTS = ['title', 'artist', 'album', 'duration', 'added', 'custom'];
   let effects = null;
   let material=null,materialSurface=null,materialTicket=0,materialPending=false,materialFailed=false;
+  // Alignment nudge for the MV picture. The button carries the step, so coarse
+  // jumps (5s) make a large correction fast and fine ones (1s) finish it.
+  const MV_OFFSET_MAX=60;
   let copyOperation = null;
   let backgroundRenderer=null,backgroundCanvas=null;
   let nativeVisible = true;
@@ -143,7 +157,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     // 本 fork 新增：同步进行中由页面禁用「同步 LX 歌单」按钮。
     localSyncing:localLibrary.state.sync?.active===true,
     localSync:localLibrary.state.sync??null,
-    lxLists:localLibrary.state.lists??null}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state,componentControls:getComponentControls?.()||[]});
+    lxLists:localLibrary.state.lists??null}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state,componentControls:getComponentControls?.()||[],mv,bilibili});
   // Optional native adapter: queryFonts({signal}) resolves [{family:string}], like queryLocalFonts().
   const fontPicker=createMusicFontPicker(root,{queryFonts,onUpload:onFontUpload,getFontLabel});
   const wallpaperGallery=createMusicWallpaperGallery({document,query:queryBackgrounds,onSelect:onBackgroundSelect});
@@ -289,10 +303,14 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       effects?.update({mode:settings.preferences.effectMode||'none',visualizer:view.visualizer,
         visible:state.pageVisible && nativeVisible,scene:backgroundRenderer?.getScene?.(),current:state.current});
       updateMusicPlayback(root, state, {seeking:!!seek});
+      // 本 fork：关掉歌词样式时整层隐藏，MV 铺满时只剩画面。
+      surface.classList.toggle('is-lyrics-hidden', settings.preferences.lyricsVisible===false);
       visualizer?.update({lines:state.lyrics,score:state.score,current:state.current,currentTime:state.timeline.position,
         duration:state.timeline.duration,playing:state.playing,visible:state.pageVisible && nativeVisible,
         analysis:state.analysis,audioEnergy:state.analysis?.energy||0,
         preferences:settings.preferences,backgroundScene:backgroundRenderer?.getScene?.()},view.visualizer,{syncClock});
+      // 本 fork：MV 跟着音频时钟走，和歌词用同一个时间基准。
+      mvRenderer?.sync?.(state.timeline.position, state.playing, mv?.offset || 0);
       updateMaterial();
     }
   }
@@ -464,6 +482,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         stage.before(effectHost);
         effects=createEffects(effectHost,{onError:()=>notice('音乐特效暂不可用')});
       }
+      // 本 fork：MV 图层独立于背景合成器，两者可以同时开着。
+      if(mv?.enabled) {
+        mvRenderer=mountMusicMv(surface,{onError:()=>notice('MV 画面加载失败')});
+        mvRenderer.update(mv);
+      }
     }
     for (const element of [surface, ...surface.querySelectorAll(SCROLLERS)]) {
       const position = scrollPositions.get(scrollKey(element));
@@ -478,6 +501,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       if (progress) progress.value = seekingValue;
     }
     updateMusicSettings(surface,settings,{getFontLabel});
+    updateMusicBilibili(surface,bilibili);
     const settingsToggle=surface.querySelector('[data-music-settings-toggle]');
     if(settingsToggle)settingsToggle.hidden=view.panel==='lyrics';
     updateLocalArtwork();
@@ -559,8 +583,123 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const selection=playlistSelection;playlistSelection=null;selection?.close(false);
     playlistDialog?.remove();playlistDialog=null;
   }
-  function openPlaylistSelection(anchor,trackId) {
-    if(!online||!library.signedIn||library.loading||library.busy||document.hidden||
+  // 本 fork：MV 搜索框。不能用 window.prompt —— WebView2 会吞掉脚本对话框，
+  // 调用直接返回 null，功能看起来像坏了。
+  function closeMvQueryDialog() {
+    mvQueryDialog?.remove();mvQueryDialog=null;
+  }
+  // Two-step picker: type a query, then choose from the top hits the shell
+  // returns. The user picks the video instead of trusting the matcher.
+  function openMvQueryDialog() {
+    if(disposed||document.hidden||!nativeVisible||!state.pageVisible)return;
+    closePlaylistDialog();
+    closeMvQueryDialog();
+    const dialog=document.createElement('dialog');
+    mvQueryDialog=dialog;
+    dialog.className='MusicCollectionDialog';
+    dialog.setAttribute('aria-label','搜索指定 MV');
+    document.body.append(dialog);
+    const opener=document.activeElement;
+    const close=()=>{closeMvQueryDialog();if(opener?.isConnected)opener.focus({preventScroll:true});};
+    dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+    renderMvQueryStep(dialog,close);
+  }
+  function renderMvQueryStep(dialog,close) {
+    dialog.replaceChildren();
+    const form=document.createElement('form');form.method='dialog';
+    const title=document.createElement('h2');title.textContent='搜索指定 MV';
+    const label=document.createElement('label');label.textContent='关键词';
+    const field=document.createElement('input');
+    field.type='text';field.maxLength=256;field.autocomplete='off';
+    field.placeholder='输入歌名，例如 晴天';
+    field.value=mv?.pinKind==='query'?(mv.pinQuery||''):'';
+    label.append(field);
+    const hint=document.createElement('p');
+    hint.textContent='会列出 B站搜索的前三个结果，由你挑选。';
+    const actions=document.createElement('div');
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';
+    const search=document.createElement('button');search.type='submit';search.textContent='搜索';
+    search.disabled=!field.value.trim();
+    field.addEventListener('input',()=>{search.disabled=!field.value.trim();});
+    actions.append(cancel,search);form.append(title,label,hint,actions);dialog.append(form);
+    cancel.addEventListener('click',close);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(disposed||mvQueryDialog!==dialog||document.hidden||!nativeVisible)return;
+      const query=field.value.trim();
+      if(!query)return;
+      mv={...mv,pinQuery:query};
+      sendMv?.('searchCandidates',{value:query});
+      renderMvChoicesStep(dialog,close,[]);
+    });
+    dialog.showModal();field.focus();field.select();
+  }
+  function renderMvChoicesStep(dialog,close,choices) {
+    dialog.replaceChildren();
+    const title=document.createElement('h2');title.textContent='选择 MV';
+    dialog.append(title);
+    if(!choices.length) {
+      const waiting=document.createElement('p');waiting.className='MusicMvChoiceWaiting';
+      waiting.dataset.mvChoiceWaiting='';waiting.textContent='正在搜索…';dialog.append(waiting);
+    } else {
+      const list=document.createElement('div');list.className='MusicMvChoices';
+      const formatting=new Intl.NumberFormat();
+      for(const choice of choices) {
+        const row=document.createElement('button');row.type='button';row.className='MusicMvChoice';
+        row.dataset.mvChoice=choice.bvid;
+        // Search covers are protocol-relative; the page runs on https.
+        const raw=typeof choice.cover==='string'?choice.cover.trim():'';
+        const cover=raw.startsWith('//')?'https:'+raw:(/^https:\/\/[a-z0-9.-]*hdslb\.com\//i.test(raw)?raw:'');
+        if(cover) {
+          const image=document.createElement('img');image.alt='';image.loading='lazy';image.src=cover;row.append(image);
+        } else {
+          const blank=document.createElement('span');blank.className='MusicMvChoiceCover';row.append(blank);
+        }
+        const body=document.createElement('span');body.className='MusicMvChoiceBody';
+        const name=document.createElement('span');name.className='MusicMvChoiceTitle';name.textContent=choice.title||'';
+        const meta=document.createElement('span');meta.className='MusicMvChoiceMeta';
+        meta.textContent=(choice.author||'')+(choice.plays?` · ${formatting.format(choice.plays)} 播放`:'');
+        body.append(name,meta);row.append(body);
+        row.addEventListener('click',()=>{
+          mv={...mv,pinKind:'query'};
+          sendMv?.('pinCandidate',{value:choice.bvid});
+          close();
+        });
+        list.append(row);
+      }
+      dialog.append(list);
+    }
+    const actions=document.createElement('div');
+    const back=document.createElement('button');back.type='button';back.textContent='重新搜索';
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent='取消';
+    actions.append(back,cancel);dialog.append(actions);
+    cancel.addEventListener('click',close);
+    back.addEventListener('click',()=>{sendMv?.('clearCandidates',{});renderMvQueryStep(dialog,close);});
+  }
+  // The shell pushes a candidate list while the picker is open; repaint it.
+  function refreshMvChoices(choices) {
+    if(!mvQueryDialog)return;
+    if(!mvQueryDialog.querySelector('[data-mv-choice]')&&!mvQueryDialog.querySelector('[data-mv-choice-waiting]'))return;
+    const opener=document.activeElement;
+    const close=()=>{closeMvQueryDialog();if(opener?.isConnected)opener.focus({preventScroll:true});};
+    renderMvChoicesStep(mvQueryDialog,close,choices);
+  }
+  // B站登录面板。挂在音乐根节点下，由壳层推状态；页面只发命令。
+  function openBilibiliDialog() {
+    if(disposed||document.hidden||!nativeVisible)return;
+    if(!bilibiliDialog) {
+      bilibiliDialog=mountBilibiliAccountDialog(root,{
+        send:(action,fields)=>sendBilibili?.(action,fields),
+        onQuality:value=>{bilibili={...bilibili,qualityCap:value};updateMusicBilibili(surface,bilibili);},
+      });
+    }
+    bilibiliDialog.update(bilibili);
+    bilibiliDialog.open();
+  }
+  function closeBilibiliDialog() {
+    bilibiliDialog?.close();
+  }
+  function openPlaylistSelection(anchor,trackId) {    if(!online||!library.signedIn||library.loading||library.busy||document.hidden||
       !nativeVisible||!state.pageVisible||!anchor.isConnected)return;
     closePlaylistDialog();
     const provider=library.providerId;
@@ -757,7 +896,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       return;
     }
     closeVisualizerPickerOutside(event);
-    const button = target.closest("[data-music-action], [data-music-local-desc], [data-music-quality-trigger], [data-music-quality-option], [data-music-rail-tab], [data-music-rail-playlist], [data-music-nav], [data-music-playlist], [data-music-playlist-group], [data-music-panel-tab], [data-music-setting], [data-music-color-reset], [data-music-sonnet-reset], [data-music-background-action], [data-music-background-trigger], [data-music-visualizer-trigger], [data-music-visualizer], [data-music-cover-copy], [data-music-effect-trigger], [data-music-effect], [data-music-font-trigger], [data-music-font-close], [data-music-font-family]");
+    const button = target.closest("[data-music-action], [data-music-local-desc], [data-music-quality-trigger], [data-music-quality-option], [data-music-rail-tab], [data-music-rail-playlist], [data-music-nav], [data-music-playlist], [data-music-playlist-group], [data-music-panel-tab], [data-music-setting], [data-music-color-reset], [data-music-sonnet-reset], [data-music-background-action], [data-music-background-trigger], [data-music-visualizer-trigger], [data-music-visualizer], [data-music-cover-copy], [data-music-effect-trigger], [data-music-effect], [data-music-font-trigger], [data-music-font-close], [data-music-font-family], [data-music-mv-trigger], [data-music-mv-action], [data-music-mv-offset], [data-music-lyrics-visible], [data-music-bilibili-open]");
     if (!owned(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
     const started = pressed || identity(button);
     pressed = null;
@@ -810,6 +949,43 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       setMusicBackgroundPickerOpen(surface,button.getAttribute('aria-expanded')!=='true');
       return;
     }
+    if(button.matches('[data-music-mv-trigger]')) {
+      const menu=surface.querySelector('[data-music-mv-menu]');
+      if(!menu)return;
+      const next=button.getAttribute('aria-expanded')!=='true';
+      button.setAttribute('aria-expanded',String(next));
+      menu.hidden=!next;
+      return;
+    }
+    if(button.dataset.musicMvAction) {
+      const action=button.dataset.musicMvAction;
+      const menu=surface.querySelector('[data-music-mv-menu]');
+      if(menu)menu.hidden=true;
+      surface.querySelector('[data-music-mv-trigger]')?.setAttribute('aria-expanded','false');
+      // MV 有自己的一条消息通道：它不是播放命令，壳层单独校验。
+      // 先乐观更新，壳层下一帧才是权威。
+      if(action==='toggle') {
+        mv={...mv,enabled:!mv?.enabled};
+        sendMv?.('setEnabled',{value:mv.enabled});
+      } else if(action==='pin'||action==='unpin') {
+        mv={...mv,pinsCurrent:action==='pin'};
+        sendMv?.(action,{});
+      } else if(action==='pin-query') {
+        openMvQueryDialog();
+        return;
+      } else if(action==='float-on'||action==='float-off') {
+        sendMv?.(action==='float-on'?'floatOn':'floatOff',{});
+        return;
+      } else {
+        mv={...mv,enabled:true,mode:action};
+        sendMv?.('setMode',{value:action});
+      }
+      updateMusicMv(surface,mv);
+      if(mv?.enabled&&!mvRenderer)mvRenderer=mountMusicMv(surface,{onError:()=>notice('MV 画面加载失败')});
+      if(mv?.enabled)mvRenderer?.update(mv);
+      else {mvRenderer?.dispose();mvRenderer=null;}
+      return;
+    }
     if(button.dataset.musicBackgroundAction==='gallery') {
       setMusicBackgroundPickerOpen(surface,false);
       surface.querySelector('[data-music-background-trigger]')?.focus({preventScroll:true});
@@ -846,6 +1022,34 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     }
     if(button.dataset.musicSetting==='intensity') {
       onPreferenceCommit?.({animationIntensity:({calm:'normal',normal:'chaotic',chaotic:'calm'})[settings.preferences.animationIntensity]});return;
+    }
+    if(button.dataset.musicMvOffset!==undefined) {
+      // Nudges the picture against the audio. Each MV has its own intro length, so
+      // the shell remembers this value per video rather than globally.
+      const step=Number(button.dataset.musicMvOffset);
+      if(!Number.isFinite(step))return;
+      const current=Number.isFinite(mv?.offset)?mv.offset:0;
+      const next=step===0?0:Math.max(-MV_OFFSET_MAX,Math.min(MV_OFFSET_MAX,
+        Math.round(current+step)));
+      mv={...mv,offset:next};
+      sendMv?.('setOffset',{value:next});
+      updateMusicMv(surface,mv);
+      return;
+    }
+    if(button.hasAttribute('data-music-bilibili-open')) {
+      openBilibiliDialog();
+      return;
+    }
+    if(button.hasAttribute('data-music-lyrics-visible')) {
+      // Apply locally first, exactly like the visualizer branch above: the switch
+      // must act on the stage immediately, and the shell's confirmation frame
+      // arrives a round trip later.
+      const lyricsVisible=settings.preferences.lyricsVisible===false;
+      settings={...settings,preferences:{...settings.preferences,lyricsVisible}};
+      updatePanel();
+      playback();
+      onPreferenceCommit?.({lyricsVisible});
+      return;
     }
     if(['lyricsFontColor','lyricsKaraokeFillColor'].includes(button.dataset.musicColorReset)) {
       onPreferenceCommit?.({[button.dataset.musicColorReset]:'#ffffff'});return;
@@ -1443,12 +1647,39 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       if(canvas){canvas.dataset.musicBackgroundState='loading';canvas.dataset.musicBackgroundId=background.media?.id||'default-forest';}
       backgroundRenderer?.update({media:background.media,defaultMedia:defaultBackground,visible:state.pageVisible && nativeVisible});
     },
-    setVisible(visible) {nativeVisible=visible===true;if(!nativeVisible){fontPicker.close(false);closePlaylistDialog();setMusicBackgroundPickerOpen(surface,false);setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);}wallpaperGallery.setVisible(nativeVisible);accountView?.setVisible(nativeVisible);playback();},
+    // 本 fork：壳层推来的 MV 状态。画面和菜单都从这里更新。
+    // B站登录态：cookie 不在页面里，这里只更新行上的说法和已开着的面板。
+    updateBilibili(next) {
+      if(disposed)return;
+      bilibili=next?{...DEFAULT_BILIBILI_ACCOUNT,...next}:{...DEFAULT_BILIBILI_ACCOUNT};
+      updateMusicBilibili(surface,bilibili);
+      bilibiliDialog?.update(bilibili);
+    },
+    updateMv(next) {
+      if(disposed)return;
+      const wasEnabled=!!mv?.enabled;
+      // 逐字段归一化：菜单读的每个字段都做过类型收敛，floating 也一样，
+      // 否则缺字段会让那一行的动作来回跳。
+      mv=next?{...next,floating:next.floating===true,pinsCurrent:next.pinsCurrent===true}:next;
+      updateMusicMv(surface,mv);
+      // The picker repaints only when the list itself changed, not on every tick.
+      const revision=mv?.choicesRevision??0;
+      if(revision!==lastMvChoicesRevision) {
+        lastMvChoicesRevision=revision;
+        refreshMvChoices(Array.isArray(mv?.choices)?mv.choices:[]);
+      }
+      if(mv?.enabled&&!mvRenderer) {
+        mvRenderer=mountMusicMv(surface,{onError:()=>notice('MV 画面加载失败')});
+      }
+      if(mv?.enabled)mvRenderer?.update(mv);
+      else if(wasEnabled){mvRenderer?.dispose();mvRenderer=null;}
+    },
+    setVisible(visible) {nativeVisible=visible===true;if(!nativeVisible){fontPicker.close(false);closePlaylistDialog();closeMvQueryDialog();closeBilibiliDialog();setMusicBackgroundPickerOpen(surface,false);setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);}wallpaperGallery.setVisible(nativeVisible);accountView?.setVisible(nativeVisible);playback();},
     update(next,{syncClock=true}={}) {
       if (disposed) return;
       const previous = state;
       state = normalizeMusicState(next, state);
-      if(!state.pageVisible){fontPicker.close(false);closePlaylistDialog();setMusicBackgroundPickerOpen(surface,false);setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);}
+      if(!state.pageVisible){fontPicker.close(false);closePlaylistDialog();closeMvQueryDialog();closeBilibiliDialog();setMusicBackgroundPickerOpen(surface,false);setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);}
       wallpaperGallery.setVisible(state.pageVisible&&nativeVisible);
       if(!state.pageVisible)accountView?.setVisible(false);
       else accountView?.setVisible(nativeVisible);
@@ -1463,6 +1694,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       disposed = true;
       setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);
       closePlaylistDialog();
+      closeMvQueryDialog();
+      closeBilibiliDialog();
+      bilibiliDialog?.dispose?.();bilibiliDialog=null;
+      mvRenderer?.dispose();mvRenderer=null;
       fontPicker.close(false);
       wallpaperGallery.dispose();
       accountView?.dispose();accountView=null;
