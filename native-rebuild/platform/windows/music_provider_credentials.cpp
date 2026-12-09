@@ -27,8 +27,12 @@ struct Blob {
     }
 };
 bool Missing() { const auto error = GetLastError(); return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND; }
-std::filesystem::path Path(const std::filesystem::path& root, Provider provider) {
-    Require(*Name(provider) && !root.empty());
+// The same file naming, keyed by a plain label. Bilibili is not a music provider
+// (`Provider` feeds a page that asserts exactly three platforms) but its session
+// cookie deserves the same protection, so the storage engine is shared. Every
+// path check lives here so both entry points get identical treatment.
+std::filesystem::path PathFor(const std::filesystem::path& root, std::string_view label) {
+    Require(!label.empty() && label.size() <= 32 && !root.empty());
     const auto source = root.wstring();
     Require(source.find(L'\0') == source.npos);
     auto absolute = std::filesystem::absolute(root).lexically_normal();
@@ -41,7 +45,12 @@ std::filesystem::path Path(const std::filesystem::path& root, Provider provider)
         const auto text = part.wstring();
         Require(text.empty() || (text.back() != L'.' && text.back() != L' '));
     }
-    return absolute / (std::string("music-") + Name(provider) + ".credentials");
+    return absolute / (std::string("music-") + std::string(label) + ".credentials");
+}
+
+std::filesystem::path Path(const std::filesystem::path& root, Provider provider) {
+    Require(*Name(provider));
+    return PathFor(root, Name(provider));
 }
 struct Directories {
     std::vector<std::unique_ptr<Handle>> held;
@@ -87,12 +96,15 @@ void CheckDestination(const std::filesystem::path& path) {
     Require(file.value != INVALID_HANDLE_VALUE);
     Regular(file.value);
 }
-std::string Entropy(const std::filesystem::path& path, Provider provider) {
+std::string Entropy(const std::filesystem::path& path, std::string_view label) {
     auto lower = path.wstring();
     CharLowerBuffW(lower.data(), static_cast<DWORD>(lower.size()));
-    std::string value = std::string("Lume.Music.Auth.v1|") + Name(provider) + "|";
+    std::string value = std::string("Lume.Music.Auth.v1|") + std::string(label) + "|";
     value.append(reinterpret_cast<const char*>(lower.data()), lower.size() * sizeof(wchar_t));
     return HashHex(value, "SHA256");
+}
+std::string Entropy(const std::filesystem::path& path, Provider provider) {
+    return Entropy(path, Name(provider));
 }
 std::string Protect(std::string_view input, const std::string& entropy, bool decrypt) {
     Require(!input.empty() && input.size() <= Limit);
@@ -116,10 +128,12 @@ Json ReadJson(const std::string& plain) {
 }
 }  // namespace
 
-Json LoadCredentials(const std::filesystem::path& root, Provider provider) {
+// Shared engine: the provider entry points below are thin wrappers so a second
+// label (Bilibili) gets identical DPAPI, entropy and atomicity guarantees.
+static Json LoadByLabel(const std::filesystem::path& root, std::string_view label) {
     try {
         std::lock_guard lock(StoreMutex);
-        const auto path = Path(root, provider);
+        const auto path = PathFor(root, label);
         Directories directories;
         if (!directories.Open(path.parent_path(), false)) return Json::object();
         Handle file{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -134,22 +148,30 @@ Json LoadCredentials(const std::filesystem::path& root, Provider provider) {
         DWORD read = 0;
         Require(ReadFile(file.value, cipher.data(), static_cast<DWORD>(cipher.size()), &read, nullptr) &&
             read == cipher.size());
-        Secret plain{Protect(cipher, Entropy(path, provider), true)};
+        Secret plain{Protect(cipher, Entropy(path, label), true)};
         auto envelope = ReadJson(plain.value);
         Require(envelope.size() == 3 && envelope.at("version") == 1 &&
-            envelope.at("provider") == Name(provider) && envelope.at("secrets").is_object());
+            envelope.at("provider") == std::string(label) && envelope.at("secrets").is_object());
         return std::move(envelope.at("secrets"));
     } catch (...) { Fail(); }
 }
-void SaveCredentials(const std::filesystem::path& root, Provider provider, const Json& secrets) {
+
+Json LoadCredentials(const std::filesystem::path& root, Provider provider) {
+    return LoadByLabel(root, Name(provider));
+}
+Json LoadCredentials(const std::filesystem::path& root, std::string_view label) {
+    return LoadByLabel(root, label);
+}
+
+static void SaveByLabel(const std::filesystem::path& root, std::string_view label, const Json& secrets) {
     try {
         std::lock_guard lock(StoreMutex);
-        const auto path = Path(root, provider);
+        const auto path = PathFor(root, label);
         Require(secrets.is_object());
-        Secret plain{Json{{"version", 1}, {"provider", Name(provider)}, {"secrets", secrets}}.dump()};
+        Secret plain{Json{{"version", 1}, {"provider", std::string(label)}, {"secrets", secrets}}.dump()};
         Require(plain.value.size() <= Limit);
         ReadJson(plain.value);
-        const auto cipher = Protect(plain.value, Entropy(path, provider), false);
+        const auto cipher = Protect(plain.value, Entropy(path, label), false);
         Directories directories;
         Require(directories.Open(path.parent_path(), true));
         CheckDestination(path);
@@ -175,10 +197,18 @@ void SaveCredentials(const std::filesystem::path& root, Provider provider, const
         }
     } catch (...) { Fail(); }
 }
-void ClearCredentials(const std::filesystem::path& root, Provider provider) {
+
+void SaveCredentials(const std::filesystem::path& root, Provider provider, const Json& secrets) {
+    SaveByLabel(root, Name(provider), secrets);
+}
+void SaveCredentials(const std::filesystem::path& root, std::string_view label, const Json& secrets) {
+    SaveByLabel(root, label, secrets);
+}
+
+static void ClearByLabel(const std::filesystem::path& root, std::string_view label) {
     try {
         std::lock_guard lock(StoreMutex);
-        const auto path = Path(root, provider);
+        const auto path = PathFor(root, label);
         Directories directories;
         if (!directories.Open(path.parent_path(), false)) return;
         Handle file{CreateFileW(path.c_str(), DELETE | FILE_READ_ATTRIBUTES, 0, nullptr, OPEN_EXISTING,
@@ -189,5 +219,12 @@ void ClearCredentials(const std::filesystem::path& root, Provider provider) {
         FILE_DISPOSITION_INFO disposition{TRUE};
         Require(SetFileInformationByHandle(file.value, FileDispositionInfo, &disposition, sizeof(disposition)));
     } catch (...) { Fail(); }
+}
+
+void ClearCredentials(const std::filesystem::path& root, Provider provider) {
+    ClearByLabel(root, Name(provider));
+}
+void ClearCredentials(const std::filesystem::path& root, std::string_view label) {
+    ClearByLabel(root, label);
 }
 }  // namespace lume::music::auth

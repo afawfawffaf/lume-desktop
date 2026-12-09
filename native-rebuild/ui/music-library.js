@@ -10,7 +10,9 @@ const displayText=value=>typeof value==='string'&&value.length<=512&&new TextEnc
 const id=value=>text(value,96)&&/^local-\d+$/.test(value);
 const artwork=value=>{
   if(value==='')return true;
-  const match=typeof value==='string'&&value.match(/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{64}\/media\.png$/);
+  // The media server mints cover leases at /<64-hex>/cover.png and video leases at
+  // /<64-hex>/media.mp4; only a loopback lease of either shape is acceptable here.
+  const match=typeof value==='string'&&value.match(/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{64}\/(?:media|cover)\.(?:png|jpg|jpeg|webp)$/);
   return !!match&&Number(match[1])<=65535;
 };
 

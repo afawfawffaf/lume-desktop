@@ -76,9 +76,13 @@ add_library(lume-core STATIC
   core/music/music_background.cpp
   core/music/music_background_store.cpp
   core/music/music_host_protocol.cpp
+  core/music/music_mv.cpp
+  core/music/music_mv_throttle.cpp
   core/ui/music_page_protocol.cpp
   core/ui/music_library_protocol.cpp
   core/ui/music_background_protocol.cpp
+  core/ui/music_mv_protocol.cpp
+  core/ui/bilibili_account_protocol.cpp
 )
 target_include_directories(lume-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-core PUBLIC cxx_std_17)

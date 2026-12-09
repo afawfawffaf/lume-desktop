@@ -26,6 +26,12 @@ jobs:
       - name: Release version assertions
         run: node --test ui/tests/release-version.test.js
 
+      - name: Release gate rule tests
+        # Guards the packaging gate that blocks binaries carrying developer
+        # artifacts. The 1.1.6 release shipped LumeGlass.dll with an
+        # E:\ceshi\sbc.trace debug trace and fast-failed on every machine.
+        run: node --test ui/tests/release-gate.test.js
+
       - name: UI protocol and settings tests
         # DOM/browser tests skip themselves without LUME_JSDOM_PATH or a real
         # browser; the remaining assertions still cover the protocol whitelists.

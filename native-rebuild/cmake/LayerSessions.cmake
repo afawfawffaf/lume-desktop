@@ -77,8 +77,25 @@ target_compile_definitions(lume-music-page-session PRIVATE UNICODE _UNICODE WIN3
 target_link_libraries(lume-music-page-session PUBLIC lume-widget-window lume-platform-windows PRIVATE lume-music-preferences lume-widget-material lume-window-surface dwmapi shell32 ole32)
 lume_enable_native_warnings(lume-music-page-session)
 
-add_library(lume-performance-session STATIC apps/shell/performance_session.cpp)
+# Background MV: resolves a Bilibili MV for the current track and publishes a
+# loopback URL. Owns its worker; the shell pumps Drain() from its wake handler.
+add_library(lume-music-mv-session STATIC apps/shell/music_mv_session.cpp
+  platform/windows/music/music_mv_window.cpp)
+target_include_directories(lume-music-mv-session SYSTEM PRIVATE "${LUME_WEBVIEW2_PACKAGE}/build/native/include")
+target_include_directories(lume-music-mv-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-music-mv-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-music-mv-session PUBLIC lume-music-mv lume-platform-windows lume-core PRIVATE dwmapi ole32 shell32 bcrypt)
+lume_enable_native_warnings(lume-music-mv-session)
 
+# Bilibili MV sign-in: QR flow plus the stored session cookie. Separate from the
+# provider accounts because it is not a catalog; it only raises MV quality.
+add_library(lume-bilibili-account-session STATIC apps/shell/bilibili_account_session.cpp)
+target_include_directories(lume-bilibili-account-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-bilibili-account-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+target_link_libraries(lume-bilibili-account-session PUBLIC lume-music-mv lume-platform-windows lume-core PRIVATE crypt32 bcrypt)
+lume_enable_native_warnings(lume-bilibili-account-session)
+
+add_library(lume-performance-session STATIC apps/shell/performance_session.cpp)
 add_library(lume-weather-session STATIC apps/shell/weather_session.cpp platform/windows/weather/weather_tooltip.cpp)
 
 add_library(lume-organizer-session STATIC apps/shell/organizer_session.cpp platform/windows/organizer/desktop_organizer_source.cpp)
@@ -212,3 +229,4 @@ target_link_libraries(lume-desktop-application PRIVATE lume-diagnostic-job-sessi
 target_link_libraries(lume-desktop-application PRIVATE lume-desktop-service-lifecycle)
 target_link_libraries(lume-desktop-application PRIVATE lume-music-library-coordinator)
 target_link_libraries(lume-desktop-application PUBLIC lume-music-library lume-music-desktop-session lume-music-page-session lume-notes-session)
+target_link_libraries(lume-desktop-application PUBLIC lume-music-mv-session lume-bilibili-account-session)

@@ -1,4 +1,5 @@
 #include "platform/windows/music/music_page_window.h"
+#include "platform/windows/debug_switches.h"
 
 #include "core/widget/widget_preferences_store.h"
 #include "platform/windows/local_settings_file_store.h"
@@ -13,6 +14,9 @@
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "vendor/nlohmann/json.hpp"
 #include <WebView2.h>
+#include <WebView2EnvironmentOptions.h>
+#include <wrl/client.h>
+#include <wrl/implements.h>
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -631,7 +635,20 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
                     self->Fail();
                 return S_OK;
             });
-        return SUCCEEDED(create(nullptr, profile.c_str(), nullptr, created.Get()));
+        // Debug-only: the music card is its own window with its own environment,
+        // so it needs the same loopback DevTools switch the main window takes.
+        Microsoft::WRL::ComPtr<CoreWebView2EnvironmentOptions> debugOptions;
+        ICoreWebView2EnvironmentOptions *environmentOptions = nullptr;
+        const auto browserArguments = debug_switches::AdditionalBrowserArguments();
+        if (!browserArguments.empty()) {
+            debugOptions = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+            if (debugOptions && SUCCEEDED(debugOptions->put_AdditionalBrowserArguments(browserArguments.c_str())))
+                debugOptions->QueryInterface(IID_PPV_ARGS(&environmentOptions));
+        }
+        const auto created0 = SUCCEEDED(create(nullptr, profile.c_str(), environmentOptions, created.Get()));
+        // The runtime copies the arguments during create; drop the extra reference.
+        if (environmentOptions) environmentOptions->Release();
+        return created0;
     }
 
     void Deliver() {

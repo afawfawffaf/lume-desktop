@@ -36,5 +36,5 @@
     "node_modules/qrcode/lib/renderer/svg-tag.js": "2f733e88d0b0155fae4aa4827de0fb9ae73cbbfdfc0cae52dc9d5ed17ae0447d",
     "node_modules/qrcode/lib/renderer/utils.js": "03ffb1b5f7e629bef61a83835107b391efc0b7a71ab9329a950708b20f361b87"
   },
-  "encoderSha256": "70a588ab2d3b2cb1a13d00abcd5b82798061b478fb2588cc1bc908691dd2509d"
+  "encoderSha256": "56120e3582613d9873b8d574eca73d0961fd55e17a6f8fca02bbbbf5594b5003"
 }

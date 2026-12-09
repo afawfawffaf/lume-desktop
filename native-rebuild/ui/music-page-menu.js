@@ -1,4 +1,5 @@
 import {MUSIC_VISUALIZERS} from './music-visualizer.js';
+import {DEFAULT_BILIBILI_ACCOUNT, rowLabel as bilibiliRowLabel} from './bilibili-account-protocol.js';
 
 // The card has no close button and no visible chrome: everything it can do lives
 // in one right-click menu. The menu only reports the user's choice; the owner
@@ -33,6 +34,15 @@ const escape = value => String(value).replace(/[&<>"']/g, ch => (
 const read = (value, path) => path.split('.').reduce((current, key) => current?.[key], value);
 const HEX = /^#[0-9a-f]{6}$/i;
 
+// Alignment readout: signed, one decimal, zero shown plainly. The button carries
+// its own step so a 20s correction is four clicks, not twenty.
+const MV_OFFSET_MAX = 60;
+const columnOffsetLabel = value => {
+  const seconds = Number.isFinite(value) ? value : 0;
+  if (Math.abs(seconds) < 0.05) return '0.0s';
+  return `${seconds > 0 ? '+' : ''}${seconds.toFixed(1)}s`;
+};
+
 // One collapsible section: a header button and the list it reveals.
 function section(id, label, options, value) {
   const current = options.find(([key]) => key === value)?.[1] || options[0][1];
@@ -59,7 +69,7 @@ function colors(preferences) {
   }).join('');
 }
 
-export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackground} = {}) {
+export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackground, onMv, onLyricsVisible, onMvOffset, onBilibili} = {}) {
   const document = host.ownerDocument;
   const window = document.defaultView;
   let menu = null, panel = null;
@@ -67,7 +77,23 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
   let open = '';
   let preferences = null;
   let background = null;
+  let mv = null;
+  let bilibili = {...DEFAULT_BILIBILI_ACCOUNT};
   let fullscreen = false;
+
+  // What the row shows at a glance: off, searching, or the live state.
+  const mvLabel = () => {
+    if (!mv?.enabled) return '关';
+    if (mv.status === 'searching') return '查找中';
+    if (mv.status === 'ready') {
+      // A pin is the user's explicit choice, so it outranks the shape label.
+      if (mv.pinsCurrent) return '已锁定';
+      return mv.mode === 'window' ? '小窗' : '背景';
+    }
+    if (mv.status === 'cooling') return '限流中';
+    if (mv.status === 'failed') return '无结果';
+    return '开';
+  };
 
   // Inner markup only. The panel element itself is created once by show() and
   // re-filled in place: assigning the whole panel markup into panel.innerHTML
@@ -98,6 +124,35 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
         <button type="button" role="menuitem" data-music-card-menu-background="local">Lume 本地壁纸</button>
         <button type="button" role="menuitem" data-music-card-menu-background="clear"
           ${background?.id ? '' : 'disabled'}>无（透出桌面壁纸）</button>
+      </div>
+      <button class="MusicCardMenuRow" type="button" data-music-card-menu-toggle="mv"
+          aria-expanded="false" aria-controls="music-card-menu-mv">
+        <span class="MusicCardMenuLabel">MV 画面</span>
+        <span class="MusicCardMenuValue">${mvLabel()}</span>
+      </button>
+      <div class="MusicCardMenuList MusicCardMenuMv" id="music-card-menu-mv" hidden>
+        <button type="button" role="menuitem" data-music-card-menu-mv="toggle">
+          ${mv?.enabled ? '关闭 B站 MV' : '开启 B站 MV'}</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="mode-background"
+          ${mv?.enabled && mv?.mode === 'background' ? 'aria-current="true"' : ''}>铺满背景</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="mode-window"
+          ${mv?.enabled && mv?.mode === 'window' ? 'aria-current="true"' : ''}>角落小窗</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.pinsCurrent ? 'unpin' : 'pin'}"
+          ${mv?.enabled ? '' : 'disabled'}>${mv?.pinsCurrent ? '取消锁定（跟随歌曲）' : '锁定当前画面'}</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="pin-query"
+          ${mv?.enabled ? '' : 'disabled'}>搜索指定 MV…</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.floating ? 'float-off' : 'float-on'}"
+          ${mv?.enabled ? '' : 'disabled'}>${mv?.floating ? '收回悬浮窗' : '脱离应用悬浮显示'}</button>
+        <button type="button" role="menuitem" data-music-card-menu-lyrics
+          aria-checked="${preferences?.lyricsVisible === false ? 'false' : 'true'}">${preferences?.lyricsVisible === false ? '恢复歌词样式' : '隐藏歌词样式'}</button>
+        <div class="MusicCardMenuMvOffset">
+          <button type="button" role="menuitem" data-music-card-menu-mv-offset="-5" aria-label="前移 5 秒">−5</button>
+          <button type="button" role="menuitem" data-music-card-menu-mv-offset="-1" aria-label="前移 1 秒">−1</button>
+          <span data-music-card-menu-mv-offset-value>${columnOffsetLabel(mv?.offset)}</span>
+          <button type="button" role="menuitem" data-music-card-menu-mv-offset="1" aria-label="后移 1 秒">+1</button>
+          <button type="button" role="menuitem" data-music-card-menu-mv-offset="5" aria-label="后移 5 秒">+5</button>
+        </div>
+        <button type="button" role="menuitem" data-music-card-menu-bilibili>${bilibiliRowLabel(bilibili)} · 画质设置</button>
       </div>
       <div class="MusicCardMenuDivider" role="separator"></div>
       <button class="MusicCardMenuAction" type="button" role="menuitem" data-music-card-menu-action="${fullscreen?'restore-card':'desktop-fullscreen'}">${fullscreen?'还原为卡片':'全屏桌面歌词'}</button>
@@ -259,6 +314,40 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
       onBackground?.(background.dataset.musicCardMenuBackground);
       return;
     }
+    const mvAction = target?.closest?.('[data-music-card-menu-mv]');
+    if (mvAction) {
+      event.preventDefault();
+      onMv?.(mvAction.dataset.musicCardMenuMv);
+      return;
+    }
+    const lyricsToggle = target?.closest?.('[data-music-card-menu-lyrics]');
+    if (lyricsToggle) {
+      event.preventDefault();
+      onLyricsVisible?.(preferences?.lyricsVisible === false);
+      return;
+    }
+    const bilibiliButton = target?.closest?.('[data-music-card-menu-bilibili]');
+    if (bilibiliButton) {
+      event.preventDefault();
+      hide();
+      onBilibili?.();
+      return;
+    }
+    const offsetButton = target?.closest?.('[data-music-card-menu-mv-offset]');
+    if (offsetButton) {
+      event.preventDefault();
+      // Small steps, bounded exactly like the shell clamps them.
+      const step = Number(offsetButton.dataset.musicCardMenuMvOffset);
+      if (!Number.isFinite(step)) return;
+      const current = Number.isFinite(mv?.offset) ? mv.offset : 0;
+      const next = Math.max(-MV_OFFSET_MAX, Math.min(MV_OFFSET_MAX,
+        Math.round(current + step)));
+      mv = {...(mv || {}), offset: next};
+      const readout = panel?.querySelector('[data-music-card-menu-mv-offset-value]');
+      if (readout) readout.textContent = columnOffsetLabel(next);
+      onMvOffset?.(next);
+      return;
+    }
     const action = target?.closest?.('[data-music-card-menu-action]');
     if (action) {
       event.preventDefault();
@@ -284,6 +373,13 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
       refresh();
     },
     setFullscreen(value) { fullscreen=value===true;refresh(); },
+    // B站账号行只换措辞，不重建菜单：重建会打断用户正在操作的子菜单。
+    setBilibili(next) {
+      bilibili = next || {...DEFAULT_BILIBILI_ACCOUNT};
+      if (!panel) return;
+      const row = panel.querySelector('[data-music-card-menu-bilibili]');
+      if (row) row.textContent = `${bilibiliRowLabel(bilibili)} · 画质设置`;
+    },
     setBackground(next) {
       background = next || null;
       if (!panel) return;
@@ -291,6 +387,47 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
       if (header) header.textContent = background?.name || '无';
       const clear = panel.querySelector('[data-music-card-menu-background="clear"]');
       if (clear) clear.disabled = !background?.id;
+    },
+    // MV state changes arrive on every resolve step, so update the row in place
+    // rather than rebuilding the panel and losing the user's scroll position.
+    // The buttons have to be refreshed too, not just the header: the pin button
+    // swaps its verb and its data attribute with the pin, and a stale one would
+    // keep sending "pin" after the user already pinned.
+    setMv(next) {
+      const changed = !mv || mv.enabled !== next?.enabled || mv.status !== next?.status ||
+        mv.mode !== next?.mode || mv.pinsCurrent !== next?.pinsCurrent;
+      mv = next || null;
+      if (!panel || !changed) return;
+      const header = panel.querySelector('[data-music-card-menu-toggle="mv"] .MusicCardMenuValue');
+      if (header) header.textContent = mvLabel();
+      const list = panel.querySelector('#music-card-menu-mv');
+      if (!list) return;
+      const toggle = list.querySelector('[data-music-card-menu-mv="toggle"]');
+      if (toggle) toggle.textContent = mv?.enabled ? '关闭 B站 MV' : '开启 B站 MV';
+      for (const button of list.querySelectorAll('[data-music-card-menu-mv^="mode-"]')) {
+        const mode = button.dataset.musicCardMenuMv === 'mode-window' ? 'window' : 'background';
+        if (mv?.enabled && mv?.mode === mode) button.setAttribute('aria-current', 'true');
+        else button.removeAttribute('aria-current');
+      }
+      // The pin button keeps one element and changes what it does, so a click
+      // after the state frame toggles back instead of pinning again.
+      const pin = list.querySelector('[data-music-card-menu-mv="pin"], [data-music-card-menu-mv="unpin"]');
+      if (pin) {
+        pin.dataset.musicCardMenuMv = mv?.pinsCurrent ? 'unpin' : 'pin';
+        pin.textContent = mv?.pinsCurrent ? '取消锁定（跟随歌曲）' : '锁定当前画面';
+        pin.disabled = !mv?.enabled;
+      }
+      const query = list.querySelector('[data-music-card-menu-mv="pin-query"]');
+      if (query) query.disabled = !mv?.enabled;
+      // The floating-window row changes verb with the window, so it is refreshed
+      // here too: leaving it as "脱离应用悬浮显示" after the window opened would
+      // make a second click look like it did nothing.
+      const float = list.querySelector('[data-music-card-menu-mv="float-on"], [data-music-card-menu-mv="float-off"]');
+      if (float) {
+        float.dataset.musicCardMenuMv = mv?.floating ? 'float-off' : 'float-on';
+        float.textContent = mv?.floating ? '收回悬浮窗' : '脱离应用悬浮显示';
+        float.disabled = !mv?.enabled;
+      }
     },
     get open() { return !!menu; },
     hide,

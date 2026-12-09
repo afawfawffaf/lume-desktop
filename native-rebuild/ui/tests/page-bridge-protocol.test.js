@@ -28,7 +28,12 @@ const dropMessages = ['v1|wallpaper|dropFiles', 'v1|music|dropFiles'];
 const hostAccepts = message => exact.has(message) || numeric.some(({prefix, min, max}) => {
   if (!message.startsWith(prefix)) return false;
   const digits = message.slice(prefix.length);
-  if (!/^(0|[1-9]\d{0,3})$/.test(digits)) return false;
+  // expandedLayout reaches 11839 (5 digits); the old \d{0,3} cap rejected every
+  // valid Shelf/six-widget layout. Only widen that one prefix: other commands
+  // have their own digit bounds and the exhaustive sender check below would
+  // otherwise generate values the page deliberately refuses to send.
+  const pattern = prefix === 'v1|dynamicIsland|expandedLayout|' ? /^(0|[1-9]\d*)$/ : /^(0|[1-9]\d{0,3})$/;
+  if (!pattern.test(digits)) return false;
   const value = Number(digits);
   return value >= min && value <= max && (!prefix.startsWith('v1|radial|shortcut|') || hostRadialShortcut(value));
 });
@@ -63,7 +68,13 @@ test('numeric ranges agree at and beyond both ends', () => {
   for (const {prefix, min, max} of numeric) {
     // Per-style settings carry an extra word: v1|spectrum|blocks|barWidth|9.
     const words = prefix.split('|').slice(1, -1);
-    if (words[0] === 'radial') continue;  // checked value by value below
+    // Shortcut codes have semantic validation on both sides: the numeric range
+    // (0..4095) is only the encoding envelope, and values such as 4095 (VK 255,
+    // not a real key) are rejected by both page and host. Asserting that max is
+    // sendable was wrong; for these, agreement is checked value by value below.
+    const semantic = words[0] === 'radial' ||
+      (words[0] === 'dock' && words[1] === 'summonShortcut');
+    if (semantic) continue;
     for (const value of [min, max]) {
       const message=pageSends([...words, value]);
       if(prefix==='v1|dynamicIsland|expandedLayout|') {
@@ -72,6 +83,23 @@ test('numeric ranges agree at and beyond both ends', () => {
       } else assert.equal(message,prefix+value,prefix+value);
     }
     for (const value of [min - 1, max + 1]) assert.equal(pageSends([...words, value]), null, prefix + value);
+  }
+});
+
+// The host rejects some in-range shortcut codes (unassigned virtual keys,
+// reserved OS combinations). Rebuild its predicate from the C++ body so the
+// page's validator is compared against the real rule, not just the numeric
+// envelope in the command table.
+const dockSource = readFileSync(new URL('../../core/dock/dock_model.cpp', import.meta.url), 'utf8');
+const summonBody = dockSource.match(/bool ValidSummonShortcut\(unsigned code\) noexcept \{([\s\S]*?)\n\}/)[1];
+const hostSummonShortcut = new Function('code', summonBody
+  .replace(/const bool /g, 'const ')
+  .replace(/const unsigned /g, 'const '));
+test('dock summon shortcut codes agree with the host for every code', () => {
+  for (let code = -1; code <= 4096; ++code) {
+    const pageAccepts = pageSends(['dock', 'summonShortcut', code]) !== null;
+    const hostValid = code >= 0 && code <= 4095 && hostSummonShortcut(code) !== false;
+    assert.equal(pageAccepts, hostValid, `dock summonShortcut ${code}`);
   }
 });
 

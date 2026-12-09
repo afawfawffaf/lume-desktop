@@ -45,6 +45,9 @@
 #include "platform/windows/music_score_source.h"
 #include "platform/windows/lx_sync_runner.h"
 #include "apps/shell/music_page_session.h"
+#include "apps/shell/bilibili_account_session.h"
+#include "core/ui/bilibili_account_protocol.h"
+#include "platform/windows/music/music_mv_window.h"
 #include "platform/windows/clipboard/clipboard_history.h"
 #include "platform/windows/webview_page_window.h"
 #include "platform/windows/reminder/local_reminder_runtime.h"
@@ -52,6 +55,7 @@
 #include "platform/windows/music_system_fonts.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include <objbase.h>
+#include <algorithm>
 #include <filesystem>
 #include <deque>
 #include <set>
@@ -124,8 +128,14 @@ MusicBackgroundSessionOptions MusicBackgroundOptions(const DesktopApplicationOpt
     if(background.wallpaperLibraryRoot.empty())background.wallpaperLibraryRoot=options.wallpaperOptions.root;
     return background;
 }
-MusicFontAssetSessionOptions MusicFontOptions(const DesktopApplicationOptions& options,
-                                             std::function<std::vector<std::string>()> selected) {
+MusicMvSessionOptions MusicMvOptions(const DesktopApplicationOptions& options, std::function<void()> wake) {
+    MusicMvSessionOptions mv;
+    mv.verification = options.verification;
+    mv.wake = std::move(wake);
+    // Verification runs never touch the network; tests inject their own transport.
+    return mv;
+}
+MusicFontAssetSessionOptions MusicFontOptions(const DesktopApplicationOptions& options,                                             std::function<std::vector<std::string>()> selected) {
     auto fonts=options.musicFonts;
     fonts.verification=options.verification;
     if(!fonts.selectedFamilies)fonts.selectedFamilies=std::move(selected);
@@ -438,7 +448,9 @@ struct DesktopApplication::State {
                 Wake();
             },
             [this]{if(!exiting)Open(ManagerPage::Music);},
-            [this]{PushMusicPage();}),
+            [this]{PushMusicPage();},
+            [this](const ui::BilibiliAccountCommand& command){HandleBilibiliAccount(command);},
+            [this](const ui::MusicMvCommand& command){HandleMusicMv(command);}),
         updateNotifications(instance,UpdateOptions(this->options,[this](bool manual){return RequestUpdate(manual);},
             [this](const update_notification::Notice& notice){return PresentUpdate(notice);}),
             [this](bool manual){return RequestUpdate(manual);},[this]{Wake();}),
@@ -543,6 +555,13 @@ struct DesktopApplication::State {
             else if(const auto backgroundCommand=ui::ParseMusicBackgroundPageJson(message)) {
                 Post(musicBackground.HandlePage(*backgroundCommand,window.Handle()));
             }
+            else if(ui::BilibiliAccountCommand biliCommand; ui::ParseBilibiliAccountCommand(message,biliCommand)) {
+                HandleBilibiliAccount(biliCommand);
+            }
+            else if(ui::MusicMvCommand mvCommand; ui::ParseMusicMvCommand(message,mvCommand)) {
+                // 主窗口和音乐卡片是两张页面，MV 命令都汇到这里执行。
+                HandleMusicMv(mvCommand);
+            }
             else if(const auto preferencesCommand=ui::ParseMusicPreferencesPageJson(message)) {
                 Post(musicPreferences.HandlePage(*preferencesCommand));
             } else if(const auto musicCommand=ui::ParseMusicPageJson(message)) {
@@ -559,6 +578,12 @@ struct DesktopApplication::State {
                     musicBackground.SetVisible(true);
                     musicLibrary.SetVisible(true);
                     Post(musicBackground.State());
+                    // 音乐页刚打开（或从后台回来）时必须重推一次登录状态：
+                    // 去重是按内容的，而这一帧往往在页面就绪之前就发过一遍了，
+                    // 之后内容不再变化，行上就会一直写着「未登录」。
+                    bilibiliSent.clear();
+                    bilibiliPageReady=false;
+                    PushBilibiliAccount();
                 }
                 musicCommands.push_back(*musicCommand);
                 Wake();
@@ -807,7 +832,8 @@ struct DesktopApplication::State {
         musicPageLyricsSent=false;
         musicPagePreferencesSent.clear();
         musicPageBackgroundSent.clear();
-        // 卡片自己画背景，所以在任何 choose/select 到达前就要标记为可见，
+        musicMvSent.clear();
+        bilibiliCardSent.clear();        // 卡片自己画背景，所以在任何 choose/select 到达前就要标记为可见，
         // 否则会话会拒绝它自己的操作。
         musicBackground.SetVisible(true);
         if(musicPage.Open()){
@@ -820,6 +846,18 @@ struct DesktopApplication::State {
     }
     // 让卡片与组件、管理器窗口保持同一个 revision。
     void PushMusicPage(const music::MusicSnapshot& snapshot){
+        // MV state is pushed first and regardless of the card: the manager's own
+        // music view is a separate host and is normally open while the card is
+        // closed. It is pushed on every pass rather than deduplicated: the view is
+        // created asynchronously, and a cached "already sent" flag once swallowed
+        // the only frame it would ever have needed.
+        {
+            const auto mvMessage=ui::EncodeMusicMvState(musicMv.State());
+            Post(mvMessage);
+            if(musicPage.IsOpen()&&musicPage.Ready())musicPage.Post(mvMessage);
+        }
+        // 卡片是独立 WebView，登录状态也要单独送一份：它有自己的 B站入口。
+        if(musicPage.IsOpen()&&musicPage.Ready())PushBilibiliCard();
         if(!musicPage.IsOpen())return;
         // 播放每秒跳动多次；每次都重建背景状态和偏好会淹没卡片，也会覆盖
         // 用户正在进行的编辑。只有快照和歌词是每帧的，另两个按各自的 revision 走。
@@ -862,6 +900,9 @@ struct DesktopApplication::State {
             musicPageBackgroundSent=backgroundState;
             musicPage.Post(backgroundState);
         }
+        // MV 状态同样带内容去重。页面刚打开时这一次推送是必需的：不推的话页面
+        // 的 state.mv 一直是 undefined，drawMv() 直接返回，点什么都不会出现画面。
+        // 两个宿主都要收到：管理页里的音乐视图，和独立音乐卡片窗口。
     }
     void PushMusicPage(){PushMusicPage(music.Snapshot());}
 
@@ -1372,6 +1413,8 @@ struct DesktopApplication::State {
         DrainLxSync();
         const auto snapshot=music.Snapshot();
         musicDesktop.Update(snapshot);
+        // 本 fork 新增：换歌时后台解析 MV；位置变化不影响它。
+        musicMv.Update(snapshot);
         // 本 fork 新增：卡片与组件共用同一份快照，只有卡片开着时才真正发送。
         PushMusicPage(snapshot);
         dynamicIsland.Update(islandMediaAdapter.Project(snapshot,dynamicIsland.Snapshot().enabled));
@@ -1382,6 +1425,182 @@ struct DesktopApplication::State {
             // completed reply as well as the initial busy acknowledgement.
             if(musicPage.IsOpen())musicPage.Post(state);
         }
+        // 本 fork 新增：MV 的解析在后台线程完成，这里把结果推给两张页面。
+        if(musicMv.Drain())PushMusicMv();
+        // 播放/暂停不产生 Drain，但悬浮窗必须跟着冻结或继续。这里按内容去重，
+        // 所以只有真正的状态变化才会多发一帧。
+        else if(musicMvWindow.IsOpen())PushMusicMv();
+        // 扫码登录的状态机在 worker 里推进，每轮泵都要看一眼。
+        PushBilibiliAccount();
+    }
+    // MV 状态只推给它真正在用的那张页面，避免无谓的重发。
+    // 本 fork 新增：悬浮 MV 窗口的开关。进入时打开独立顶层窗口并把当前画面推过去，
+    // 退出时关闭窗口；两种操作都幂等，重复点不会残留。
+    void SetMusicMvWindow(bool wanted){
+        if(exiting)return;
+        musicMvWindowWanted=wanted;
+        if(wanted){
+            if(musicMvWindow.IsOpen())return;
+            // 悬浮窗只显示已经解析好的画面，所以先确保 MV 本身是开的。
+            if(!musicMv.Enabled())musicMv.SetEnabled(true);
+            if(!musicMvWindow.Open(instance,[this](const std::wstring& message){OnMusicMvWindowMessage(message);},
+                    [this]{PushMusicMvToWindow();},[this]{
+                        // 窗口自己关掉（双击或关闭按钮）时把意图也清掉，
+                        // 否则菜单会一直显示"已悬浮"。
+                        musicMvWindowWanted=false;
+                        musicMvSent.clear();
+                        PushMusicMv();
+                    },
+                    // 尺寸和位置记在音乐卡片旁边，随窗口一起恢复。
+                    platform::windows::MusicMvWindow::Options{"music-mv-window.json",&files})){
+                // A failed open must still reach the page: without a frame the
+                // menu keeps showing the enter verb and the click looks ignored.
+                platform::windows::diag::Log("music-mv-window","open failed");
+                musicMvWindowWanted=false;
+                musicMvSent.clear();
+                PushMusicMv();
+                return;
+            }
+            platform::windows::diag::Log("music-mv-window","opened");
+            musicMvSent.clear();
+            PushMusicMvToWindow();
+            PushMusicMv();
+            return;
+        }
+        if(musicMvWindow.IsOpen())musicMvWindow.Close();
+        musicMvSent.clear();
+        PushMusicMv();
+    }
+    void OnMusicMvWindowMessage(const std::wstring& message){
+        if(exiting)return;
+        ui::MusicMvWindowCommand command;
+        if(!ui::ParseMusicMvWindowCommand(message,command))return;
+        if(command.close){SetMusicMvWindow(false);return;}
+        if(command.size){musicMvWindow.CycleSize();return;}
+        if(command.pin){musicMvWindow.SetPinned(command.pinned);return;}
+        if(command.drag){musicMvWindow.BeginMove();return;}
+        if(command.ready){PushMusicMvToWindow();}
+    }
+    void PushMusicMvToWindow(){
+        if(!musicMvWindow.IsOpen())return;
+        auto state=musicMv.State();
+        state.floating=true;
+        StampTransport(state);
+        musicMvWindow.Post(ui::EncodeMusicMvState(state));
+    }
+    // The MV session knows what to show, not whether the song is playing: that
+    // lives in the playback snapshot. The floating window gets no other frame, so
+    // the transport state is stamped on here.
+    void StampTransport(shell::MusicMvState& state){
+        const auto snapshot=music.Snapshot();
+        state.playing=snapshot.playing;
+        state.position=snapshot.position;
+    }
+    // 本 fork：B站扫码登录。只影响 MV 画质，不影响曲库。
+    // 主窗口和音乐卡片是两张页面，命令都汇到这里来执行。
+    void HandleBilibiliAccount(const ui::BilibiliAccountCommand& command){
+        if(exiting)return;
+        if(command.begin)bilibiliAccount.Begin();
+        else if(command.cancel)bilibiliAccount.Cancel();
+        else if(command.signOut){
+            bilibiliAccount.SignOut();
+            // 退出后立刻回落到匿名画质，下一次解析就用回 480P。
+            musicMv.SetCredentials({},32);
+            // 下次登录重新从最高档开始，而不是沿用退出前的那一档。
+            bilibiliQuality=127;
+            musicMvSent.clear();
+            PushMusicMv();
+        } else if(command.setQuality){
+            bilibiliQuality=command.quality;
+            musicMv.SetCredentials(bilibiliAccount.CookieHeader(),bilibiliQuality);
+        }
+        PushBilibiliAccount();
+        Wake();
+    }
+    // 本 fork：MV 开关与形态。主窗口和音乐卡片两张页面共用一个会话，命令也都
+    // 汇到这里执行；卡片的独立 WebView 没有主窗口那条消息通道。
+    void HandleMusicMv(const ui::MusicMvCommand& mvCommand){
+        if(exiting)return;
+        if(mvCommand.floatOn)SetMusicMvWindow(true);
+        else if(mvCommand.floatOff)SetMusicMvWindow(false);
+        else {
+            if(mvCommand.setEnabled)musicMv.SetEnabled(mvCommand.enabled);
+            else if(mvCommand.pin)musicMv.Pin();
+            else if(mvCommand.unpin)musicMv.Unpin();
+            else if(mvCommand.pinQuery)musicMv.PinQuery(mvCommand.query);
+            // 本 fork：候选列表。用户先看到前三个结果再挑，不靠匹配算法替他决定。
+            else if(mvCommand.searchCandidates){
+                // 入口自动开启 MV：否则搜索完也没有画面可看。
+                if(!musicMv.Enabled())musicMv.SetEnabled(true);
+                musicMv.SearchCandidates(mvCommand.query);
+            }
+            else if(mvCommand.pinCandidate)musicMv.PinCandidate(mvCommand.query);
+            else if(mvCommand.clearCandidates)musicMv.ClearCandidates();
+            // 本 fork：画面与声音的对齐微调，按视频记住。
+            else if(mvCommand.setOffset)musicMv.SetOffset(mvCommand.offset);
+            else musicMv.SetMode(mvCommand.mode);
+            musicMvSent.clear();
+            PushMusicMv();
+        }
+    }
+    // 本 fork：登录状态变化时同步到 MV 解析器，并把状态推给页面。
+    // cookie 只进解析器，不进状态帧。
+    void PushBilibiliAccount(){
+        const auto message=EncodeBilibiliAccount();
+        if(message!=bilibiliSent){
+            bilibiliSent=message;
+            bilibiliPageReady=ready;
+            Post(message);
+        } else if(ready&&!bilibiliPageReady){
+            // 登录态在页面就绪之前就恢复了：那一帧被未加载完的 WebView 丢掉，
+            // 之后内容不再变化，页面会永远停在首帧的 signed-out 上。
+            bilibiliPageReady=true;
+            Post(message);
+        }
+        // 卡片是独立窗口，收不到主窗口那一帧，所以它单独有一份去重记录。
+        PushBilibiliCard();
+        // 已登录就把 cookie 交给 MV；退出后 SetCredentials 会清空它。
+        static std::string lastCookie;
+        const auto cookie=bilibiliAccount.CookieHeader();
+        if(cookie!=lastCookie){
+            lastCookie=cookie;
+            musicMv.SetCredentials(cookie,bilibiliQuality);
+        }
+    }
+    std::wstring EncodeBilibiliAccount() const {
+        const auto state=bilibiliAccount.State();
+        ui::BilibiliAccountStateFields fields;
+        fields.status=state.status;
+        fields.qrUrl=state.qrUrl;
+        fields.userId=state.userId;
+        // 会话只知道「最高能到多少」；用户选的那一档存在壳层，所以已登录时以它为准，
+        // 否则面板里选 720P 下一帧就被改回 1080P，看起来像没生效。
+        fields.qualityCap=state.status=="signed-in"?std::min(bilibiliQuality,state.qualityCap):state.qualityCap;
+        fields.detail=state.detail;
+        return ui::EncodeBilibiliAccountState(fields);
+    }
+    // 卡片是单独一个 WebView，登录状态要自己送一份。帧很小，按内容去重；
+    // 卡片重新打开时 bilibiliCardSent 会在 ToggleMusicPage 里清空。
+    void PushBilibiliCard(){
+        if(!musicPage.IsOpen()||!musicPage.Ready())return;
+        const auto message=EncodeBilibiliAccount();
+        if(message==bilibiliCardSent)return;
+        bilibiliCardSent=message;
+        musicPage.Post(message);
+    }
+    void PushMusicMv(){
+        auto state=musicMv.State();
+        // The floating window's existence is a shell fact; the pages only mirror
+        // it, so it is stamped on here rather than living in the MV session.
+        state.floating=musicMvWindow.IsOpen();
+        StampTransport(state);
+        const auto message=ui::EncodeMusicMvState(state);
+        if(message==musicMvSent)return;
+        musicMvSent=message;
+        Post(message);
+        if(musicPage.IsOpen()&&musicPage.Ready())musicPage.Post(message);
+        // 悬浮窗单独收一份：它可能开着而两张页面都没开。
+        if(musicMvWindow.IsOpen())musicMvWindow.Post(message);
     }
     void PostCurrentState(){
         if(!ready||exiting)return;
@@ -1454,6 +1673,9 @@ struct DesktopApplication::State {
         }
         if(command==ui::PageCommand::Ready){
             ready=true;PostCurrentState();
+            // 本 fork：读回已保存的 B站登录，登录状态随首帧推给页面。
+            bilibiliAccount.Start();
+            PushBilibiliAccount();
             if(!exiting)Navigate();
             if(!exiting)updateNotifications.RetryPresentation();
             return;
@@ -1620,6 +1842,20 @@ struct DesktopApplication::State {
     ApplicationSettingsSession applicationSettings;
     WallpaperSession wallpaper;
     MusicBackgroundSession musicBackground;
+    // 本 fork 新增：B站 MV 背景。独立于背景会话，两者可以同时存在。
+    MusicMvSession musicMv{MusicMvOptions(options,[this]{Wake();})};
+    // 本 fork 新增：B站 MV 的扫码登录。独立于音乐平台账号，只为 MV 提升画质。
+    // 声明在 musicMv 之后：MV 解析开始前要从这里取 cookie。
+    BilibiliAccountSession bilibiliAccount{BilibiliAccountOptions{
+        options.musicAccounts.root,  // 与平台账号同一加密目录
+        options.verification,
+        // 验证运行不联网；正常运行时用生产传输。
+        options.verification
+            ? music::mv::Exchange{}
+            : music::mv::Exchange{[](const music::mv::HttpRequest& request, const music::mv::Cancelled& cancelled) {
+                  return music::mv::SendBilibili(request, cancelled);
+              }},
+        [this]{Wake();}}};
     AccountSession account;
     MusicSession music;
     MusicProviderAccountSession musicAccounts;
@@ -1687,6 +1923,23 @@ struct DesktopApplication::State {
     std::string musicPageLyricsKey;
     bool musicPageLyricsSent=false;
     std::wstring musicPagePreferencesSent,musicPageBackgroundSent;
+    // 本 fork：MV 状态帧按内容去重，避免每帧解析都重发一遍。
+    std::wstring musicMvSent;
+    // 本 fork：用户在 B站登录面板里选的画质上限。登录后用它给 MV 解析定档。
+    // 默认取最高档：有些 MV 本来就是 4K/HDR，压到 1080P 会让它们永远出不来；
+    // 视频实际没有那一档时，解析器会按返回的轨道降级。
+    int bilibiliQuality=127;
+    // 上一次推给页面的登录状态，用来只在变化时推送并同步 cookie。
+    std::wstring bilibiliSent;
+    // 上一帧发出时页面是否已经就绪。就绪后的第一帧必须重发一次：
+    // 登录态可能在页面加载完成之前就恢复了，那一帧会被 WebView 丢掉。
+    bool bilibiliPageReady=false;
+    // 卡片窗口单独一份去重记录：它和主窗口的页面不是同一个 WebView。
+    std::wstring bilibiliCardSent;
+    // 本 fork 新增：脱离应用的悬浮 MV 窗口。它是独立顶层窗口，能把画面显示在
+    // 任何程序之上；状态仍由 musicMv 提供，这里只负责显示。
+    platform::windows::MusicMvWindow musicMvWindow;
+    bool musicMvWindowWanted=false;
     UpdateNotificationSession updateNotifications;
     std::deque<ui::MusicPageCommand> musicCommands;
     LocalReminderRuntime reminders;

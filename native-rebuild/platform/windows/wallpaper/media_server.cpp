@@ -429,7 +429,11 @@ WallpaperMediaServer::WallpaperMediaServer(std::string allowedOrigin):impl_(std:
 }
 WallpaperMediaServer::~WallpaperMediaServer(){Stop();}
 std::string WallpaperMediaServer::Register(const std::string& id,WallpaperMediaSource source) {
-    if(!lume::wallpaper::IsSafeWallpaperId(id)||!source.bytes||source.bytes>1073741824ULL||!source.read||
+    // 2 GiB: a 4K/HDR music video can run past a gigabyte, and the MV reader caps
+    // at the same figure. These two limits have to agree -- when the reader was
+    // stricter the surplus tracks were rejected before they ever got here, and the
+    // failure surfaced as a dead network rather than a size limit.
+    if(!lume::wallpaper::IsSafeWallpaperId(id)||!source.bytes||source.bytes>2147483648ULL||!source.read||
         (source.contentType!="video/mp4"&&source.contentType!="video/webm"&&source.contentType!="video/x-matroska"&&
          source.contentType!="image/jpeg"&&source.contentType!="image/png"&&source.contentType!="image/webp"&&
          source.contentType!="image/bmp"&&source.contentType!="image/gif"&&source.contentType!="application/octet-stream")||
@@ -441,7 +445,10 @@ std::string WallpaperMediaServer::Register(const std::string& id,WallpaperMediaS
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if(impl_->entries.size()>=128)return {};
     if(!impl_->Start())return {};
-    const auto path="/"+token+"/media."+source.extension;
+    // Images get their own path shape: the page's MV URL pattern only accepts
+    // media.mp4/webm for the video, so a cover can never be mistaken for it.
+    const bool image=source.contentType.rfind("image/",0)==0;
+    const auto path="/"+token+"/"+(image?"cover.":"media.")+source.extension;
     impl_->entries.emplace(path,std::make_shared<Impl::Entry>(id,std::move(source)));
     return impl_->origin+path;
 }

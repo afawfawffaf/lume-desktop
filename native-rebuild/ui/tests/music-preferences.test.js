@@ -8,9 +8,10 @@ const message=(revision,request,preferences=defaults,error='')=>({version:1,type
 test('music preferences validate their independent bounded wire contract',()=>{
   assert.ok(validMusicPreferences(defaults));
   assert.ok(validMusicPreferences({...defaults,mode:'motif'}),'retired visualizer settings remain loadable for migration');
-  for(const patch of [{version:4},{mode:'latent'},{fontFamily:'a'.repeat(129)},
+  for(const patch of [{version:5},{mode:'latent'},{fontFamily:'a'.repeat(129)},
     {fontFamily:'字'.repeat(43)},{fontFamily:'bad\nfont'},{lyricsFontColor:'red'},
-    {lyricsKaraokeFillColor:'#FFFFFF'},{animationIntensity:'fast'},{source:'C:/media'}])
+    {lyricsKaraokeFillColor:'#FFFFFF'},{animationIntensity:'fast'},{source:'C:/media'},
+    {lyricsVisible:'yes'}])
     assert.equal(validMusicPreferences({...defaults,...patch}),false);
   assert.ok(validMusicPreferences({...defaults,fontFamily:'Microsoft YaHei'}));
   assert.ok(validMusicPreferencesCommand('snapshot',{}));
@@ -20,9 +21,9 @@ test('music preferences validate their independent bounded wire contract',()=>{
 });
 
 test('current preferences retain independent Sonnet colors and upgrade exact v1 snapshots',()=>{
-  assert.equal(defaults.version,3);
+  assert.equal(defaults.version,4);
   assert.deepEqual(defaults.sonnetColors,{lyricsFontColor:'#ffffff',karaokeFillColor:'#38bdf8',glowColor:'#60a5fa'});
-  const {sonnetColors,effectMode,...legacy}=defaults;
+  const {sonnetColors,effectMode,lyricsVisible,...legacy}=defaults;
   legacy.version=1;legacy.lyricsFontColor='#123456';
   const state=createMusicPreferences({send:()=>true});
   assert.equal(state.receive(message(4,0,legacy)),true);
@@ -39,14 +40,16 @@ test('v3 effect modes are bounded, independently saved, rolled back and migrated
     assert.equal(validMusicPreferences({...defaults,effectMode}),true);
   for(const effectMode of ['rain','stars','ripples','',null,[],{},42])
     assert.equal(validMusicPreferences({...defaults,effectMode}),false);
-  const {effectMode,...legacy}=defaults;
+  const {effectMode,lyricsVisible,...legacy}=defaults;
   legacy.version=2;legacy.sonnetColors={...legacy.sonnetColors,glowColor:'#123abc'};
   const sent=[];
   const state=createMusicPreferences({send:(...args)=>{sent.push(args);return true;}});
   assert.equal(state.receive(message(8,0,legacy)),true);
-  assert.deepEqual(state.snapshot().preferences,{...legacy,version:3,effectMode:'none'});
+  assert.deepEqual(state.snapshot().preferences,{...legacy,version:4,effectMode:'none',lyricsVisible:true});
   assert.equal(validMusicPreferences({...legacy,effectMode:'snow'}),false);
-  assert.equal(validMusicPreferences({...legacy,version:3}),false);
+  // A v4 record needs both fields the newer versions added; dropping either rejects it.
+  assert.equal(validMusicPreferences({...legacy,version:4,lyricsVisible:true}),false);
+  assert.equal(validMusicPreferences({...legacy,version:4,lyricsVisible:true,effectMode:'none'}),true);
   state.commit({effectMode:'snow'});
   assert.equal(sent[0][1].preferences.effectMode,'snow');
   assert.equal(sent[0][1].preferences.mode,defaults.mode);

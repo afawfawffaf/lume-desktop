@@ -120,6 +120,12 @@ Copy-Item -LiteralPath (Join-Path $build 'lume-mpv-stream.dll') -Destination (Jo
 Copy-Item -LiteralPath (Join-Path $build 'lxsync.py') -Destination (Join-Path $stage 'lxsync.py') -Force
 Copy-DirectoryContents (Join-Path $build 'python-runtime') (Join-Path $stage 'python-runtime')
 & (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $stage -RepositoryRoot $repository
+# Release gate: refuse to publish a binary carrying developer-machine artifacts.
+# The 1.1.6 build shipped LumeGlass.dll with an E:\ceshi\sbc.trace debug trace
+# whose unchecked fopen() fast-failed the shell on every customer machine.
+Write-Host '[gate] Scanning staged payload for developer artifacts'
+& $node (Join-Path $source 'tools\release\release-gate.mjs') $stage
+if ($LASTEXITCODE -ne 0) { throw 'Release gate rejected the staged payload (see findings above)' }
 $uiCount = Test-Ui (Join-Path $stage 'ui')
 [void](Test-Ui (Join-Path $stage 'ui-recovery'))
 $record = [ordered]@{ stamp=$stamp; build=$build; install=$install; stage=$stage; backup=$backup; uiFiles=$uiCount; status='staged' }

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lume MV</title>
+<link rel="stylesheet" href="music-mv-window.css">
+</head>
+<body>
+<video id="mv" muted loop playsinline preload="auto" aria-hidden="true"></video>
+<div class="MvChrome" data-chrome>
+  <button type="button" data-action="pin" title="固定在最前" aria-label="固定在最前">固定</button>
+  <button type="button" data-action="size" title="切换大小" aria-label="切换大小">大小</button>
+  <button type="button" data-action="close" title="关闭悬浮窗" aria-label="关闭悬浮窗">关闭</button>
+</div>
+<div class="MvHint" data-hint hidden>拖到任意位置 · 双击关闭</div>
+<script type="module" src="music-mv-window.js"></script>
+</body>
+</html>

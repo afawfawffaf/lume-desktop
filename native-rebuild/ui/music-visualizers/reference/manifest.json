@@ -3265,7 +3265,7 @@
     "src/Shell.tsx": "311703cfe7093ed2426a3d74797ad589d901f42c2d64392afc7d6093300222ee",
     "src/bridges.js": "13646309f3067f8d7be8dff62dae7b31610c1bdc08343a6e6eacc15dd457558b",
     "index.html": "1596a579130e7a1885be843db8b5920cfd8c22b196cc09c2aec3bb831b958c07",
-    "../../music-preference-values.js": "0ae7b19c05c7847c9b4c608305af916f4c32d055d3ef9016a9578d6bc5fcd59c"
+    "../../music-preference-values.js": "0f69b6451a979d979e9c6383edaa94f568a10a0780dae2e2d719b7d0a4ae0027"
   },
   "buildScriptSha256": "5f5137282a32c3ce42e810206cd927e61a95346d309ee873f06ac0a80f493610",
   "adaptations": [

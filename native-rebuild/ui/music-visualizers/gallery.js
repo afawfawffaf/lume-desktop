@@ -1,6 +1,9 @@
 import {createGalleryCore,galleryFonts,createGalleryScroll,galleryAnchor,galleryStatus,galleryToneAt,
   galleryPositions,createGalleryFocus,gallerySweep,galleryGlow,splitGalleryToken,
   GALLERY_SCROLL_RESET_MS,GALLERY_FONT_STACK,GALLERY_WINDOW} from './gallery-model.js';
+// The bundled protocol validates against the contract frozen at its build time and
+// throws on newer fields, so the live record is reduced before it is handed over.
+import {stripForRenderer} from '../music-preference-boundary.js';
 import {preferenceSnapshot} from './reference/preference-protocol.js';
 import {resolvePreferenceTheme,resolveThemeFontStack} from './reference/preference-theme.js';
 import {mountGalleryBackground} from './gallery-background.js';
@@ -22,7 +25,7 @@ function sameLyrics(a,b) {
 }
 
 export function mountGallery(host,initialState) {
-  preferenceSnapshot(undefined,initialState?.preferences);
+  preferenceSnapshot(undefined,stripForRenderer(initialState?.preferences));
   const doc=host.ownerDocument,win=doc.defaultView;
   let core=createGalleryCore(doc),disposed=false,state=null,raf=null,resetTimer=null;
   let resetDue=0,resetRemaining=null,visible=false,lastTouchY=null;
@@ -283,7 +286,7 @@ export function mountGallery(host,initialState) {
 
   function update(next={}) {
     if(disposed)return;
-    const nextPreferences=preferenceSnapshot(preferences,next.preferences);
+    const nextPreferences=preferenceSnapshot(preferences,stripForRenderer(next.preferences));
     if(nextPreferences!==preferences) {
       const theme=resolvePreferenceTheme('gallery',nextPreferences),nextStack=resolveThemeFontStack(theme);
       primaryRgb=rgb(theme.primaryColor);fillRgb=rgb(theme.karaokeFillColor);

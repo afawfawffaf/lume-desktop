@@ -15,7 +15,7 @@ inline constexpr std::size_t kMusicPreferencesMaxFontBytes = 128;
 inline constexpr std::uint64_t kMusicPreferencesMaxSafeInteger = 9007199254740991ULL;
 
 struct MusicPreferences {
-    int version = 3;
+    int version = 4;
     std::string mode = "partita";
     std::string effectMode = "none";
     std::string fontFamily;
@@ -25,6 +25,10 @@ struct MusicPreferences {
     std::string sonnetLyricsFontColor = "#ffffff";
     std::string sonnetKaraokeFillColor = "#38bdf8";
     std::string sonnetGlowColor = "#60a5fa";
+    // Whether Lume draws its own lyrics. Bilibili's MVs almost always carry
+    // burned-in subtitles, so an MV background shows two lyric sets at once;
+    // turning Lume's off is the only way to keep the picture readable.
+    bool lyricsVisible = true;
 };
 
 bool operator==(const MusicPreferences&, const MusicPreferences&);

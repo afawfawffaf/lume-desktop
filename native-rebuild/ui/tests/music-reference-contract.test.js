@@ -9,7 +9,9 @@ const ui=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const reference=path.join(ui,'music-visualizers','reference');
 const modes=['classic','cadenza','partita','fume','tilt','monet','sonnet'];
 const availableModes=['partita','fume','sonnet','gallery','3d','lumiere','cadenza','tilt','cappella','diorama','pendolo','classic','tempera'];
-const defaults={version:3,mode:'partita',fontFamily:'',animationIntensity:'normal',lyricsFontColor:'#ffffff',lyricsKaraokeFillColor:'#ffffff',effectMode:'none',
+// The reducer now validates against the live contract, so its fixture is the
+// current record shape rather than the version the bundles were built with.
+const defaults={version:4,mode:'partita',fontFamily:'',animationIntensity:'normal',lyricsFontColor:'#ffffff',lyricsKaraokeFillColor:'#ffffff',effectMode:'none',lyricsVisible:true,
   sonnetColors:{lyricsFontColor:'#ffffff',karaokeFillColor:'#38bdf8',glowColor:'#60a5fa'}};
 
 test('bounded preferences are atomic, retained across ticks and structural only on change',async()=>{
@@ -32,7 +34,7 @@ test('bounded preferences are atomic, retained across ticks and structural only 
   for(const fontFamily of ['a'.repeat(128),'\u4e2d'.repeat(42)+'ab','\ud83c\udfb5'.repeat(32)])
     assert.doesNotThrow(()=>reducer.update({preferences:{...defaults,fontFamily}}));
   const missing={...defaults};delete missing.mode;
-  for(const preferences of [null,[],{},missing,{...defaults,extra:true},{...defaults,version:4},
+  for(const preferences of [null,[],{},missing,{...defaults,extra:true},{...defaults,version:5},
     {...defaults,mode:'unknown'},...['monet'].map(mode=>({...defaults,mode})),
     {...defaults,animationIntensity:'fast'},{...defaults,fontFamily:1},
     ...['a'.repeat(129),'\u4e2d'.repeat(43),'\ud83c\udfb5'.repeat(33),'A\nB','A\u007fB','A\u0085B',
@@ -82,6 +84,9 @@ test('generated preference themes preserve original build order and font quoting
 
 test('host transfers preferences only on change and keeps one iframe',async()=>{
   const {mountReference}=await import('../music-visualizers/reference-host.js');
+  const {stripForRenderer}=await import('../music-preference-boundary.js');
+  // What crosses into the iframe is the reduced record, never the live one.
+  const wire=value=>stripForRenderer(value);
   const listeners=new Map(),messages=[];
   const window={addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:type=>listeners.delete(type)};
   const frame={setAttribute(){},contentWindow:{postMessage:message=>messages.push(message)},remove(){this.removed=true;}};
@@ -89,18 +94,23 @@ test('host transfers preferences only on change and keeps one iframe',async()=>{
   const initial={lines:[],current:null,currentTime:0,preferences:{...defaults}};
   const mounted=mountReference(host,initial,'partita');
   const ready=()=>listeners.get('message')({source:frame.contentWindow,origin:new URL(frame.src).origin,data:{type:'lume-lyric-stage-ready'}});
-  ready();assert.deepEqual(messages.at(-1).state.preferences,defaults);
+  ready();assert.deepEqual(messages.at(-1).state.preferences,wire(defaults));
   for(let i=0;i<120;i++){
     mounted.update({...initial,currentTime:i/60,preferences:{...defaults}});
     assert.equal(messages.at(-1).state.preferences,undefined);
   }
   const changed={...defaults,fontFamily:'Arial'};
   mounted.update({...initial,preferences:changed});
-  assert.deepEqual(messages.at(-1).state.preferences,changed);
+  assert.deepEqual(messages.at(-1).state.preferences,wire(changed));
   mounted.update({...initial,preferences:undefined});
   assert.equal(messages.at(-1).state.preferences,undefined);
-  ready();assert.deepEqual(messages.at(-1).state.preferences,changed,'readiness republishes the retained preference');
-  mounted.update(initial);assert.deepEqual(messages.at(-1).state.preferences,defaults);
+  ready();assert.deepEqual(messages.at(-1).state.preferences,wire(changed),'readiness republishes the retained preference');
+  mounted.update(initial);assert.deepEqual(messages.at(-1).state.preferences,wire(defaults));
+  for(const message of messages){
+    if(!message.state?.preferences)continue;
+    assert.equal(message.state.preferences.version,3,'the iframe never receives the live contract version');
+    assert.equal(Object.hasOwn(message.state.preferences,'lyricsVisible'),false,'app-only fields stay out of the iframe');
+  }
   assert.equal(host.child,frame);
   mounted.dispose();const count=messages.length;mounted.update(initial);
   assert.equal(messages.length,count);assert.equal(listeners.size,0);assert.equal(frame.removed,true);

@@ -27,6 +27,11 @@ struct CardMessage {
 
 std::optional<CardMessage> ParseCard(const std::wstring& input) {
     if (input.empty() || input.size() > 1024 || input.find(L'\0') != std::wstring::npos) return {};
+    // Cheap prefix test before the strict parse. The card's own frame is the only
+    // one this function understands, and strict parsing rejects arrays outright --
+    // so probing every unrelated message (MV state, components) threw on each one
+    // and filled the log with parse failures that were not real errors.
+    if (input.find(L"\"music-page\"") == std::wstring::npos) return {};
     try {
         struct Invalid {};
         std::set<std::string> keys;
@@ -59,10 +64,12 @@ std::optional<CardMessage> ParseCard(const std::wstring& input) {
 struct MusicPageSession::Impl {
     Impl(HINSTANCE instance, MusicPageSessionOptions options, CommandHandler commandHandler,
          PreferencesHandler preferencesHandler, BackgroundHandler backgroundHandler,
-         SettingsHandler settingsHandler, ReadyHandler readyHandler)
+         SettingsHandler settingsHandler, ReadyHandler readyHandler,
+         BilibiliHandler bilibiliHandler, MusicMvHandler musicMvHandler)
         : instance(instance), options(std::move(options)), commandHandler(std::move(commandHandler)),
           preferencesHandler(std::move(preferencesHandler)), backgroundHandler(std::move(backgroundHandler)),
           settingsHandler(std::move(settingsHandler)), readyHandler(std::move(readyHandler)),
+          bilibiliHandler(std::move(bilibiliHandler)), musicMvHandler(std::move(musicMvHandler)),
           store(this->options.files ? *this->options.files : localFiles, MusicPageWindow::Limits) {
         for(const auto& id:componentIds)components[id]=true;
         try {
@@ -86,6 +93,9 @@ struct MusicPageSession::Impl {
     }
     std::optional<std::wstring> HandleComponents(const std::wstring& message) {
         if(message.size()>1024)return {};
+        // Same reasoning as ParseCard: this parser rejects arrays, so probing a
+        // message addressed to another scope logs a failure per frame.
+        if(message.find(L"\"music-components\"")==std::wstring::npos)return {};
         try {
             std::set<std::string> keys;
             const auto value=Json::parse(message.begin(),message.end(),[&](int depth,Json::parse_event_t event,Json& item){
@@ -149,6 +159,20 @@ struct MusicPageSession::Impl {
                     try { callback(*command); } catch (...) { platform::windows::diag::Log("music-page", "caught: music background command callback"); }
                     return;
                 }
+                // B站登录：卡片是独立 WebView，命令无法经主窗口那条路进来。
+                if (ui::BilibiliAccountCommand bilibili; ui::ParseBilibiliAccountCommand(message, bilibili)) {
+                    if (!bilibiliHandler) return;
+                    const auto callback = bilibiliHandler;
+                    try { callback(bilibili); } catch (...) { platform::windows::diag::Log("music-page", "caught: bilibili account command callback"); }
+                    return;
+                }
+                // MV 设置同理：没有这条路由，卡片上的开关/锁定/搜索/偏移全被丢掉。
+                if (ui::MusicMvCommand mv; ui::ParseMusicMvCommand(message, mv)) {
+                    if (!musicMvHandler) return;
+                    const auto callback = musicMvHandler;
+                    try { callback(mv); } catch (...) { platform::windows::diag::Log("music-page", "caught: music mv command callback"); }
+                    return;
+                }
                 if (!commandHandler) return;
                 // The card's own window gestures reach the shell here: "settings"
                 // opens the manager's music page, which is where the same
@@ -190,6 +214,8 @@ struct MusicPageSession::Impl {
         backgroundHandler = {};
         settingsHandler = {};
         readyHandler = {};
+        bilibiliHandler = {};
+        musicMvHandler = {};
         window.Close();
     }
 
@@ -223,6 +249,8 @@ struct MusicPageSession::Impl {
     BackgroundHandler backgroundHandler;
     SettingsHandler settingsHandler;
     ReadyHandler readyHandler;
+    BilibiliHandler bilibiliHandler;
+    MusicMvHandler musicMvHandler;
     platform::windows::LocalSettingsFileStore localFiles;
     widget::PreferencesStore store;
     MusicPageWindow window;
@@ -235,10 +263,12 @@ struct MusicPageSession::Impl {
 MusicPageSession::MusicPageSession(HINSTANCE instance, MusicPageSessionOptions options,
                                    CommandHandler commandHandler, PreferencesHandler preferencesHandler,
                                    BackgroundHandler backgroundHandler, SettingsHandler settingsHandler,
-                                   ReadyHandler readyHandler)
+                                   ReadyHandler readyHandler, BilibiliHandler bilibiliHandler,
+                                   MusicMvHandler musicMvHandler)
     : impl_(std::make_unique<Impl>(instance, std::move(options), std::move(commandHandler),
                                    std::move(preferencesHandler), std::move(backgroundHandler),
-                                   std::move(settingsHandler), std::move(readyHandler))) {}
+                                   std::move(settingsHandler), std::move(readyHandler),
+                                   std::move(bilibiliHandler), std::move(musicMvHandler))) {}
 MusicPageSession::~MusicPageSession() = default;
 bool MusicPageSession::Open() { return impl_->Open(); }
 void MusicPageSession::Close() { impl_->Close(); }

@@ -4,8 +4,11 @@ import {createMusicFontAssets, createMusicFontGate} from './music-font-assets.js
 import {musicPreferenceSnapshot, DEFAULT_MUSIC_PREFERENCES} from './music-preference-values.js';
 import {mountMusicCardMenu} from './music-page-menu.js';
 import {mountMusicBackground} from './music-background-view.js';
+import {mountMusicMv} from './music-mv.js';
 import {createMusicBackground,createMusicBackgroundCatalogQuery} from './music-background.js';
 import {createMusicWallpaperGallery} from './music-wallpaper-gallery.js';
+import {mountBilibiliAccountDialog} from './bilibili-account.js';
+import {DEFAULT_BILIBILI_ACCOUNT,snapshot as bilibiliSnapshot,receive as receiveBilibiliAccount} from './bilibili-account-protocol.js';
 
 // The desktop card is a second, independent view of the same native playback.
 // It never owns state: every frame it shows is a message from the shell. The
@@ -27,11 +30,19 @@ const state = {
   fullscreen: false,
   receivedAt: performance.now(),
   material: 'fallback',
+  // The MV layer is off until the shell's first state frame says otherwise: the
+  // shell owns the preference, and drawing before it arrives would flash a video
+  // the user turned off.
+  mv: null,
+  // B站账号：cookie 在壳层，卡片只有登录态和画质上限。
+  bilibili: {...DEFAULT_BILIBILI_ACCOUNT},
 };
 let preferenceRequest = 0;
 let saveTimer = null;
 let backgroundRenderer = null;
 let backgroundCanvas = null;
+let mvRenderer = null;
+let bilibiliDialog = null;
 
 const send = message => {
   try {
@@ -111,7 +122,12 @@ function draw(syncClock = false) {
     preferences: gate.preferences(preferences, {visible: true}),
   };
   // A new snapshot resets the clock; lyric and preference updates must not.
+  // 关掉歌词样式时整层隐藏：MV 铺满背景下只剩画面，不再有两套歌词叠着。
+  root.classList.toggle('is-lyrics-hidden', preferences.lyricsVisible === false);
   visualizer.update(next, preferences.mode, {syncClock});
+  // The MV follows the audio position with the user's offset applied. This is
+  // the same projected clock the lyrics use, so picture and words stay aligned.
+  mvRenderer?.sync?.(next.currentTime, next.playing, state.mv?.offset || 0);
   effects.update({
     mode: preferences.effectMode || 'none',
     visualizer: preferences.mode,
@@ -261,7 +277,197 @@ function drawBackground() {
   }
 }
 
+// The MV layer draws independently of the background: the two never share a
+// canvas, so turning the MV on never disturbs the user's own background media.
+function drawMv() {
+  const mv = state.mv;
+  if (!mv?.enabled) {
+    mvRenderer?.dispose?.();
+    mvRenderer = null;
+    return;
+  }
+  if (!mvRenderer) mvRenderer = mountMusicMv(root, {onError: () => {}});
+  mvRenderer.update(mv);
+}
+
+// Two-step picker. First the user types a query; the shell answers with the top
+// few hits and the same dialog becomes a list with cover, title and play count.
+// The user picks one, and only then is that exact video resolved.
+let mvQueryDialog = null;
+// Bumped by the shell whenever the candidate list changes, so a repaint happens
+// once per new search rather than on every state tick.
+let lastChoicesRevision = 0;
+function closeMvQueryDialog() {
+  mvQueryDialog?.remove();
+  mvQueryDialog = null;
+}
+function openMvQueryDialog() {
+  if (mvQueryDialog || !state.mv?.enabled) return;
+  const dialog = document.createElement('dialog');
+  mvQueryDialog = dialog;
+  dialog.className = 'MusicCardDialog';
+  dialog.setAttribute('aria-label', '搜索指定 MV');
+  const close = () => closeMvQueryDialog();
+  dialog.addEventListener('click', event => {
+    // Backdrop clicks dismiss: the dialog has no chrome to close it otherwise.
+    if (event.target === dialog) close();
+  });
+  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  document.body.append(dialog);
+  renderQueryStep(dialog, close);
+}
+
+function renderQueryStep(dialog, close) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>搜索指定 MV</h2>
+      <label>关键词
+        <input type="text" maxlength="256" autocomplete="off" placeholder="输入歌名，例如 晴天">
+      </label>
+      <p class="MusicCardDialogHint">会列出 B站搜索的前三个结果，由你挑选。</p>
+      <div class="MusicCardDialogActions">
+        <button type="button" data-mv-query-cancel>取消</button>
+        <button type="submit" data-mv-query-search disabled>搜索</button>
+      </div>
+    </form>`;
+  const field = dialog.querySelector('input');
+  const submit = dialog.querySelector('[data-mv-query-search]');
+  field.value = state.mv?.pinKind === 'query' ? (state.mv.pinQuery || '') : '';
+  submit.disabled = !field.value.trim();
+  field.addEventListener('input', () => { submit.disabled = !field.value.trim(); });
+  dialog.querySelector('[data-mv-query-cancel]').addEventListener('click', close);
+  dialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    const query = field.value.trim();
+    if (!query) return;
+    // The dialog stays open and turns into the result list; closing it here would
+    // leave the user with nothing to click while the search runs.
+    state.mv = {...(state.mv || {}), pinQuery: query};
+    send({version: 1, type: 'music-mv', action: 'searchCandidates', value: query});
+    renderCandidatesStep(dialog, close, []);
+  });
+  dialog.showModal();
+  field.focus();
+  field.select();
+}
+
+function renderCandidatesStep(dialog, close, choices) {
+  const formatting = new Intl.NumberFormat();
+  // Search results carry protocol-relative cover URLs ("//i2.hdslb.com/...").
+  // The page runs on https, so they need an explicit scheme before use.
+  const coverUrl = value => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text.startsWith('//')) return 'https:' + text;
+    return /^https:\/\/[a-z0-9.-]*hdslb\.com\//i.test(text) ? text : '';
+  };
+  const rows = choices.map(choice => {
+    const cover = coverUrl(choice.cover);
+    return `
+    <button type="button" class="MusicCardChoice" data-mv-choice="${escapeAttr(choice.bvid)}">
+      ${cover ? `<img src="${escapeAttr(cover)}" alt="" loading="lazy">` : '<span class="MusicCardChoiceCover"></span>'}
+      <span class="MusicCardChoiceBody">
+        <span class="MusicCardChoiceTitle">${escapeHtml(choice.title)}</span>
+        <span class="MusicCardChoiceMeta">${escapeHtml(choice.author)}${choice.plays ? ' · ' + formatting.format(choice.plays) + ' 播放' : ''}</span>
+      </span>
+    </button>`;
+  }).join('');
+  dialog.innerHTML = `
+    <h2>选择 MV</h2>
+    ${choices.length ? `<div class="MusicCardChoices">${rows}</div>`
+      : '<p class="MusicCardDialogHint MusicCardChoiceWaiting">正在搜索…</p>'}
+    <div class="MusicCardDialogActions">
+      <button type="button" data-mv-query-back>重新搜索</button>
+      <button type="button" data-mv-query-cancel>取消</button>
+    </div>`;
+  dialog.querySelector('[data-mv-query-cancel]').addEventListener('click', close);
+  dialog.querySelector('[data-mv-query-back]').addEventListener('click', () => {
+    send({version: 1, type: 'music-mv', action: 'clearCandidates'});
+    renderQueryStep(dialog, close);
+  });
+  for (const button of dialog.querySelectorAll('[data-mv-choice]')) {
+    button.addEventListener('click', () => {
+      const bvid = button.dataset.mvChoice;
+      // Optimistic: the shell's next frame carries the real state.
+      state.mv = {...(state.mv || {}), pinKind: 'query'};
+      send({version: 1, type: 'music-mv', action: 'pinCandidate', value: bvid});
+      close();
+    });
+  }
+}
+
+const escapeHtml = value => String(value).replace(/[&<>"']/g, ch => (
+  {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+const escapeAttr = escapeHtml;
+
+// B站登录面板。cookie 在壳层，卡片只发命令、画状态。
+function openBilibiliDialog() {
+  if (!bilibiliDialog) {
+    bilibiliDialog = mountBilibiliAccountDialog(document.body, {
+      send: (action, fields) => send({version: 1, scope: 'bilibili-account', action, ...fields}),
+      onQuality: value => { state.bilibili = {...state.bilibili, qualityCap: value}; },
+    });
+  }
+  bilibiliDialog.update(state.bilibili);
+  bilibiliDialog.open();
+}
+function closeBilibiliDialog() {
+  bilibiliDialog?.close();
+}
+
+// The shell pushes a new candidate list while the dialog is open; repaint it.
+function refreshCandidates(choices) {
+  if (!mvQueryDialog) return;
+  const close = () => closeMvQueryDialog();
+  if (!mvQueryDialog.querySelector('[data-mv-choice]') &&
+      !mvQueryDialog.querySelector('.MusicCardChoiceWaiting')) return;
+  renderCandidatesStep(mvQueryDialog, close, choices);
+}
+
 const menu = mountMusicCardMenu(root, {
+  onMv(action) {
+    if (action === 'toggle') {
+      const next = !state.mv?.enabled;
+      // Optimistic: the shell's next frame carries the authority.
+      state.mv = {...(state.mv || {}), enabled: next};
+      menu.setMv(state.mv);
+      send({version: 1, type: 'music-mv', action: 'setEnabled', value: next});
+      drawMv();
+    } else if (action === 'mode-background' || action === 'mode-window') {
+      const mode = action === 'mode-background' ? 'background' : 'window';
+      state.mv = {...(state.mv || {}), enabled: true, mode};
+      menu.setMv(state.mv);
+      send({version: 1, type: 'music-mv', action: 'setMode', value: mode});
+      drawMv();
+    } else if (action === 'pin' || action === 'unpin') {
+      // Pinning freezes whatever is showing so it survives track changes.
+      state.mv = {...(state.mv || {}), pinsCurrent: action === 'pin'};
+      menu.setMv(state.mv);
+      send({version: 1, type: 'music-mv', action});
+      drawMv();
+    } else if (action === 'pin-query') {
+      // WebView2 suppresses script dialogs, so window.prompt returns null and
+      // never shows a box. The search field has to live in the page.
+      openMvQueryDialog();
+    } else if (action === 'float-on' || action === 'float-off') {
+      // The detached window is owned by the shell; this only states the intent.
+      send({version: 1, type: 'music-mv', action: action === 'float-on' ? 'floatOn' : 'floatOff'});
+    } else if (action === 'bilibili') {
+      openBilibiliDialog();
+    }
+  },
+  onMvOffset(offset) {
+    state.mv = {...(state.mv || {}), offset};
+    send({version: 1, type: 'music-mv', action: 'setOffset', value: offset});
+  },
+  onBilibili() { openBilibiliDialog(); },
+  // 本 fork：隐藏/恢复整个歌词样式层。目的不是藏字，而是让铺满的 MV 独占画面。
+  onLyricsVisible(show) {
+    const patch = {lyricsVisible: show};
+    state.preferences = musicPreferenceSnapshot(state.preferences, {...state.preferences, ...patch});
+    menu.setPreferences(state.preferences);
+    draw(false);
+    schedulePreferenceSave();
+  },
   onPick(patch) {
     // The card applies the change immediately so the stage reacts while the
     // shell writes it; the next preferences frame confirms or corrects it.
@@ -338,6 +544,40 @@ function applyState(message) {
     menu.setBackground(state.background);
     drawBackground();
     draw(false);
+  } else if (message.type === 'music-mv-state') {
+    if (typeof message.enabled !== 'boolean') return;
+    state.mv = {
+      enabled: message.enabled,
+      status: typeof message.status === 'string' ? message.status : 'idle',
+      // Why a resolve failed, so the row can say it instead of staying blank.
+      detail: typeof message.detail === 'string' ? message.detail : '',
+      mode: message.mode === 'window' ? 'window' : 'background',
+      url: typeof message.url === 'string' ? message.url : '',
+      bvid: typeof message.bvid === 'string' ? message.bvid : '',
+      title: typeof message.title === 'string' ? message.title : '',
+      author: typeof message.author === 'string' ? message.author : '',
+      offset: Number.isFinite(message.offset) ? message.offset : 0,
+      // Independent-background state: a pin keeps its video across track changes.
+      pinsCurrent: message.pinsCurrent === true,
+      pinKind: typeof message.pinKind === 'string' ? message.pinKind : '',
+      pinQuery: typeof message.pinQuery === 'string' ? message.pinQuery : '',
+      floating: message.floating === true,
+      choices: Array.isArray(message.choices) ? message.choices : [],
+      choicesRevision: Number.isSafeInteger(message.choicesRevision) ? message.choicesRevision : 0,
+    };
+    menu.setMv(state.mv);
+    // The picker repaints when the list itself changed, not on every tick.
+    if (state.mv.choicesRevision !== lastChoicesRevision) {
+      lastChoicesRevision = state.mv.choicesRevision;
+      refreshCandidates(state.mv.choices);
+    }
+    drawMv();
+    draw(false);
+  } else if (message.type === 'bilibili-account-state') {
+    if (!receiveBilibiliAccount(message)) return;
+    state.bilibili = bilibiliSnapshot();
+    bilibiliDialog?.update(state.bilibili);
+    menu.setBilibili(state.bilibili);
   } else if (message.type === 'music-page-material') {
     state.material = message.status || 'fallback';
     root.dataset.musicPageMaterial = state.material;

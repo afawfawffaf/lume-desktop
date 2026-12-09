@@ -1154,7 +1154,9 @@ test("wallpaper CSP permits only trusted local media mappings and the official C
     "https://lume-12345-1444884137.cos.ap-nanjing.myqcloud.com",
     "https://p1.music.126.net","https://p2.music.126.net","https://p3.music.126.net","https://p4.music.126.net",
     "https://y.gtimg.cn","https://y.qq.com","https://qpic.y.qq.com","https://q1.qlogo.cn","https://q2.qlogo.cn","https://thirdqq.qlogo.cn",
-    "https://imge.kugou.com","https://imgessl.kugou.com","https://img.kgimg.com","http://127.0.0.1:*"]);
+    "https://imge.kugou.com","https://imgessl.kugou.com","https://img.kgimg.com",
+    // MV 选片列表的封面：B站的搜索结果只给出这几个 CDN 主机。
+    "https://i0.hdslb.com","https://i1.hdslb.com","https://i2.hdslb.com","http://127.0.0.1:*"]);
   assert.match(html,/media-src https:\/\/lume-music\.local https:\/\/lume-wallpaper\.local https:\/\/static\.lumedesktop\.com https:\/\/lume-12345-1444884137\.cos\.ap-nanjing\.myqcloud\.com http:\/\/127\.0\.0\.1:\*;/);
   assert.match(html,/connect-src 'self' https:\/\/lume-music\.local https:\/\/lume-fonts\.local http:\/\/127\.0\.0\.1:\*;/);
   assert.doesNotMatch(html,/media-src\s+\*|img-src[^;]*https:;/);
