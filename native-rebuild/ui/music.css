@@ -3,7 +3,7 @@
 @import url("./music-wallpaper-gallery.css");
 .MusicBackgroundSetting { position: relative; }
 .MusicBackgroundSourceMenu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 192px; max-width: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid #ffffff1a; border-radius: 16px; background: rgba(0,0,0,.2); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 20px 25px -5px #0002; }
-.MusicRoot .MusicBackgroundSourceMenu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: 6px; background: transparent; color: #fff; text-align: left; font-size: 12px; }
+.MusicRoot .MusicBackgroundSourceMenu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--lume-radius-sm); background: transparent; color: #fff; text-align: left; font-size: 12px; }
 .MusicBackgroundSourceMenu button:hover { background: #ffffff1a; }
 .MusicBackgroundSourceMenu button[data-music-background-action="clear"] { color: #f87171; }
 .MusicBackgroundSourceMenu svg { width: 14px; height: 14px; flex-shrink: 0; }
@@ -98,7 +98,7 @@
 .MusicLocalLibrary { margin-top: auto; padding-top: 16px; }
 .MusicLxSyncReport { margin: 8px 12px; font-size: 12px; line-height: 1.6; color: rgba(255,255,255,.7); overflow-wrap: anywhere; }
 .MusicLxSyncReport ul { padding-left: 16px; max-height: 220px; overflow-y: auto; }
-.MusicImportButton { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; color: rgba(255,255,255,.65); background: transparent; text-align: left; }
+.MusicImportButton { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--lume-radius-md); color: rgba(255,255,255,.65); background: transparent; text-align: left; }
 .MusicImportButton:hover { color: #fff; background: rgba(255,255,255,.1); }
 .MusicMain { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; padding: calc(var(--music-titlebar) + 28px) var(--music-inset) 0; }
 .MusicTopbar { position: relative; display: flex; flex: 0 0 var(--music-search-height); align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
@@ -258,7 +258,7 @@
 .MusicGuest h1 { font-size: 24px; line-height: 32px; font-weight: 700; opacity: .9; }
 .MusicGuest p { margin-top: 8px; color: rgba(255,255,255,.5); font-size: 14px; line-height: 24px; }
 .MusicProviderButtons { display: flex; flex-direction: column; gap: 14px; width: min(100%, 320px); padding-top: 8px; }
-.MusicProviderButton { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 20px; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; color: #fff; background: rgba(0,0,0,.2); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); font-weight: 700 !important; }
+.MusicProviderButton { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 20px; border: 1px solid rgba(255,255,255,.1); border-radius: var(--lume-radius-lg); color: #fff; background: rgba(0,0,0,.2); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); font-weight: 700 !important; }
 .MusicProviderButton:disabled { opacity: .4; }
 .MusicProviderBadge { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 900; }
 .MusicProviderBadge[data-provider="netease"] { background: #dc2626; }
@@ -273,9 +273,9 @@
 
 /* Candidate rows in the MV picker. */
 .MusicMvChoices { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 320px); overflow-y: auto; overscroll-behavior: contain; margin: 8px 0; }
-.MusicMvChoice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 9px; color: #fff; background: rgba(255,255,255,.06); font: inherit; text-align: left; cursor: pointer; }
+.MusicMvChoice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: var(--lume-radius-sm); color: #fff; background: rgba(255,255,255,.06); font: inherit; text-align: left; cursor: pointer; }
 .MusicMvChoice:hover { background: rgba(255,255,255,.14); }
-.MusicMvChoice img, .MusicMvChoiceCover { flex: 0 0 auto; width: 64px; height: 40px; border-radius: 6px; object-fit: cover; background: rgba(255,255,255,.12); }
+.MusicMvChoice img, .MusicMvChoiceCover { flex: 0 0 auto; width: 64px; height: 40px; border-radius: var(--lume-radius-sm); object-fit: cover; background: rgba(255,255,255,.12); }
 .MusicMvChoiceBody { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .MusicMvChoiceTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .MusicMvChoiceMeta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.55); font-size: 11px; }
@@ -306,7 +306,7 @@
 .MusicPlayerBar > .MusicPlayerLayout { position: relative; z-index: 1; }
 .MusicProgressLine { position: absolute; top: 10px; right: 28px; left: 28px; }
 .MusicProgressLine input { --progress: 0%; appearance: none; width: 100%; height: 16px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
-.MusicProgressLine input::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right,#fff var(--progress),rgba(255,255,255,.2) var(--progress)); }
+.MusicProgressLine input::-webkit-slider-runnable-track { height: 4px; border-radius:var(--lume-radius-pill); background: linear-gradient(to right,#fff var(--progress),rgba(255,255,255,.2) var(--progress)); }
 .MusicProgressLine input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; opacity: 0; box-shadow: 0 1px 5px #00000059; transition: opacity 150ms; }
 .MusicProgressLine:hover input::-webkit-slider-thumb, .MusicProgressLine input:active::-webkit-slider-thumb { opacity: 1; }
 .MusicPlayerLayout { display: grid; grid-template-columns: minmax(140px,1fr) auto minmax(190px,1fr); align-items: center; gap: 12px; height: 100%; padding: 28px 28px 12px; }
@@ -343,7 +343,7 @@
 .MusicPanelCover > .MusicIcon { width: 40px; height: 40px; color: rgba(255,255,255,.2); }
 .MusicPanelCover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .MusicPanelTabs { display: flex; flex-shrink: 0; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.05); }
-.MusicPanelTabs button { display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; padding: 8px 0; border: 0; border-radius: 8px; color: inherit; background: transparent; opacity: .4; transition: opacity 150ms, background-color 150ms; }
+.MusicPanelTabs button { display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; padding: 8px 0; border: 0; border-radius: var(--lume-radius-sm); color: inherit; background: transparent; opacity: .4; transition: opacity 150ms, background-color 150ms; }
 .MusicPanelTabs button:hover { opacity: 1; }
 .MusicPanelTabs button[aria-pressed="true"] { opacity: 1; background: rgba(255,255,255,.1); box-shadow: 0 1px 2px rgb(0 0 0 / .05); }
 .MusicPanelTabs .MusicIcon { width: 16px; height: 16px; }
@@ -367,7 +367,7 @@
 .MusicVisualizerMenu { position: absolute; top: 50%; right: 0; z-index: 20; width: 116px; max-height: 180px; overflow-y: auto; transform: translateY(-50%); padding: 6px; border: 1px solid rgba(255,255,255,.08); border-radius: 18px; color: #fff; background: rgba(0,0,0,.94); box-shadow: 0 22px 60px rgba(0,0,0,.42); }
 .MusicVisualizerMenu::-webkit-scrollbar { width: 5px; }
 .MusicVisualizerMenu::-webkit-scrollbar-thumb { border: 1px solid transparent; border-radius: 999px; background: rgba(255,255,255,.22); background-clip: padding-box; }
-.MusicRoot .MusicVisualizerMenu button { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 34px; padding: 8px; border: 0; border-radius: 14px; color: rgba(255,255,255,.84); background: transparent; font-size: 9px; font-weight: 400; text-align: center; overflow-wrap: anywhere; }
+.MusicRoot .MusicVisualizerMenu button { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 34px; padding: 8px; border: 0; border-radius: var(--lume-radius-md); color: rgba(255,255,255,.84); background: transparent; font-size: 9px; font-weight: 400; text-align: center; overflow-wrap: anywhere; }
 .MusicVisualizerMenu button:hover { background: rgba(255,255,255,.04); }
 .MusicVisualizerMenu button[aria-selected="true"] { min-height: 30px; color: #fff; background: rgba(255,255,255,.12); font-weight: 500; }
 .MusicVisualizerMenu button[aria-selected="true"]::before { position: absolute; left: 8px; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.88); box-shadow: 0 0 0 1px rgba(255,255,255,.18); content: ''; }
@@ -415,7 +415,7 @@
 .MusicColorRow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .45; }
 .MusicColorField { display: flex; align-items: center; flex-shrink: 0; gap: 6px; }
 .MusicColorValue { font: 10px ui-monospace, monospace; opacity: .55; }
-.MusicColorField button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; }
+.MusicColorField button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--lume-radius-sm); background: transparent; color: inherit; }
 .MusicColorField button:hover { background: rgba(255,255,255,.1); }
 .MusicColorField .MusicIcon { width: 13px; height: 13px; }
 .MusicColorSwatch { position: relative; width: 28px; height: 28px; border: 1px solid rgba(255,255,255,.15); border-radius: 50%; overflow: hidden; }
@@ -475,14 +475,14 @@
 .MusicSongMembership--qq-green,.MusicSongMembership--qq-super {width:36px;height:16px;padding:0;background:none}
 .MusicSongMembership--qq-green img,.MusicSongMembership--qq-super img {display:block;width:100%;height:100%;object-fit:contain}
 .MusicAccountPlatforms {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
-.MusicAccountPlatforms select {min-width:112px;background:#242424;color:#fff;border:1px solid #ffffff26;border-radius:6px;padding:6px}
+.MusicAccountPlatforms select {min-width:112px;background:#242424;color:#fff;border:1px solid #ffffff26;border-radius:var(--lume-radius-sm);padding:6px}
 .MusicCollectionDialog {width:min(360px,calc(100vw - 32px));padding:24px;background:#202020;color:#fff;border:1px solid #555;border-radius:8px}
 .MusicCollectionDialog::backdrop {background:rgba(0,0,0,.4)}
 .MusicCollectionDialog h2 {font-size:18px;margin:0 0 20px}
 .MusicCollectionDialog label {display:grid;gap:10px;font-size:14px}
-.MusicCollectionDialog input,.MusicCollectionDialog select {width:100%;box-sizing:border-box;padding:10px;background:#303030;color:#fff;border:1px solid #666;border-radius:4px}
+.MusicCollectionDialog input,.MusicCollectionDialog select {width:100%;box-sizing:border-box;padding:10px;background:#303030;color:#fff;border:1px solid #666;border-radius:var(--lume-radius-sm)}
 .MusicCollectionDialog form>div {display:flex;justify-content:flex-end;gap:12px;margin-top:20px}
-.MusicCollectionDialog button {padding:8px 16px;color:inherit;background:#393939;border:0;border-radius:4px}
+.MusicCollectionDialog button {padding:8px 16px;color:inherit;background:#393939;border:0;border-radius:var(--lume-radius-sm)}
 .MusicDesktopSettings {width:100%;height:100%;min-height:0}
 .MusicComponentControls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;max-width:860px}
 .MusicDesktopSettings .MusicComponentControls .setting-row {flex-direction:row;align-items:center;justify-content:space-between;gap:16px;min-height:48px;margin:0;padding:12px 0;border-bottom:1px solid #ffffff0d}
@@ -500,7 +500,7 @@ button.MusicAudioQuality {border:0;background:none;color:white;cursor:pointer}
 button.MusicAudioQuality:disabled {opacity:.55;cursor:default}
 .MusicAudioQualityMenu, .MusicVolumePopover {border:1px solid #fff3;border-radius:8px;background:#0009;box-shadow:0 14px 38px #0006;backdrop-filter:blur(40px)}
 .MusicAudioQualityMenu {position:absolute;right:0;bottom:calc(100% + 8px);width:min(256px,calc(100vw - 24px));max-height:calc(100vh - 160px);overflow:auto;padding:6px;z-index:30}
-.MusicAudioQualityMenu button {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:6px;background:none;color:#ffffffbf;text-align:left;cursor:pointer}
+.MusicAudioQualityMenu button {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:var(--lume-radius-sm);background:none;color:#ffffffbf;text-align:left;cursor:pointer}
 .MusicAudioQualityMenu button:hover {background:#ffffff24;color:white}
 .MusicAudioQualityMenu button>span:first-child {min-width:0}
 .MusicQualityName {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:#ffffffe6}
@@ -523,7 +523,7 @@ button.MusicAudioQuality:disabled {opacity:.55;cursor:default}
 .MusicRailSearch input {width:100%;height:42px;padding:0 40px 0 38px;border:0;border-radius:50px;background:transparent;color:inherit;outline:none}
 .MusicRailSearch>button {position:absolute;right:6px;top:5px}
 .MusicRailTabs {display:flex;margin:0 20px;padding:4px;gap:8px;border:1px solid #ffffff1a;border-radius:8px;background:#ffffff08}
-.MusicRailTabs button {flex:1;padding:8px 12px;border:0;border-radius:6px;background:none;color:#ffffff73;font-size:12px}
+.MusicRailTabs button {flex:1;padding:8px 12px;border:0;border-radius:var(--lume-radius-sm);background:none;color:#ffffff73;font-size:12px}
 .MusicRailTabs [aria-selected="true"] {background:#ffffff1a;color:white}
 .MusicRailLibrary {display:flex;align-items:center;justify-content:space-between;margin:16px 20px 0;padding:4px 12px;border:1px solid #ffffff1a;border-radius:8px;font-size:12px}
 .MusicPlaylistRail .MusicTrackRow {display:grid;grid-template-columns:minmax(0,1fr) auto;padding:6px 8px;border:0;border-radius:6px}
