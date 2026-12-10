@@ -661,8 +661,15 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         meta.textContent=(choice.author||'')+(choice.plays?` · ${formatting.format(choice.plays)} 播放`:'');
         body.append(name,meta);row.append(body);
         row.addEventListener('click',()=>{
-          mv={...mv,pinKind:'query'};
+          // 选定即播放：搜索阶段不动 MV 开关（否则挑片前就会放出别的视频），
+          // 但选定了这一个就代表用户要看它。开启交给壳层的 PinCandidate 自己
+          // 做——单独再发一条 setEnabled 会让 pump 周期有机会在这中间拿当前
+          // 歌曲解析一次，把刚选的这份作废成自动匹配的那个。
+          mv={...mv,pinKind:'query',enabled:true};
           sendMv?.('pinCandidate',{value:choice.bvid});
+          updateMusicMv(surface,mv);
+          if(!mvRenderer)mvRenderer=mountMusicMv(surface,{onError:()=>notice('MV 画面加载失败')});
+          mvRenderer?.update(mv);
           close();
         });
         list.append(row);

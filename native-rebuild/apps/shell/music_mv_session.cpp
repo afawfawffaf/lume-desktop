@@ -260,6 +260,9 @@ struct MusicMvSession::Impl {
         work.kind = "select";
         work.query = query;
         work.bvid = bvid;
+        // 不在这里置 pickPending：界面发来的 pinCandidate 只在 PinCandidate
+        // 里置位（同一把锁内开启并让位）。这里再置一次会让"选片成功"的路径
+        // 在 Apply 之前就被挡住，反而拖住后续的换歌判定。
         SubmitWork(std::move(work));
     }
 
@@ -286,7 +289,12 @@ struct MusicMvSession::Impl {
     }
 
     void Apply(const Completed& done) {
-        if (done.generation != generation) return;  // a newer track already won
+        if (done.generation != generation) {
+            // 这一份结果已被更新的请求取代。如果它是选片请求，让位标记必须清掉，
+            // 否则 Update() 会被永久挡住、画面再也不跟随歌曲。
+            if (done.kind == "select") { pickFailed = false; pickPending = false; }
+            return;  // a newer track already won
+        }
         // A listing replaces the candidate list and nothing else: what is on
         // screen stays, because the user is still deciding.
         if (done.kind == "list") {
@@ -308,12 +316,24 @@ struct MusicMvSession::Impl {
         if (done.kind == "select") {
             state.choices.clear();
             ++state.choicesRevision;
+            // 选片结果到了，让位结束，恢复正常的换歌判定。
+            pickPending = false;
             // 本 fork：搜索选定不等于锁定。用户挑了一个 MV 是想现在看这一个，
             // 不是想把画面钉死在这儿——锁定是菜单里单独的开关。所以这里只记录
             // 选择来源，不动 pinsCurrent；换歌时画面照常跟着换。
             state.pinKind = "query";
             state.pinQuery = done.query;
             ApplyResolved(done);
+            if (!done.ok) {
+                // 选片失败：保持让位，画面停住而不是退回播自动匹配的那个。
+                // 但 lastTrackId 要保留——同一首歌的后续 Update 会因为 id 相同
+                // 提前返回，换歌时才会走到下面的自动匹配，正好符合"手选的 MV
+                // 只对当前这首歌生效"。
+                pickFailed = true;
+            } else {
+                // 选片成功：这一个是用户选的，接下来换歌回到跟随歌曲。
+                pickFailed = false;
+            }
             return;
         }
         // Record what was asked for even when it failed: the UI needs to say
@@ -386,6 +406,14 @@ struct MusicMvSession::Impl {
     std::optional<Work> pending;
     std::optional<Completed> completed;
     std::uint64_t generation = 0;
+    // 手动选片后置位，直到那次选择的结果落地。开着 MV 时界面会先发
+    // setEnabled 再发 pinCandidate，而 pump 周期的 Update() 会拿当前歌曲
+    // 抢先解析一次，把用户刚选的那次请求覆盖掉——窗口里就出现了自动匹配的
+    // 那个 MV。这个标记让 Update() 在选择落地前不要插手。
+    bool pickFailed = false;
+    // 选片已提交、结果还没回来。开着 MV 时界面会连发 setEnabled + pinCandidate，
+    // 这期间 Update() 一旦拿当前歌曲解析就会把选片顶掉，所以先让位。
+    bool pickPending = false;
     std::string leaseId;
     std::string lastTrackId;
     // The full track, not just its id: releasing a pin re-resolves immediately,
@@ -442,6 +470,14 @@ void MusicMvSession::Update(const music::MusicSnapshot& snapshot) {
         }
         impl_->lastTrackId = current.id;
         impl_->state.active = true;
+        // 用户刚手动选了一支 MV，这次选择还在解析：同一首歌的后续 Update 不能
+        // 拿自动匹配顶掉它。换歌则意味着那一页翻过去了，直接往下走。
+        if (impl_->pickPending) return;
+        // 本 fork：手选的 MV 只对当前这首歌生效。换歌时清掉选片留下的状态，
+        // 回到自动匹配——否则"选了 A 却一直放着 A"会延续到后面每一首歌。
+        impl_->pickFailed = false;
+        impl_->state.pinKind.clear();
+        impl_->state.pinQuery.clear();
         track = current;
         submit = true;
     }
@@ -449,12 +485,19 @@ void MusicMvSession::Update(const music::MusicSnapshot& snapshot) {
 }
 
 void MusicMvSession::SetEnabled(bool enabled) {
-    bool restore = false;
-    std::string restoreQuery;
     {
         std::lock_guard lock(impl_->mutex);
         if (impl_->state.enabled == enabled) return;
         impl_->state.enabled = enabled;
+        // 用户亲手开关 MV 就是重新表态：先前那次选片（无论成败）不再挡路，
+        // 否则失败一次之后画面会一直停着，只能靠重启恢复。
+        impl_->pickFailed = false;
+        impl_->pickPending = false;
+        // 本 fork：手选的 MV 只对当前这首歌生效。重新开启 MV 时回到自动匹配，
+        // 所以这里把选片留下的来源标记清掉——旧代码会在 pinsCurrent 为真时
+        // 恢复 pinQuery，等于把用户手选的那支又放回来。
+        impl_->state.pinKind.clear();
+        impl_->state.pinQuery.clear();
         if (!enabled) {
             impl_->state.active = false;
             impl_->state.url.clear();
@@ -469,16 +512,9 @@ void MusicMvSession::SetEnabled(bool enabled) {
                 impl_->server->Remove(impl_->leaseId);
                 impl_->leaseId.clear();
             }
-        } else if (impl_->state.pinsCurrent && impl_->state.pinKind == "query" &&
-                   !impl_->state.pinQuery.empty()) {
-            // Read the pin under the lock; the submit happens outside it.
-            restore = true;
-            restoreQuery = impl_->state.pinQuery;
         }
     }
-    // A pinned query is re-resolved on re-enable; an unpinned MV waits for the
-    // next Update() to report whatever is playing.
-    if (restore) impl_->SubmitQuery(restoreQuery);
+    // 重新开启不恢复任何手选内容：下一次 Update() 会按当前歌曲自动匹配。
 }
 
 bool MusicMvSession::Enabled() const {
@@ -553,7 +589,9 @@ bool MusicMvSession::SearchCandidates(std::string_view query) {
     if (text.empty() || text.size() > 256) return false;
     {
         std::lock_guard lock(impl_->mutex);
-        if (!impl_->state.enabled) return false;
+        // Browsing is allowed while MV is off: picking a specific video is a
+        // normal way to turn MV on. Requiring enabled here made the picker sit
+        // on "searching" forever, because the command was dropped silently.
         // Remember the text being browsed. PinCandidate reports it back as the
         // pick's description, and without this the state would claim a query pick
         // with no query -- the menu then had nothing to show for it.
@@ -569,13 +607,19 @@ bool MusicMvSession::PinCandidate(std::string_view bvid) {
     std::string query;
     {
         std::lock_guard lock(impl_->mutex);
-        if (!impl_->state.enabled) return false;
-        // The bvid must be one we just offered. The page can post anything, so
-        // resolve it against the live list rather than trusting the value.
+        // Picking a candidate is also allowed while MV is off; the pick itself
+        // turns MV on. Only the bvid has to be one we just offered.
         const auto found = std::find_if(impl_->state.choices.begin(), impl_->state.choices.end(),
             [&](const MusicMvChoice& choice) { return choice.bvid == text; });
         if (found == impl_->state.choices.end()) return false;
         query = impl_->state.pinQuery;
+        // 在同一把锁里开启并标记让位。界面在"MV 关闭时手搜并选片"会先发
+        // setEnabled 再发 pinCandidate，若 pump 周期的 Update() 挤在这中间拿
+        // 当前歌曲解析，用户选的那份会被 generation 作废，画面就变成了自动
+        // 匹配的那个。让位标记让 Update() 在这次选片落地前不要插手。
+        impl_->state.enabled = true;
+        impl_->pickFailed = false;
+        impl_->pickPending = true;
     }
     impl_->SubmitSelection(text, query);
     return true;

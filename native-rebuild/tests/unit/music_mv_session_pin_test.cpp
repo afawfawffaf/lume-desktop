@@ -1,4 +1,4 @@
-﻿// Behaviour tests for the independent-background pin.
+// Behaviour tests for the independent-background pin.
 //
 // The pin is what makes the MV a standalone backdrop: while it is set, a track
 // change or an empty queue must not disturb what is showing. These tests drive a
@@ -367,16 +367,71 @@ int main() {
         Expect(!chosen.pinsCurrent, "choosing a hit does not pin the picture");
         Expect(chosen.pinKind == "query", "the choice is recorded as a query pick");
 
-        // Because it is not pinned, the next song is followed again.
+        // 这个 fixture 的 openReader 永远失败，所以上面的选择是一次失败的选片。
+        // 失败之后画面必须停住：不能再拿这首歌自动匹配的结果顶上——用户手选了
+        // A 却看到自动挑的 B，比什么都不放更让人困惑。要恢复跟随，用户得重新
+        // 选片，或者自己把 MV 关掉再打开。
+        Expect(chosen.status == "failed", "a pick with no readable stream reports failure");
+        // 本 fork：手选的 MV 只对当前这首歌生效，所以换歌之后应当回到自动匹配。
         const auto searchesBefore = fixture.searches;
         session.Update(SnapshotWith("track-b", "Second Song"));
-        Expect(Settle(session), "the next track settles after a pick");
-        Expect(fixture.searches > searchesBefore, "an unpinned pick follows the next song");
+        Expect(Settle(session), "the next track settles after a failed pick");
+        Expect(fixture.searches > searchesBefore,
+            "the next song goes back to the automatic match once the manual pick is over");
 
         session.Shutdown();
     }
 
-    // --- an explicit lock after a pick keeps the picked query.
+    // --- 手动搜索并选片必须压过"当前歌曲自动匹配的那个"。
+    // 这是用户实际撞到的问题：MV 关着的时候去搜索、挑了一条，结果画面上
+    // 放的是自动匹配的那支。原因是界面先发 setEnabled 再发 pinCandidate，
+    // 而 pump 周期的 Update() 挤在中间拿当前歌曲解析了一次，把选片作废。
+    // 现在 PinCandidate 自己在同一把锁里开启并标记让位，中间插不进自动解析。
+    {
+        Fixture fixture;
+        MusicMvSessionOptions options;
+        options.wake = [] {};
+        options.exchange = Transport(fixture);
+        options.openReader = NoReader;
+        options.createServer = NoServer;
+        MusicMvSession session(options);
+
+        // 注意：这里不先 SetEnabled，就是"MV 关闭"的状态。
+        Expect(!session.Enabled(), "the card starts with MV off");
+
+        // 一首歌正在放，但 MV 关着——这正是用户去手动搜索时的场景。
+        session.Update(SnapshotWith("track-a", "First Song"));
+        Expect(!session.Enabled(), "a track playing with MV off does not switch it on");
+
+        // 关闭状态下也要能列候选。
+        Expect(session.SearchCandidates("Search Me"), "a listing is accepted while MV is off");
+        Expect(SettleTo(session, "choosing"), "the listing settles without turning MV on");
+        const auto listed = session.State();
+        Expect(!session.Enabled(), "listing candidates does not switch MV on by itself");
+        Expect(!listed.choices.empty(), "the listing offers candidates");
+
+        const auto bvid = listed.choices.front().bvid;
+        const auto searchesBefore = fixture.searches;
+        Expect(session.PinCandidate(bvid), "a pick is accepted while MV is off");
+        // 选片本身应当开启 MV。
+        Expect(session.Enabled(), "picking a candidate turns MV on");
+        // 同一首歌的后续 Update 不能拿自动匹配顶掉这次选择。
+        session.Update(SnapshotWith("track-a", "First Song"));
+        Expect(Settle(session), "the pick settles");
+        Expect(fixture.searches == searchesBefore,
+            "the pick itself does not trigger an automatic song search");
+
+        // 手选的 MV 只对当前这首歌生效：换歌之后回到自动匹配。
+        const auto searchesAfterPick = fixture.searches;
+        session.Update(SnapshotWith("track-b", "Second Song"));
+        Expect(Settle(session), "the next track settles after a manual pick");
+        Expect(fixture.searches > searchesAfterPick,
+            "the manual pick applies to that one song only, not the ones after it");
+
+        session.Shutdown();
+    }
+
+
     {
         Fixture fixture;
         MusicMvSessionOptions options;

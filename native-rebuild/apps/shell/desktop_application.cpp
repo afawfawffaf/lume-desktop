@@ -1530,8 +1530,8 @@ struct DesktopApplication::State {
             else if(mvCommand.pinQuery)musicMv.PinQuery(mvCommand.query);
             // 本 fork：候选列表。用户先看到前三个结果再挑，不靠匹配算法替他决定。
             else if(mvCommand.searchCandidates){
-                // 入口自动开启 MV：否则搜索完也没有画面可看。
-                if(!musicMv.Enabled())musicMv.SetEnabled(true);
+                // 只搜索，不顺手把 MV 打开：用户搜索是在挑片，此时画面还没定，
+                // 提前开 MV 会先放出别的视频。要看得自己点"开启 B站 MV"。
                 musicMv.SearchCandidates(mvCommand.query);
             }
             else if(mvCommand.pinCandidate)musicMv.PinCandidate(mvCommand.query);

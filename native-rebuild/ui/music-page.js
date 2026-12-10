@@ -302,7 +302,9 @@ function closeMvQueryDialog() {
   mvQueryDialog = null;
 }
 function openMvQueryDialog() {
-  if (mvQueryDialog || !state.mv?.enabled) return;
+  // Search is allowed while MV is off: the point of searching is often to pick
+  // a specific video first, then have MV on. Choosing a result turns it on.
+  if (mvQueryDialog) return;
   const dialog = document.createElement('dialog');
   mvQueryDialog = dialog;
   dialog.className = 'MusicCardDialog';
@@ -387,9 +389,14 @@ function renderCandidatesStep(dialog, close, choices) {
   for (const button of dialog.querySelectorAll('[data-mv-choice]')) {
     button.addEventListener('click', () => {
       const bvid = button.dataset.mvChoice;
-      // Optimistic: the shell's next frame carries the real state.
-      state.mv = {...(state.mv || {}), pinKind: 'query'};
+      // 选定即播放：搜索阶段不动 MV 开关（否则挑片前就会放出别的视频），
+      // 但选定了这一个就代表用户要看它。开启由壳层在 PinCandidate 里一并完成，
+      // 这里不再单发 setEnabled——两次命令之间 pump 周期会抢先拿当前歌曲解析，
+      // 把这份选择作废成自动匹配的那个。
+      state.mv = {...(state.mv || {}), pinKind: 'query', enabled: true};
       send({version: 1, type: 'music-mv', action: 'pinCandidate', value: bvid});
+      menu.setMv(state.mv);
+      drawMv();
       close();
     });
   }

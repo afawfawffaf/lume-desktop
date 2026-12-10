@@ -84,7 +84,7 @@ export function musicSettings({preferences=DEFAULT_MUSIC_PREFERENCES,loaded=fals
         <button type="button" role="menuitem" data-music-mv-action="background" ${mv.enabled&&mv.mode==='background'?'aria-current="true"':''}>铺满背景</button>
         <button type="button" role="menuitem" data-music-mv-action="window" ${mv.enabled&&mv.mode==='window'?'aria-current="true"':''}>角落小窗</button>
         <button type="button" role="menuitem" data-music-mv-action="${mv.pinsCurrent?'unpin':'pin'}" ${mv.enabled?'':'disabled'}>${mv.pinsCurrent?'取消锁定（跟随歌曲）':'锁定当前画面'}</button>
-        <button type="button" role="menuitem" data-music-mv-action="pin-query" ${mv.enabled?'':'disabled'}>搜索指定 MV…</button>
+        <button type="button" role="menuitem" data-music-mv-action="pin-query">搜索指定 MV…</button>
         <button type="button" role="menuitem" data-music-mv-action="${mv.floating?'float-off':'float-on'}" ${mv.enabled?'':'disabled'}>${mv.floating?'收回悬浮窗':'脱离应用悬浮显示'}</button>
       <div class="MusicSettingRow MusicMvOffsetRow" ${mv.enabled&&mv.status==='ready'?'':'hidden'}><span>画面偏移</span><div class="MusicQuickControls MusicMvOffsetControls"><button type="button" data-music-mv-offset="-5" aria-label="前移 5 秒">−5</button><button type="button" data-music-mv-offset="-1" aria-label="前移 1 秒">−1</button><output data-music-mv-offset-value>${formatMvOffset(mv.offset)}</output><button type="button" data-music-mv-offset="1" aria-label="后移 1 秒">+1</button><button type="button" data-music-mv-offset="5" aria-label="后移 5 秒">+5</button><button type="button" data-music-mv-offset="0" aria-label="重置偏移">归零</button></div></div>
       </div></div></div>
@@ -175,8 +175,12 @@ export function updateMusicMv(root,mv=DEFAULT_MUSIC_MV) {
     // Both pins need a resolved video to act on. The initial markup renders them
     // from whatever state existed then, so the flag has to be re-applied here or
     // a row built while the MV was off stays grey for the rest of the session.
-    if(action==='pin'||action==='unpin'||action==='pin-query')
+    // Searching is exempt: it is how a specific video gets chosen, and choosing
+    // one is what turns MV on, so it must stay clickable while MV is off.
+    if(action==='pin'||action==='unpin')
       button.disabled=!mv.enabled;
+    if(action==='pin-query')
+      button.disabled=false;
     // The floating-window row swaps its verb with the window, so it is re-stated
     // from the state frame rather than left as whatever the first render said.
     if(action==='float-on'||action==='float-off'){
