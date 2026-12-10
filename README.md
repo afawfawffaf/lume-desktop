@@ -115,11 +115,14 @@ Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时
 
 前往 [Releases](https://github.com/afawfawffaf/lume-desktop/releases) 查看已发布的安装包或便携包，并阅读对应版本说明。
 
+> **1.1.6 用户请注意**：首次发布的 `LumeSetup-1.1.6.exe` 与 `Lume-Complete-x64-1.1.6-8b1c0266.zip` 内含一个会导致启动崩溃的 `LumeGlass.dll`，已从 release 撤下。请下载带 **`-fixed`** 后缀的修复版（`LumeSetup-1.1.6-fixed.exe` / `Lume-Complete-x64-1.1.6-fixed.zip`）。修复版与原始 1.1.6 功能一致，仅替换了该 DLL。
+
 **`main` 是当前开发源码，发布包按各自的版本提供功能。** 源码更新与安装包发布分开进行，仓库中的新功能不一定已经进入已有发布包。已有的 [v1.0.8 便携包](https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.0.8-portable) 是较早版本，不包含本文所述的全部改进。
 
 - 支持环境：Windows 10 / 11 x64。具体视觉效果取决于 Windows 版本、显卡与运行环境。
 - WebView2 界面需要 Microsoft Edge WebView2 Runtime。
 - 动态壁纸需要 mpv 运行时。上述旧版便携包不含 `mpv.exe`，相关补充方式以其发布说明为准。
+- **玻璃/磨砂材质需要 Windows Graphics Capture 能抓取桌面窗口。** 若同时运行 TranslucentTB、ExplorerPatcher 等接管任务栏或桌面层的工具，捕获会被系统拒绝，材质将退化为透明。同一时刻只能有一个程序接管任务栏，请二选一。
 
 大多数 Windows 10 / 11 电脑已经安装 WebView2 Runtime。如果启动 Lume 后界面空白、无法加载，
 或系统提示缺少 WebView2，请打开[微软 WebView2 官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)，
@@ -196,6 +199,8 @@ cmake --build --preset windows-release
 - Lume 版本或源码提交号，以及 Windows 版本。
 - 从哪一步开始出现问题，预期结果和实际表现分别是什么。
 - 必要的截图或日志；涉及壁纸、歌词、缩放或多屏时，补充对应设置。
+
+**排查任务栏与材质问题前，先确认没有同类工具在运行。** TranslucentTB、ExplorerPatcher、TaskbarX 等程序会接管 Windows 的任务栏或桌面层，与 Lume 的透明任务栏和玻璃材质互斥。请退出这类程序（或关闭其开机自启）后重启 Lume 再观察；设置 → 问题反馈中的自检会列出检测到的冲突程序。
 
 提交日志和截图前，请移除账号令牌、个人文件路径及其他不希望公开的信息。涉及界面或交互的修改，附上前后对比会更便于讨论。
 
