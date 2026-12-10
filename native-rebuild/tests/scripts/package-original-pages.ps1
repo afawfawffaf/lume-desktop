@@ -734,7 +734,6 @@ foreach ($run in $acceptanceRuns) {
         'lume-interface-scale-window-test',
         'lume-window-layer-policy-test',
         'lume-application-tray-menu-test',
-        'lume-dynamic-island-test',
         'lume-island-notification-audio-test',
         'lume-external-lyrics-test',
         'lume-widget-layer-stress-test', 'lume-music-system-fonts-test',
@@ -744,6 +743,10 @@ foreach ($run in $acceptanceRuns) {
         'lume-taskbar-runtime-test', 'lume-diagnostic-report-test',
         'lume-material-capture-compatibility-test', 'lume-material-capture-retirement-test',
         'lume-material-presentation-recovery-test', 'lume-mpv-process-controller-test')
+    # lume-dynamic-island-test is desktop-state dependent (real DPI, foreground
+    # window, precise wall-clock hover timers); it is tagged local-environment
+    # in CMake and is not a reliable packaging gate. Quick runs skip it like
+    # other isolated regressions; Full runs still execute it explicitly.
     # Quick: a build to try out. Packaging, unpack, payload hashes and the
     # install/update probes above still run; the isolated regressions do not.
     if ($VerificationMode -eq 'Quick' -and -not $alwaysRun) {
