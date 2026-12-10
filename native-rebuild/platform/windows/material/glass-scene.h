@@ -190,6 +190,15 @@ class GlassScene {
 public:
   unsigned sourceCount = 0, readyCount = 0, captureFrames = 0, deferredScenes = 0;
   unsigned desktopIconSources = 0, desktopIconReady = 0;
+  // A source that needs pixels but never yields a frame is a hard failure, not
+  // a state to wait in forever: that is exactly what happens when another tool
+  // (TranslucentTB, Wallpaper Engine, ExplorerPatcher) owns the taskbar or the
+  // desktop layer, so CreateForWindow keeps returning E_INVALIDARG and the
+  // material stays fully transparent with no explanation. Count consecutive
+  // renders where a needed source is past its grace period and still not ready.
+  unsigned stalledRenders = 0;
+  static constexpr unsigned kStallRenders = 60;  // ~1 s at 60 Hz
+  bool CaptureStalled() const { return stalledRenders >= kStallRenders; }
   ~GlassScene() {
     layers.clear();
     if (graphics) {
@@ -252,6 +261,7 @@ public:
     contextLock.lock();bindPipeline();
     const unsigned beforeReady = readyCount;
     bool waitingForFirstFrame = false;
+    bool starved = false;
     sourceCount = readyCount = desktopIconSources = desktopIconReady = 0;
     for (const auto& source : visible) {
       if (source.needed) ++sourceCount;
@@ -272,7 +282,13 @@ public:
         if (source.desktopIconView) ++desktopIconReady;
       }
       else if (source.needed && GetTickCount64() - layer->openedAt < 250) waitingForFirstFrame = true;
+      else if (source.needed) starved = true;
     }
+    // Track a source that is past its first-frame grace period and still has no
+    // pixels. Reset as soon as anything becomes ready so a transient Explorer
+    // restart is not mistaken for a permanent conflict.
+    if (starved && readyCount == 0) ++stalledRenders;
+    else stalledRenders = 0;
     for (auto it = layers.begin(); it != layers.end();) {
       if (!IsWindow(it->first) || GetTickCount64() - it->second->lastUsed > 500) it = layers.erase(it);
       else ++it;

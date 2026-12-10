@@ -97,6 +97,9 @@ struct GlassInstance {
   std::atomic<unsigned> revision{0};
   std::atomic<std::uint64_t> displayGeneration{0};
   std::atomic<HRESULT> lastError{S_OK};
+  // Set once when a needed capture source never produced pixels, so the
+  // diagnostic stream records the cause exactly once per glass.
+  std::atomic<bool> captureStalled{false};
   std::atomic<bool> sampleRequested{false};
   std::atomic<unsigned> samples{0};
   std::atomic<uint32_t> sampleColor{0};
@@ -1348,6 +1351,13 @@ bool InitializeAndRun(GlassInstance* glass) {
     interactionDirty = false;
     renderedRevision = revision;
     glass->frameReady = scene.Presentable();
+    // A source that never yields pixels is reported as a real failure with a
+    // distinct error, so the UI can explain why the material stays transparent
+    // instead of showing "starting" forever.
+    if (scene.CaptureStalled() && !glass->captureStalled.exchange(true)) {
+      glass->lastError = HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+      LogNative("CaptureSourceStalled", glass->lastError);
+    }
     context->ClearState();
     contextLock.unlock();
     // Present(0)'s latency handle can signal immediately for discarded frames.
