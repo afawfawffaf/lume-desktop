@@ -4,15 +4,15 @@
     "releaseUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.1.6",
     "runtime":  "mpv",
     "asset":  {
-                  "name":  "LumeSetup-1.1.6.exe",
-                  "size":  74008982,
-                  "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/LumeSetup-1.1.6.exe",
-                  "sha256":  "1b2de4d44f2ad25ffc42647dfad1489862cb12a133c6a9296014ef0fb133c25e"
+                  "name":  "LumeSetup-1.1.6-fixed.exe",
+                  "size":  74297678,
+                  "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/LumeSetup-1.1.6-fixed.exe",
+                  "sha256":  "293ae1d2a7939d1ade5af900b377eec3b84ec8c454deb0d1bb4a5c3e4c122416"
               },
     "portable":  {
-                     "name":  "Lume-Complete-x64-1.1.6-8b1c0266.zip",
-                     "size":  110291642,
-                     "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/Lume-Complete-x64-1.1.6-8b1c0266.zip",
-                     "sha256":  "d3a27e71bcda5abc5da26077a4c7cb9ee7833ca351a74de4fb7c94fcfa3614cc"
+                     "name":  "Lume-Complete-x64-1.1.6-fixed.zip",
+                     "size":  113057584,
+                     "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/Lume-Complete-x64-1.1.6-fixed.zip",
+                     "sha256":  "a8ec40c014141a0b4ac236559bdd10faaf865b8ecd1f728e15c0cc2c"
                  }
 }
