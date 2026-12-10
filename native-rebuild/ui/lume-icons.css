@@ -8,13 +8,13 @@
   pointer-events: none;
 }
 .lume-icon-button {
-  width: 44px;
-  height: 44px;
+  width: var(--lume-control-lg);
+  height: var(--lume-control-lg);
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--lume-radius-sm);
   background: transparent;
 }
 .lume-icon-button:hover { background: rgba(255,255,255,.05); }

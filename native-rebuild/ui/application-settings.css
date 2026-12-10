@@ -49,13 +49,13 @@
 }
 .application-settings__nav > button {
   width: 100%;
-  min-height: 42px;
+  min-height: var(--lume-control-lg);
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--lume-radius-sm);
   color: rgba(255, 255, 255, .94);
   background: transparent;
   font: inherit;
@@ -136,10 +136,10 @@
 }
 .application-settings__path-button {
   flex: 0 0 auto;
-  height: 42px;
+  height: var(--lume-control-lg);
   padding: 0 18px;
   border: 1px solid rgba(255, 255, 255, .16);
-  border-radius: 4px;
+  border-radius: var(--lume-radius-sm);
   color: #f4f6fa;
   background: #15181e;
   font: inherit;
@@ -191,14 +191,14 @@
 .application-settings__update-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .application-settings__update-actions button {
   max-width: 100%;
-  min-height: 38px;
+  min-height: var(--lume-control-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--lume-radius-sm);
   color: #08111e;
   background: #75b6ff;
   font: inherit;
@@ -230,7 +230,7 @@
 .application-settings__diagnostics input[type="datetime-local"]:focus { border-color: rgba(101, 168, 255, .78); outline: 2px solid rgba(101, 168, 255, .35); outline-offset: 1px; }
 .application-settings__diagnostics-actions { width: min(100%, 720px); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 24px; }
 .application-settings__diagnostics-actions button {
-  min-height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px;
+  min-height: var(--lume-control-md); display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px;
   border: 1px solid rgba(255, 255, 255, .14); border-radius: 5px; color: #fff; background: rgba(255, 255, 255, .06);
   font: inherit; font-size: 14px; font-weight: 650;
 }
@@ -270,9 +270,9 @@
 .application-account__section h3 { margin: 0; color: #fff; font-size: 16px; line-height: 1.35; font-weight: 650; }
 .application-account__section p { margin: -6px 0 0; color: rgba(255, 255, 255, .52); font-size: 13px; line-height: 1.5; }
 .application-account__field { width: min(100%, 460px); display: grid; gap: 8px; color: rgba(255, 255, 255, .72); font-size: 13px; }
-.application-account__field input { min-width: 0; width: 100%; height: 40px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 4px; color: #fff; background: #101318; font: inherit; font-size: 14px; }
+.application-account__field input { min-width: 0; width: 100%; height: 40px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: var(--lume-radius-sm); color: #fff; background: #101318; font: inherit; font-size: 14px; }
 .application-account__actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.application-account button { max-width: 100%; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 13px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 5px; color: #fff; background: rgba(255, 255, 255, .055); font: inherit; font-size: 13px; cursor: pointer; }
+.application-account button { max-width: 100%; min-height: var(--lume-control-md); display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 13px; border: 1px solid rgba(255, 255, 255, .14); border-radius: var(--lume-radius-sm); color: #fff; background: rgba(255, 255, 255, .055); font: inherit; font-size: 13px; cursor: pointer; }
 .application-account button.primary { border-color: #4f92ff; background: #276dcc; }
 .application-account button.danger { border-color: rgba(255, 100, 112, .35); color: #ff9da5; }
 .application-account button:hover:not(:disabled) { background: rgba(255, 255, 255, .1); }
@@ -283,7 +283,7 @@
 .application-account__empty { width: min(100%, 520px); min-height: 240px; display: grid; place-items: center; align-content: center; gap: 14px; color: rgba(255, 255, 255, .62); text-align: center; }
 .application-account__empty > svg { width: 42px; height: 42px; color: rgba(255, 255, 255, .5); }
 .application-settings :is(button, select, input):focus-visible,
-.application-account :is(button, input):focus-visible { outline: 2px solid #65a8ff; outline-offset: 2px; }
+.application-account :is(button, input):focus-visible { outline: var(--lume-ring-width) solid var(--lume-ring); outline-offset: 2px; }
 .application-settings [aria-disabled="true"],
 .application-account [aria-disabled="true"] { opacity: .5; cursor: default; }
 @media (max-width: 800px) {

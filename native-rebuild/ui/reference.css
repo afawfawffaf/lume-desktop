@@ -30,6 +30,9 @@
   top: 5px;
   bottom: 5px;
   left: 5px;
+  /* Fallback only: once interaction-motion.js mounts it hides this span and
+     draws the indicator from the selected tab's measured box, so the hardcoded
+     tab count here never governs the painted highlight. */
   width: calc((100% - 10px) / 4);
   border: 1px solid rgba(255, 255, 255, 0.72);
   border-radius: 999px;
@@ -507,7 +510,7 @@
   text-align: start;
   cursor: pointer;
   &:focus-visible {
-    outline: 2px solid #1689e8;
+    outline: var(--lume-ring-width) solid var(--lume-ring);
     outline-offset: -3px;
   }
 }

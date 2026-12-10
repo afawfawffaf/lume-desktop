@@ -21,7 +21,7 @@
 .MusicPlaylistSelection button:focus-visible { outline: 2px solid rgba(255,255,255,.8); outline-offset: -2px; }
 .MusicPlaylistSelection button:disabled { cursor: default; opacity: .5; }
 .MusicPlaylistSelection .MusicIcon { flex-shrink: 0; width: 15px; height: 15px; }
-.MusicPlaylistSelection [data-playlist-close] { padding: 4px; border-radius: 6px; color: rgba(255,255,255,.45); }
+.MusicPlaylistSelection [data-playlist-close] { padding: 4px; border-radius: var(--lume-radius-sm); color: rgba(255,255,255,.45); }
 .MusicPlaylistSelectionList { min-height: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding: 8px 4px 8px 8px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
 .MusicPlaylistSelectionList button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; border-radius: 8px; text-align: left; }
 .MusicPlaylistSelectionList button + button { margin-top: 4px; }

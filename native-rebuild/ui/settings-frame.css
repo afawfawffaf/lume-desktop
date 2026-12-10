@@ -75,14 +75,14 @@
 .settings-side-nav__links { display: grid; justify-items: center; gap: 10px; }
 .settings-side-nav__links button {
   width: 44px;
-  height: 44px;
-  min-height: 44px;
+  height: var(--lume-control-lg);
+  min-height: var(--lume-control-lg);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--lume-radius-sm);
   color: rgba(255,255,255,.58);
   background: transparent;
   font: inherit;

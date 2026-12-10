@@ -9,12 +9,21 @@ body[data-material="solid"] { background: #1e1e22; }
 body[data-material="liquid"], body[data-material="frosted"] { background: transparent; }
 body[data-material="liquid"] .cc-tile, body[data-material="frosted"] .cc-tile { box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
-button:focus-visible { outline: 2px solid rgba(142,165,255,.8); outline-offset: 2px; }
+button:focus-visible { outline: var(--lume-ring-width) solid var(--lume-ring); outline-offset: 2px; }
 svg { width: 18px; height: 18px; flex: none; }
 .cc { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .cc[hidden] { display: none; }
 /* Each open springs up from the Dock icon; the glass fades in with it. */
-:root { --accent: #0067c0; --spring: cubic-bezier(.22,1.28,.36,1); }
+/* This page loads control-center.css alone (no app.css), so the semantic
+   tokens it consumes are declared here too. Keep them in step with app.css. */
+:root {
+  --accent: #0067c0;
+  --spring: cubic-bezier(.22,1.28,.36,1);
+  --lume-accent: #1689e8;
+  --lume-ring: var(--lume-accent);
+  --lume-ring-width: 2px;
+  --lume-ring-offset: 2px;
+}
 .cc { opacity: 0; transform: translateY(18px) scale(.9); transform-origin: 50% 100%; }
 .cc.is-shown { animation: cc-open .52s var(--spring) both, cc-fade .16s ease-out both; }
 @keyframes cc-open { from { transform: translateY(18px) scale(.9); } to { transform: none; } }
@@ -87,7 +96,7 @@ svg { width: 18px; height: 18px; flex: none; }
 .cc-pickers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cc-pickers.is-single { grid-template-columns: 1fr; }
 .cc-picker { position: relative; min-width: 0; }
-.cc-picker > button { width: 100%; height: 34px; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 12px; border-radius: 12px;
+.cc-picker > button { width: 100%; height: var(--lume-control-sm); display: flex; align-items: center; gap: 4px; padding: 0 10px 0 12px; border-radius: var(--lume-radius-md);
   background: rgba(255,255,255,.07); font-size: 12px; color: rgba(255,255,255,.85); transition: background .15s; }
 .cc-picker > button:hover { background: rgba(255,255,255,.11); }
 .cc-picker > button span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -98,7 +107,7 @@ svg { width: 18px; height: 18px; flex: none; }
   opacity: 0; transform: translateY(6px) scale(.98); pointer-events: none; transition: opacity .16s, transform .2s cubic-bezier(.2,.9,.25,1.1); }
 .cc-picker:last-child .cc-menu { left: auto; right: 0; }
 .cc-picker.is-open .cc-menu { opacity: 1; transform: none; pointer-events: auto; }
-.cc-menu button { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px; border-radius: 9px; text-align: left; font-size: 12.5px; }
+.cc-menu button { width: 100%; display: flex; align-items: center; gap: 8px; min-height: var(--lume-control-sm); padding: 6px 10px; border-radius: var(--lume-radius-sm); text-align: left; font-size: 12.5px; }
 .cc-menu button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-menu button:hover { background: rgba(255,255,255,.08); }
 .cc-menu button[aria-checked="true"] { color: color-mix(in srgb, var(--accent) 55%, white); }
@@ -134,10 +143,10 @@ body[data-material="liquid"] { text-shadow: 0 1px 2px rgba(0,0,0,.35); }
 .cc-row.is-connected .cc-row__text small { color: color-mix(in srgb, var(--accent) 45%, white); }
 .cc-row__actions { display: flex; gap: 8px; justify-content: flex-end; padding: 0 12px 10px 52px; }
 .cc-row__actions.is-new { animation: cc-forward .28s var(--spring) both; }
-.cc-input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; outline: 0; border-radius: 9px; background: rgba(0,0,0,.28); color: #fff; font: inherit;
+.cc-input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; outline: 0; border-radius: var(--lume-radius-sm); background: rgba(0,0,0,.28); color: #fff; font: inherit;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
 .cc-input:focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.cc-button { height: 32px; padding: 0 14px; border-radius: 9px; background: rgba(255,255,255,.12); font-size: 12.5px; white-space: nowrap; transition: background .15s, filter .15s; }
+.cc-button { height: var(--lume-control-sm); padding: 0 14px; border-radius: var(--lume-radius-sm); background: rgba(255,255,255,.12); font-size: 12.5px; white-space: nowrap; transition: background .15s, filter .15s; }
 .cc-button:hover { background: rgba(255,255,255,.18); }
 .cc-button.is-primary { background: var(--accent); color: #fff; }
 .cc-button.is-primary:hover { filter: brightness(1.12); }

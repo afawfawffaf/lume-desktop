@@ -65,7 +65,7 @@
   background: rgba(255, 255, 255, 0.1);
 }
 [data-lume-shared-titlebar] .lume-titlebar__button:focus-visible {
-  outline: 2px solid rgba(79, 146, 255, 0.9);
+  outline: var(--lume-ring-width) solid var(--lume-ring);
   outline-offset: -2px;
 }
 [data-lume-shared-titlebar][data-visible="false"] .lume-titlebar__button {
@@ -178,7 +178,7 @@
   display: none !important;
 }
 [data-lume-shared-titlebar] .lume-titlebar__account-command:focus-visible {
-  outline: 2px solid #65a8ff;
+  outline: var(--lume-ring-width) solid var(--lume-ring);
   outline-offset: -2px;
 }
 [data-lume-shared-titlebar] [aria-disabled="true"] {

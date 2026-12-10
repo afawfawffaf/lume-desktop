@@ -17,6 +17,16 @@ const menuSelector='.setting-select-options,.wallpaper-select-menu,.lume-titleba
 const selectionKeys=['view','tab','settingsSection','value','islandShape','islandScreen','islandExpansion','islandPreviewMode',
   'musicNav','musicPanelTab','musicRailTab','musicPlaylistGroup'];
 const easing='cubic-bezier(.2,.8,.2,1)';
+// Roving-tabindex groups that also need arrow-key navigation. These carry
+// role="tablist"/role="tab" in the markup, so ARIA requires exactly one tab
+// stop plus arrow-key movement. `.HomeModuleTabs` is deliberately absent: it is
+// a <nav> of links selected with aria-current="page", where one tab stop per
+// link is the correct behaviour and roving would take reachable links away.
+const keyboardGroups=[
+  {selector:'.settings-side-nav__links',items:'button[data-tab]',orientation:'vertical'},
+  {selector:'.MusicRailTabs',items:'button',orientation:'horizontal'},
+  {selector:'.tb-filters',items:'button[data-tb-filter]',orientation:'horizontal'},
+];
 const identity=(item,index)=>selectionKeys.map(key=>item.dataset[key]).find(value=>value!==undefined)??(item.id||String(index));
 const visible=element=>element.isConnected&&element.getBoundingClientRect().width>0&&element.getBoundingClientRect().height>0;
 function relativeBox(element,group,line=false){
@@ -87,6 +97,40 @@ export function mountInteractionMotion(root){
     });
     for(const [key,state] of states)if(!live.has(key)){releaseGroup(state);states.delete(key);}
   }
+  function syncKeyboardGroups(){
+    // Roving tabindex: exactly one tab stop per group so Tab enters the list
+    // once instead of walking every tab. Selection still decides the entry
+    // point; arrow keys move it afterwards.
+    for(const spec of keyboardGroups)root.querySelectorAll(spec.selector).forEach(group=>{
+      const items=[...group.querySelectorAll(spec.items)].filter(item=>!item.disabled);
+      if(items.length<2)return;
+      const selected=items.find(item=>item.matches('[aria-selected="true"],[aria-current="page"],.active,.is-active'))||items[0];
+      items.forEach(item=>{item.tabIndex=item===selected?0:-1;});
+    });
+  }
+  function keyboardNavigate(event){
+    // Manual activation: arrows move focus, Enter/Space activate. The buttons
+    // already fire on click, so a key-driven navigation command is never
+    // synthesised here.
+    if(event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey)return;
+    const spec=keyboardGroups.find(group=>event.target.closest?.(group.selector));
+    if(!spec)return;
+    const group=event.target.closest(spec.selector);
+    const items=[...group.querySelectorAll(spec.items)].filter(item=>!item.disabled);
+    if(items.length<2)return;
+    const current=items.indexOf(event.target.closest(spec.items));
+    if(current<0)return;
+    const forward=spec.orientation==='vertical'?['ArrowDown','ArrowUp']:['ArrowRight','ArrowLeft'];
+    let next=-1;
+    if(event.key===forward[0])next=(current+1)%items.length;
+    else if(event.key===forward[1])next=(current-1+items.length)%items.length;
+    else if(event.key==='Home')next=0;
+    else if(event.key==='End')next=items.length-1;
+    if(next<0)return;
+    event.preventDefault();
+    items.forEach(item=>{item.tabIndex=item===items[next]?0:-1;});
+    items[next].focus();
+  }
   function anchorFor(menu){
     if(menu.id){
       const trigger=[...root.querySelectorAll('[aria-controls]')].find(item=>item.getAttribute('aria-controls')===menu.id);
@@ -137,7 +181,7 @@ export function mountInteractionMotion(root){
     }
     for(const [menu,state] of menus)if(!menu.isConnected){cancel(state);restoreMenu(state);menus.delete(menu);}
   }
-  function sync(motion=true){if(disposed)return;syncGroups(motion&&!initial);syncMenus(motion&&!initial);initial=false;}
+  function sync(motion=true){if(disposed)return;syncGroups(motion&&!initial);syncMenus(motion&&!initial);syncKeyboardGroups();initial=false;}
   const schedule=()=>{if(disposed||queued)return;queued=true;queueMicrotask(()=>{queued=false;sync();});};
   const observer=new window.MutationObserver(records=>{
     if(records.some(record=>record.type==='attributes'?
@@ -155,12 +199,14 @@ export function mountInteractionMotion(root){
     sync(false);
   };
   root.addEventListener('click',capture,true);root.addEventListener('keydown',capture,true);
+  root.addEventListener('keydown',keyboardNavigate);
   window.addEventListener('resize',resize);reduced.addEventListener('change',preference);
   document.fonts?.addEventListener('loadingdone',resize);
   sync(false);
   return {capture,sync,dispose(){
     if(disposed)return;disposed=true;observer.disconnect();
     root.removeEventListener('click',capture,true);root.removeEventListener('keydown',capture,true);
+    root.removeEventListener('keydown',keyboardNavigate);
     window.removeEventListener('resize',resize);reduced.removeEventListener('change',preference);
     document.fonts?.removeEventListener('loadingdone',resize);
     for(const state of states.values())releaseGroup(state);states.clear();

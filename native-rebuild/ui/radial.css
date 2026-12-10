@@ -16,12 +16,12 @@
   min-width: 0;
   min-height: 76px;
   padding: 12px;
-  border: 1px solid #434343;
-  border-radius: 2px;
-  background: #141414;
+  border: 1px solid var(--lume-field-border);
+  border-radius: var(--lume-radius-sm);
+  background: var(--lume-field);
   color: rgba(255, 255, 255, .45);
 }
-.radial-slot.active { border-color: #177ddc; color: rgba(255, 255, 255, .85); }
+.radial-slot.active { border-color: var(--lume-accent); color: rgba(255, 255, 255, .85); }
 .radial-slot-index { color: #8e8e8e; font-variant-numeric: tabular-nums; }
 .radial-slot-label { min-width: 0; overflow-wrap: anywhere; }
 .radial-slot-status { grid-column: 2; font-size: 12px; overflow-wrap: anywhere; }
@@ -29,18 +29,18 @@
 .radial-shortcut {
   width: 240px;
   max-width: 100%;
-  min-height: 32px;
+  min-height: var(--lume-control-sm);
   padding: 4px 11px;
-  border: 1px solid #434343;
-  border-radius: 2px;
-  background: #141414;
+  border: 1px solid var(--lume-field-border);
+  border-radius: var(--lume-radius-sm);
+  background: var(--lume-field);
   color: rgba(255, 255, 255, .85);
   text-align: left;
   overflow-wrap: anywhere;
 }
 .radial-shortcut:focus-visible, .radial-shortcut[aria-pressed="true"] {
-  border-color: #177ddc;
-  outline: 2px solid rgba(23, 125, 220, .2);
+  border-color: var(--lume-ring);
+  outline: var(--lume-ring-width) solid var(--lume-ring);
   outline-offset: 1px;
 }
 .radial-recorder-status { color: #ffb86b; font-size: 12px; }
