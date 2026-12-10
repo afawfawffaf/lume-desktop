@@ -34,6 +34,27 @@ const escape = value => String(value).replace(/[&<>"']/g, ch => (
 const read = (value, path) => path.split('.').reduce((current, key) => current?.[key], value);
 const HEX = /^#[0-9a-f]{6}$/i;
 
+// Why a resolve failed, in the same words the settings panel uses. Without this
+// a failure only showed "无结果", which is indistinguishable from "this video
+// does not exist" -- the user could not tell a rate limit from a dead link.
+const mvFailureText = detail => {
+  const code = String(detail || '');
+  if (code === 'too-large' || code === 'cdn-too-large') return '这个 MV 文件太大，超出可播放范围';
+  if (code === 'expired' || code === 'cdn-expired') return 'B站链接已过期，换一首歌重试';
+  if (code === 'unreachable' || code.startsWith('cdn-')) return '连不上 B站视频服务器，检查网络或代理';
+  if (code === 'playurl-no-video') return '这个 MV 没有可用的视频轨';
+  if (code === 'view-no-cid') return '这个 MV 读不到播放信息';
+  if (code === 'no-candidate' || code === 'list-empty') return '没搜到合适的 MV';
+  if (code === 'search' || code.startsWith('search-')) return 'B站搜索失败，稍后重试';
+  if (code === 'cooling') return '请求太频繁，稍等一会儿';
+  if (code === 'no-media-server') return '播放服务没起来，重开 Lume 试试';
+  return code ? '这个 MV 放不了' : '';
+};
+
+// Trailing chevron for an expandable row: the row keeps its current value as
+// quiet text, and the chevron is what marks it as opening a list.
+const CHEVRON = '<svg class="MusicCardMenuChevron" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>';
+
 // Alignment readout: signed, one decimal, zero shown plainly. The button carries
 // its own step so a 20s correction is four clicks, not twenty.
 const MV_OFFSET_MAX = 60;
@@ -50,6 +71,7 @@ function section(id, label, options, value) {
       aria-expanded="false" aria-controls="music-card-menu-${id}">
       <span class="MusicCardMenuLabel">${escape(label)}</span>
       <span class="MusicCardMenuValue">${escape(current)}</span>
+      ${CHEVRON}
     </button>
     <div class="MusicCardMenuList" id="music-card-menu-${id}" role="menu" hidden>
       ${options.map(([key, text]) => `<button type="button" role="menuitemradio"
@@ -91,7 +113,9 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
       return mv.mode === 'window' ? '小窗' : '背景';
     }
     if (mv.status === 'cooling') return '限流中';
-    if (mv.status === 'failed') return '无结果';
+    // A failure names its reason here too: "无结果" alone could not be told
+    // apart from "you picked a video that does not exist".
+    if (mv.status === 'failed') return mvFailureText(mv.detail) || '失败';
     return '开';
   };
 
@@ -108,6 +132,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
           aria-expanded="false" aria-controls="music-card-menu-color">
         <span class="MusicCardMenuLabel">歌词颜色</span>
         <span class="MusicCardMenuValue">调整</span>
+        ${CHEVRON}
       </button>
       <div class="MusicCardMenuList MusicCardMenuColors" id="music-card-menu-color" hidden>
         ${colors(value)}
@@ -118,6 +143,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
           aria-expanded="false" aria-controls="music-card-menu-background">
         <span class="MusicCardMenuLabel">背景设置</span>
         <span class="MusicCardMenuValue">${escape(background?.name || '无')}</span>
+        ${CHEVRON}
       </button>
       <div class="MusicCardMenuList MusicCardMenuBackground" id="music-card-menu-background" hidden>
         <button type="button" role="menuitem" data-music-card-menu-background="choose">从电脑选择图片或视频</button>
@@ -129,6 +155,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
           aria-expanded="false" aria-controls="music-card-menu-mv">
         <span class="MusicCardMenuLabel">MV 画面</span>
         <span class="MusicCardMenuValue">${mvLabel()}</span>
+        ${CHEVRON}
       </button>
       <div class="MusicCardMenuList MusicCardMenuMv" id="music-card-menu-mv" hidden>
         <button type="button" role="menuitem" data-music-card-menu-mv="toggle">
@@ -139,12 +166,12 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
           ${mv?.enabled && mv?.mode === 'window' ? 'aria-current="true"' : ''}>角落小窗</button>
         <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.pinsCurrent ? 'unpin' : 'pin'}"
           ${mv?.enabled ? '' : 'disabled'}>${mv?.pinsCurrent ? '取消锁定（跟随歌曲）' : '锁定当前画面'}</button>
-        <button type="button" role="menuitem" data-music-card-menu-mv="pin-query"
-          ${mv?.enabled ? '' : 'disabled'}>搜索指定 MV…</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="pin-query">搜索指定 MV…</button>
         <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.floating ? 'float-off' : 'float-on'}"
           ${mv?.enabled ? '' : 'disabled'}>${mv?.floating ? '收回悬浮窗' : '脱离应用悬浮显示'}</button>
         <button type="button" role="menuitem" data-music-card-menu-lyrics
           aria-checked="${preferences?.lyricsVisible === false ? 'false' : 'true'}">${preferences?.lyricsVisible === false ? '恢复歌词样式' : '隐藏歌词样式'}</button>
+        ${mv?.enabled && mv?.status === 'failed' ? `<p class="MusicCardMenuHint" role="status">${escape(mvFailureText(mv.detail) || '这个 MV 放不了')}</p>` : ''}
         <div class="MusicCardMenuMvOffset">
           <button type="button" role="menuitem" data-music-card-menu-mv-offset="-5" aria-label="前移 5 秒">−5</button>
           <button type="button" role="menuitem" data-music-card-menu-mv-offset="-1" aria-label="前移 1 秒">−1</button>
@@ -417,8 +444,10 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
         pin.textContent = mv?.pinsCurrent ? '取消锁定（跟随歌曲）' : '锁定当前画面';
         pin.disabled = !mv?.enabled;
       }
+      // Search stays clickable while MV is off: searching is how a specific
+      // video gets chosen, and choosing one turns MV on.
       const query = list.querySelector('[data-music-card-menu-mv="pin-query"]');
-      if (query) query.disabled = !mv?.enabled;
+      if (query) query.disabled = false;
       // The floating-window row changes verb with the window, so it is refreshed
       // here too: leaving it as "脱离应用悬浮显示" after the window opened would
       // make a second click look like it did nothing.

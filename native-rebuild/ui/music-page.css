@@ -123,18 +123,23 @@ body {
    stale card rect used to collapse it to a sliver with its own scrollbar. */
 .MusicCardMenu {
   position: fixed;
-  width: 212px;
+  width: 236px;
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 6px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(22, 22, 26, 0.92);
-  backdrop-filter: blur(28px) saturate(140%);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
-  font-size: 12.5px;
-  color: #f2f2f4;
+  border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  /* Light frosted panel: the card menu is a system-style popup, so it reads as
+     a sheet over the artwork rather than another dark surface. */
+  background: rgba(246, 246, 248, 0.82);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  font-size: 14px;
+  color: #1b1b1f;
   pointer-events: auto;
   -webkit-user-select: none;
   user-select: none;
@@ -146,7 +151,7 @@ body {
 
 .MusicCardMenu::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.22);
 }
 
 .MusicCardMenu::-webkit-scrollbar-track {
@@ -156,38 +161,51 @@ body {
 .MusicCardMenuRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  min-height: 30px;
-  padding: 0 6px;
+  min-height: 38px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
-  color: #fff;
+  color: #1b1b1f;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .MusicCardMenuRow:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.06);
 }
 
 .MusicCardMenuLabel {
   flex: 1 1 auto;
-  color: rgba(255, 255, 255, 0.7);
+  color: #1b1b1f;
   white-space: nowrap;
 }
 
+/* The current value trails the row as quiet text; the chevron after it marks
+   the row as expandable, matching a system context menu. */
 .MusicCardMenuValue {
-  flex: 0 0 auto;
-  max-width: 108px;
-  padding: 3px 9px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.1);
+  flex: 0 1 auto;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: rgba(27, 27, 31, 0.5);
+  font-size: 13px;
+}
+
+.MusicCardMenuChevron {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  color: rgba(27, 27, 31, 0.38);
+  transition: transform 160ms ease;
+}
+
+.MusicCardMenuRow[aria-expanded="true"] .MusicCardMenuChevron {
+  transform: rotate(90deg);
 }
 
 /* An expanded section is an inline list under its header, not a flyout: the
@@ -195,11 +213,11 @@ body {
 .MusicCardMenuList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   margin: 2px 0 6px;
   padding: 4px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.045);
 }
 
 .MusicCardMenuList[hidden] {
@@ -207,11 +225,11 @@ body {
 }
 
 .MusicCardMenuList button {
-  padding: 6px 9px;
+  padding: 7px 10px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #fff;
+  color: #1b1b1f;
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -219,17 +237,28 @@ body {
 }
 
 .MusicCardMenuList button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.07);
 }
 
 .MusicCardMenuList button:disabled {
-  opacity: 0.4;
+  opacity: 0.35;
   cursor: default;
 }
 
-.MusicCardMenuList button[aria-checked="true"] {
-  background: rgba(255, 255, 255, 0.2);
+/* Checked option: bold plus a tick, so selection survives without a fill.
+   aria-current marks the MV layout choice, which is a single-choice row too. */
+.MusicCardMenuList button[aria-checked="true"],
+.MusicCardMenuList button[aria-current="true"] {
   font-weight: 600;
+}
+
+.MusicCardMenuList button[aria-checked="true"]::after,
+.MusicCardMenuList button[aria-current="true"]::after {
+  content: "✓";
+  float: right;
+  margin-left: 12px;
+  color: #0a84ff;
+  font-weight: 700;
 }
 
 .MusicCardMenuColors {
@@ -241,14 +270,14 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 6px;
+  padding: 5px 8px;
   border-radius: 6px;
-  color: rgba(255, 255, 255, 0.78);
+  color: #1b1b1f;
   cursor: pointer;
 }
 
 .MusicCardMenuColor:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.07);
 }
 
 .MusicCardMenuColor input[type="color"] {
@@ -256,7 +285,7 @@ body {
   width: 34px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid rgba(0, 0, 0, 0.16);
   border-radius: 6px;
   background: transparent;
   cursor: pointer;
@@ -274,31 +303,46 @@ body {
 .MusicCardMenuRow:focus-visible,
 .MusicCardMenuList button:focus-visible,
 .MusicCardMenuAction:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.7);
-  outline-offset: 1px;
+  outline: 2px solid #0a84ff;
+  outline-offset: -2px;
+}
+
+/* Why the chosen MV did not play. Sits inside the MV list, quiet enough not to
+   compete with the actions, but selectable so the code can be reported. */
+.MusicCardMenuHint {
+  margin: 4px 6px 2px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(200, 60, 60, 0.1);
+  color: #9b2c2c;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  user-select: text;
 }
 
 .MusicCardMenuDivider {
   height: 1px;
-  margin: 5px 4px;
-  background: rgba(255, 255, 255, 0.12);
+  margin: 6px 8px;
+  background: rgba(0, 0, 0, 0.1);
 }
 
 .MusicCardMenuAction {
   display: block;
   width: 100%;
-  padding: 7px 8px;
+  min-height: 38px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
-  color: #fff;
+  color: #1b1b1f;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .MusicCardMenuAction:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.07);
 }
 
 /* The MV search box. A native dialog element, because WebView2 suppresses the
@@ -394,22 +438,22 @@ body {
 .MusicCardMenuMvOffset button {
   min-width: 34px;
   padding: 4px 0;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(0, 0, 0, 0.14);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.5);
+  color: #1b1b1f;
   font: inherit;
   cursor: pointer;
 }
 
 .MusicCardMenuMvOffset button:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.85);
 }
 
 .MusicCardMenuMvOffset span {
   min-width: 44px;
   text-align: center;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(27, 27, 31, 0.55);
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
 }
