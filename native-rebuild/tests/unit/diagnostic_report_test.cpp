@@ -200,6 +200,15 @@ void TaskbarEffectRegression() {
     state["hideApplied"] = false;
     Check(checkState(state).status == shell::CheckStatus::Ok,
           "saved hide preferences do not demand hiding when the feature is disabled");
+    // Cross-session case: Lume runs in session 2 while Explorer (and its taskbar)
+    // lives in session 1, so the core never attaches and mode stays "unavailable".
+    // The self-check must not say the environment simply passed — that made
+    // users believe taskbar beautification was ready when nothing can attach.
+    state["mode"] = "unavailable";
+    check = checkState(state);
+    Check(check.detail.find("当前会话") != std::string::npos &&
+          check.detail.find("运行环境检查通过") == std::string::npos,
+          "an unavailable taskbar session is disclosed instead of reporting a clean environment");
 }
 void ReportRetentionRegression(const fs::path& root,const shell::DiagnosticReportInput& source) {
     const auto folder=root/L"retention";fs::create_directories(folder);

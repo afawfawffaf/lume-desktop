@@ -339,6 +339,13 @@ struct DesktopIconsRuntime::Impl {
                                       0, 0, 0, 0, nullptr, nullptr, wc.hInstance, this);
             if (!window) throw DesktopIconsError::Startup;
             if (!AcquireInput() || !Rescan()) throw error;
+            // A fresh enable with no discoverable desktop target (e.g. Lume
+            // running in a different session from Explorer) must not report
+            // success or persist "enabled": that would make the UI claim
+            // "applied and saved" while nothing was hidden. Restore starts
+            // with persistEnable=false and stays quiet for the same situation;
+            // a running worker still retries when desktops disappear.
+            if (persistEnable && desktops.empty()) throw DesktopIconsError::Startup;
             if (persistEnable && !Save(preferences)) throw DesktopIconsError::Save;
             running = true; Refresh();
             ready.set_value(true); signalled = true;

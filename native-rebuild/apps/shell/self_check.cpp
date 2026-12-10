@@ -335,7 +335,18 @@ void ApplyTaskbarRuntimeState(SelfCheck& check, const nlohmann::json& modules) {
             check.detail = "任务栏背景透明效果已确认";
             if (hideApplied) check.detail += std::string("；") + hideDetail;
         } else if (hideApplied) check.detail = hideDetail;
-        else check.detail = "任务栏效果已关闭，运行环境检查通过";
+        else {
+            // Mode "unavailable" means the core never attached to a taskbar —
+            // typically because Lume runs in a different Windows session from
+            // Explorer. Reporting a clean environment here made users believe
+            // taskbar beautification was ready when it cannot work at all.
+            const auto modeValue = state.find("mode");
+            if (modeValue != state.end() && modeValue->is_string() && modeValue->get<std::string>() == "unavailable") {
+                check.status = CheckStatus::Unknown;
+                check.detail = "当前会话未检测到任务栏，任务栏美化不可用（Lume 与资源管理器不在同一会话）";
+                check.fix = "请在登录资源管理器所在的会话中启动 Lume；跨会话或远程桌面下任务栏美化无法接入。";
+            } else check.detail = "任务栏效果已关闭，运行环境检查通过";
+        }
     }
     if (!evidence.empty() && (check.status != CheckStatus::Ok || hr != 0)) check.detail += "（" + evidence + "）";
 }

@@ -105,6 +105,20 @@ int main(int argc, char** argv) {
               "notifications return to owning session thread");
         ++notices;
     };
+    // Cross-session / no-desktop case: enabling with no discoverable desktop
+    // must not report success or persist "enabled", otherwise the UI shows
+    // "applied and saved" while nothing was actually hidden.
+    {
+        Files emptyFiles;
+        const auto noDesktop = [] { return std::vector<DesktopIconsTarget>{}; };
+        shell::DesktopIconsSession session(GetModuleHandleW(nullptr), "icons.json", notify, &emptyFiles, noDesktop);
+        Check(session.Restore() && !session.Running(), "no-desktop session starts disabled");
+        auto reply = session.HandlePage(ui::PageCommand::IconsEnable);
+        const auto state = reply ? Json(*reply) : nlohmann::json{};
+        Check(reply && state["saved"] == false && state["running"] == false && !session.Running() &&
+              emptyFiles.data.empty() && DesktopIconsRuntime::ActiveWorkers() == 0,
+              "enable without any desktop target fails instead of falsely reporting saved");
+    }
     {
         shell::DesktopIconsSession session(GetModuleHandleW(nullptr), "icons.json", notify, &files, discover);
         Check(session.Restore() && !session.Running() && files.data.empty(), "fresh session stays disabled and does not write");
