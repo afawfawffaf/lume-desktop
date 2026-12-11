@@ -363,7 +363,22 @@ struct DesktopApplication::State {
             [this]{Open(ManagerPage::Weather);}),
         organizer(instance,this->options.organizerPreferencesPath,
             Notifier(ManagerPage::Organizer),
-            [this]{Open(ManagerPage::Organizer);},nullptr,{},{},!this->options.verification),
+            [this]{Open(ManagerPage::Organizer);},nullptr,
+            // 本 fork：收纳里的图标双击要真的启动程序。这里原本传的是空 std::function，
+            // Open() 一调就抛 bad_function_call，异常被消息循环吞掉，用户看到的就是
+            // "点了没反应"。
+            // 启动方式交给 explorer.exe 代劳，而不是直接 ShellExecuteW 目标路径：
+            // 有些 Electron 应用（实测 WorkBuddy）会校验发起启动的父进程，不是
+            // explorer 就静默退出——ShellExecuteW 照样返回 42，看起来像成功，其实
+            // 进程根本没起来。把路径作为参数交给 explorer 走的是和用户双击同一条路，
+            // 实测不会额外弹出资源管理器窗口，也不新建 explorer 进程。
+            [](HWND,const std::wstring& path)->bool{
+                if(path.empty())return false;
+                const std::wstring arguments=L"\""+path+L"\"";
+                const auto result=reinterpret_cast<INT_PTR>(
+                    ShellExecuteW(nullptr,L"open",L"explorer.exe",arguments.c_str(),nullptr,SW_SHOWNORMAL));
+                return result>32;
+            },{},!this->options.verification),
         radial(instance,[this]{auto value=this->options.radial;value.verification=this->options.verification;return value;}(),
             Notifier(ManagerPage::Radial),
             [this](bool shortcut){radialShortcutSettings=shortcut;Open(ManagerPage::Radial);}),
@@ -1384,6 +1399,9 @@ struct DesktopApplication::State {
         apply("almanac",almanac.Handle());apply("performance",performance.Handle());
         apply("spectrum",spectrum.Handle());apply("dynamicIsland",dynamicIsland.Handle());
         apply("dock",dock.Handle());
+        // 本 fork：音乐卡片本身也是一个可独立控制的组件。原来它不在这张表里，
+        // 全屏歌词时没法单独压下去，只能跟着别的组件一起被遮挡。
+        apply("music",musicDesktop.Handle());
         for(const auto& collection:organizer.Snapshot().collections)apply("organizer",organizer.Handle(collection.id));
         struct DockPolicy { bool visible; } dockPolicy{!fullscreen||musicPage.ComponentVisible("dock")};
         EnumWindows([](HWND target,LPARAM data)->BOOL{

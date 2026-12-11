@@ -805,7 +805,9 @@ struct OrganizerSession::Impl {
             const auto itemPath=Wide(c->items[index].path);
             if(GetFileAttributesW(itemPath.c_str())!=INVALID_FILE_ATTRIBUTES){
                 // Start the program before any repaint (closing the search redraws).
-                const bool opened=owner.open(window.Handle(),itemPath);
+                // open 是注入进来的回调，构造时没给就是空的 std::function —— 直接
+                // 调用会抛 bad_function_call，被消息循环吞掉后表现为"双击没反应"。
+                const bool opened=owner.open?owner.open(window.Handle(),itemPath):false;
                 if(view.searchOpen)CloseSearch();
                 if(!opened){owner.error="open";owner.Publish(true);}
                 return;
