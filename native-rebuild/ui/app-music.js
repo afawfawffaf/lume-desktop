@@ -17,6 +17,8 @@ export function createAppMusic({ bridge, content, getState, showNotice, t,
     musicDesktopState = { enabled: false, pending: false },
     musicDesktopPromise = null,
     musicDesktopController = null,
+    // 最后一次收到的 MV 快照。主界面不渲染 MV，留着供后续需要时查。
+    musicMvState = null,
     musicRuntime = null,
     musicRuntimePromise = null,
     musicOpenGeneration = 0;
@@ -146,8 +148,18 @@ export function createAppMusic({ bridge, content, getState, showNotice, t,
   // dispatch branch for music host messages, in the original order:
   // music-desktop-state → runtime receive → music-state → resource-snapshot
   // → music-score → music-lyrics. true = consumed.
+  // music-mv-state 由本 fork 的 MV 功能引入，音乐页在 music-entry.js 里消费它；
+  // 主界面没有 MV 界面，以前就没人接。但宿主按播放进度每 ~46ms 推一次，落到
+  // dispatch 末尾的 render() 会把整个 #content 重建，于是 21 次/秒。用户按下
+  // 鼠标那一刻命中的节点，抬起前就被销毁重建了，浏览器不认为 mousedown 和
+  // mouseup 落在同一目标上，合成不出 click —— 开关、标签这类依赖 click 的
+  // 控件在播放期间全部点不动。这里收下就好，主界面不用它。
   function handleEvent(event) {
     if (event.type !== 'host') return false;
+    if (event.message.type === 'music-mv-state') {
+      musicMvState = event.message;
+      return true;
+    }
     if (event.message.type === 'music-desktop-state') {
       musicDesktopState = event.message;
       musicDesktopController?.receive(event.message);

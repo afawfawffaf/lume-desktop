@@ -127,6 +127,10 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
     const value = preferences || {};
     return `
       ${section('mode', '歌词样式', STYLES.map(item => [item.id, item.label]), value.mode)}
+      <button class="MusicCardMenuRow" type="button" data-music-card-menu-lyrics>
+        <span class="MusicCardMenuLabel">显示歌词</span>
+        <span class="MusicCardMenuValue">${preferences?.lyricsVisible === false ? '已关闭' : '显示中'}</span>
+      </button>
       ${section('fontFamily', '字体设置', FONTS, value.fontFamily || '')}
       <button class="MusicCardMenuRow" type="button" data-music-card-menu-toggle="color"
           aria-expanded="false" aria-controls="music-card-menu-color">
@@ -169,8 +173,6 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
         <button type="button" role="menuitem" data-music-card-menu-mv="pin-query">搜索指定 MV…</button>
         <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.floating ? 'float-off' : 'float-on'}"
           ${mv?.enabled ? '' : 'disabled'}>${mv?.floating ? '收回悬浮窗' : '脱离应用悬浮显示'}</button>
-        <button type="button" role="menuitem" data-music-card-menu-lyrics
-          aria-checked="${preferences?.lyricsVisible === false ? 'false' : 'true'}">${preferences?.lyricsVisible === false ? '恢复歌词样式' : '隐藏歌词样式'}</button>
         ${mv?.enabled && mv?.status === 'failed' ? `<p class="MusicCardMenuHint" role="status">${escape(mvFailureText(mv.detail) || '这个 MV 放不了')}</p>` : ''}
         <div class="MusicCardMenuMvOffset">
           <button type="button" role="menuitem" data-music-card-menu-mv-offset="-5" aria-label="前移 5 秒">−5</button>
