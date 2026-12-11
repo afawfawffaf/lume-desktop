@@ -19,6 +19,9 @@ public:
     using MusicDropHandler = std::function<void(std::vector<std::wstring>)>;
     using ApplicationCommandHandler = std::function<void(std::wstring_view)>;
     using VisibilityHandler = std::function<void(bool)>;
+    // 窗口被隐藏/最小化时是否允许挂起 WebView。回答 false 时不挂起，页面
+    // 继续跑——音乐正在播放时必须这样，否则播放控制和进度会冻住。
+    using SuspendGuard = std::function<bool()>;
     // UI-thread, non-reentrant manifest lookup: exact filename -> expected bytes.
     // Zero, missing callback or exception denies access. Never return a file path.
     using MusicFontAssetLookup = std::function<std::uint64_t(std::wstring_view)>;
@@ -26,6 +29,8 @@ public:
     // validates the page origin, bounds the envelope, and defers delivery.
     void ConfigureApplicationCommands(ApplicationCommandHandler handler);
     void ConfigureVisibility(VisibilityHandler handler);
+    // 可选。没设置时按"总是允许挂起"处理，保持原有行为。
+    void ConfigureSuspendGuard(SuspendGuard guard);
     void ConfigureThreadWake(UINT message, std::function<void()> handler);
     // UI thread; callable before Run. Resizes around the current top-left.
     bool SetInterfaceScale(int percent);
@@ -52,6 +57,7 @@ private:
     MusicFontAssetLookup musicFontAssetLookup_;
     ApplicationCommandHandler applicationHandler_;
     VisibilityHandler visibilityHandler_;
+    SuspendGuard suspendGuard_;
     UINT wakeMessage_ = 0;
     int interfaceScale_ = 75;
     std::function<void()> wakeHandler_;
