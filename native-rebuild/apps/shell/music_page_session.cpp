@@ -15,7 +15,7 @@ using platform::windows::MusicPageWindowOptions;
 namespace {
 
 using Json = nlohmann::json;
-const std::set<std::string> componentIds{"dock","clock","calendar","weather","todayTodo","almanac","performance","spectrum","organizer","dynamicIsland"};
+const std::set<std::string> componentIds{"dock","clock","calendar","weather","todayTodo","almanac","performance","spectrum","organizer","dynamicIsland","music"};
 
 // The settings page speaks its own strict family, the same shape the desktop
 // widget uses, so one malformed message cannot reach the card.
@@ -78,9 +78,14 @@ struct MusicPageSession::Impl {
                 const auto parsed=Json::parse(bytes);
                 if(parsed.is_object()&&parsed.size()==2&&parsed.value("version",0)==1&&parsed.contains("components")) {
                     const auto& values=parsed["components"];
-                    if(values.is_object()&&values.size()==componentIds.size()){
-                        bool valid=true;for(const auto& id:componentIds)valid=valid&&values.contains(id)&&values[id].is_boolean();
-                        if(valid)for(const auto& id:componentIds)components[id]=values[id].get<bool>();
+                    // 逐项读取，不要求条目数完全相等：新增组件（比如本 fork 的
+                    // music）之后，旧配置文件里少一项，原来那种 size 相等判断会
+                    // 把整份配置丢掉，用户此前的开关全部回退成默认值。
+                    // 现在只认已知 id 的布尔值，缺失的项保持默认（true）。
+                    if(values.is_object()){
+                        for(const auto& id:componentIds)
+                            if(values.contains(id)&&values[id].is_boolean())
+                                components[id]=values[id].get<bool>();
                     }
                 }
             }

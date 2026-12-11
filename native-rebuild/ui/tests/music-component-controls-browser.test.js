@@ -14,7 +14,9 @@ test('music component switches use independent native state and saving guards',(
   const controller=createMusicComponentControls({send:(...args)=>{sent.push(args);return true;}});
   controller.toggle('dock');
   const controls=musicComponentControls(controller.state);
-  assert.equal(controls.length,10);
+  // 本 fork 在列表末尾加了 music（桌面音乐卡片自身也可独立控制），
+  // 这里跟着 MUSIC_COMPONENTS 走，避免以后再加组件又要改一遍。
+  assert.equal(controls.length,MUSIC_COMPONENTS.length);
   assert.deepEqual(controls.find(item=>item.id==='dock'),{id:'dock',label:'Dock 栏',enabled:true,pending:true,error:''});
   assert.deepEqual(sent,[['setVisible',{id:'dock',value:false}]]);
   assert.equal(JSON.stringify(original),before);

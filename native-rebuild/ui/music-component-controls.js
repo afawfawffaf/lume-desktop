@@ -12,6 +12,10 @@ export const MUSIC_COMPONENTS=Object.freeze([
   ['spectrum','音频频谱','Audio spectrum','spectrum-toggle'],
   ['organizer','图标收纳','Icon organizer','organizer-toggle'],
   ['dynamicIsland','灵动岛','Dynamic Island',null],
+  // 音乐卡片自己也是一个可独立控制的组件：全屏歌词时它可以单独压下去。
+  // action 字段目前没有消费者（只按 id 走），这里留 null 以免和别处的
+  // data-action="music-toggle"（桌面组件总开关）撞名。
+  ['music','音乐','Music',null]
 ].map(([id,zh,en,action])=>Object.freeze({id,zh,en,action})));
 
 export function musicComponentControls(state={}) {

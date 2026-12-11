@@ -54,6 +54,9 @@ public:
     std::optional<std::wstring> HandleMessage(const std::wstring&);
     std::wstring State() const;
     bool Running() const;
+    // 音乐卡片窗口句柄，用于"全屏歌词中的桌面组件"里独立隐藏它。
+    // 和别的组件一样：只有全屏歌词期间才需要压下去，退出全屏恢复。
+    HWND Handle() const;
     void Shutdown();
 
 private:
