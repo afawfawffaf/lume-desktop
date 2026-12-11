@@ -354,10 +354,11 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     }
     void StartSuspend(std::uint32_t generation) {
         if (closing || suspendInFlight) return;
-        // 音乐正在播放的时候不能挂起：音频走独立的 LumeMusicHost 会继续发声，
-        // 但播放控制、进度和歌词都冻在这个页面里，用户会以为音乐坏了。
-        // 让生命周期回到"可见"状态，下一次真正空闲时还能重新挂起。
+        // 防御性复查：调用方（WM_SIZE / WM_SHOWWINDOW）在进入清理流程前已经问过
+        // guard 了。这里再问一次，避免在清理等待期间状态发生变化——比如用户在
+        // 隐藏动画期间点了播放。到时不再挂起，直接当失败处理。
         if (suspendGuard && !suspendGuard()) {
+            if (controller) controller->put_IsVisible(TRUE);
             ApplyLifecycleActions(lifecycle.OnSuspendCompleted(generation, false));
             return;
         }
@@ -834,6 +835,10 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
         // 任何东西需要绘制，继续让 WebView2 全速合成只是白占内存。原先只认
         // SIZE_MINIMIZED，隐藏到托盘、被移出屏幕、尺寸归零这几种都不会挂起。
         if (wparam == SIZE_MINIMIZED || (LOWORD(lparam) == 0 || HIWORD(lparam) == 0)) {
+            // 不能挂起时（音乐在放）就什么都不动：既不隐藏页面，也不进清理流程。
+            // 一旦把 IsVisible 设成 FALSE 再回头恢复，页面会停在"不可见"上，
+            // 用户切回来整个界面点不动。
+            if (state->suspendGuard && !state->suspendGuard()) { state->Layout(); return 0; }
             if (state->controller) state->controller->put_IsVisible(FALSE);
             state->ApplyLifecycleActions(state->lifecycle.OnHidden());
         } else {
@@ -849,6 +854,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
         // 能看出来。隐藏就挂起，显示就恢复，和最小化走同一条生命周期。
         if (state->ready && !state->closing) {
             if (!wparam) {
+                if (state->suspendGuard && !state->suspendGuard()) break;
                 if (state->controller) state->controller->put_IsVisible(FALSE);
                 state->ApplyLifecycleActions(state->lifecycle.OnHidden());
             } else if (state->lifecycle.CurrentStage() != ui::WebViewLifecycle::Stage::Active) {
