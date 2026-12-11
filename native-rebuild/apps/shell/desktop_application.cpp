@@ -608,14 +608,6 @@ struct DesktopApplication::State {
             if(!visible){radial.CancelCapture();musicAccounts.CancelActive();musicOnline.Cancel();musicLibrary.SetVisible(false);musicFonts.Cancel();musicBackground.CancelActive();musicBackground.SetVisible(false);}
             if(visible && ready && !exiting) {PostCurrentState();updateNotifications.RetryPresentation();}
         });
-        // 正在播放音乐时不挂起主 WebView：音频本身走独立的 LumeMusicHost，
-        // 但播放控制、进度和歌词都在这个页面里。挂起会冻住它们，看起来就像
-        // 音乐坏了。视觉特效可以不要，但用户得能控制播放。
-        window.ConfigureSuspendGuard([this]{
-            if(exiting)return true;
-            if(music.Snapshot().playing)return false;
-            return true;
-        });
         ConfigureServiceLifecycle();
     }
     MusicSessionOptions PlaybackOptions() {

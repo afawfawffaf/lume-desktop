@@ -78,15 +78,4 @@ void WebViewLifecycle::Close() noexcept {
     inFlight_.reset();
     ++generation_;
 }
-
-WebViewLifecycle::Stage WebViewLifecycle::CurrentStage() const noexcept {
-    switch (phase_) {
-    case Phase::Cold: return Stage::Cold;
-    case Phase::Active: return Stage::Active;
-    case Phase::Cleaning: return Stage::Cleaning;
-    case Phase::Hidden: return Stage::Hidden;
-    case Phase::Closed: return Stage::Closed;
-    }
-    return Stage::Cold;
-}
 }

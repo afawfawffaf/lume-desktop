@@ -218,7 +218,6 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     MusicDropHandler musicDropHandler;
     ApplicationCommandHandler applicationHandler;
     VisibilityHandler visibilityHandler;
-    SuspendGuard suspendGuard;
     std::wstring wallpaperMediaDirectory;
     std::wstring musicFontDirectory;
     MusicFontAssetLookup musicFontAssetLookup;
@@ -354,13 +353,6 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     }
     void StartSuspend(std::uint32_t generation) {
         if (closing || suspendInFlight) return;
-        // 音乐正在播放的时候不能挂起：音频走独立的 LumeMusicHost 会继续发声，
-        // 但播放控制、进度和歌词都冻在这个页面里，用户会以为音乐坏了。
-        // 让生命周期回到"可见"状态，下一次真正空闲时还能重新挂起。
-        if (suspendGuard && !suspendGuard()) {
-            ApplyLifecycleActions(lifecycle.OnSuspendCompleted(generation, false));
-            return;
-        }
         if(!lifecycleView){ApplyLifecycleActions(lifecycle.OnSuspendCompleted(generation,false));return;}
         suspendInFlight = true;
         if (memoryView) memoryView->put_MemoryUsageTargetLevel(
@@ -830,10 +822,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
     switch (message) {
     case WM_SIZE:
         if (state->resizingInterface) { state->Layout(); return 0; }
-        // 窗口收缩到 0 尺寸时内容区已经不可见，和最小化是同一件事：页面没有
-        // 任何东西需要绘制，继续让 WebView2 全速合成只是白占内存。原先只认
-        // SIZE_MINIMIZED，隐藏到托盘、被移出屏幕、尺寸归零这几种都不会挂起。
-        if (wparam == SIZE_MINIMIZED || (LOWORD(lparam) == 0 || HIWORD(lparam) == 0)) {
+        if (wparam == SIZE_MINIMIZED) {
             if (state->controller) state->controller->put_IsVisible(FALSE);
             state->ApplyLifecycleActions(state->lifecycle.OnHidden());
         } else {
@@ -844,22 +833,6 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
                 state->Post(L"{\"version\":1,\"type\":\"visibility\",\"visible\":true}");
         }
         state->Layout(); return 0;
-    case WM_SHOWWINDOW:
-        // 隐藏到托盘 / 被父窗口带走时不会收到 WM_SIZE，只在 WM_SHOWWINDOW 里
-        // 能看出来。隐藏就挂起，显示就恢复，和最小化走同一条生命周期。
-        if (state->ready && !state->closing) {
-            if (!wparam) {
-                if (state->controller) state->controller->put_IsVisible(FALSE);
-                state->ApplyLifecycleActions(state->lifecycle.OnHidden());
-            } else if (state->lifecycle.CurrentStage() != ui::WebViewLifecycle::Stage::Active) {
-                if (state->controller) state->controller->put_IsVisible(TRUE);
-                const auto shown = state->lifecycle.OnVisible();
-                state->ApplyLifecycleActions(shown);
-                if (shown.empty())
-                    state->Post(L"{\"version\":1,\"type\":\"visibility\",\"visible\":true}");
-            }
-        }
-        break;
     case WM_DPICHANGED: {
         auto* rect = reinterpret_cast<RECT*>(lparam);
         if (state->fullscreen) state->FitFullscreenMonitor();
@@ -970,7 +943,6 @@ int WebViewPageWindow::Run(HINSTANCE instance,CommandHandler handler,bool verifi
     state_->musicFontAssetLookup=musicFontAssetLookup_;
     state_->applicationHandler=applicationHandler_;
     state_->visibilityHandler=visibilityHandler_;
-    state_->suspendGuard=suspendGuard_;
     if(verification) {
         state_->verificationReadyScript=verificationReadyScript;
         if(verificationRasterDpi) {
@@ -1062,9 +1034,6 @@ void WebViewPageWindow::ConfigureApplicationCommands(ApplicationCommandHandler h
 }
 void WebViewPageWindow::ConfigureVisibility(VisibilityHandler handler) {
     visibilityHandler_=std::move(handler);
-}
-void WebViewPageWindow::ConfigureSuspendGuard(SuspendGuard guard) {
-    suspendGuard_=std::move(guard);
 }
 bool WebViewPageWindow::SetInterfaceScale(int percent) {
     if (percent<50 || percent>75) return false;

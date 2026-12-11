@@ -25,11 +25,6 @@ public:
     std::vector<Action> OnSuspendCompleted(std::uint32_t generation, bool success) noexcept;
     void Close() noexcept;
 
-    // 只读地看当前阶段。平台层在 WM_SHOWWINDOW 里需要区分"已经在显示"和
-    // "刚被重新显示"，否则每次显示都会多发一轮 Resume 动作。
-    enum class Stage { Cold, Active, Cleaning, Hidden, Closed };
-    Stage CurrentStage() const noexcept;
-
 private:
     enum class Phase { Cold, Active, Cleaning, Hidden, Closed };
     Phase phase_ = Phase::Cold;
