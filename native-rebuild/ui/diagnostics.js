@@ -72,6 +72,7 @@ const healthFields = {
   "performance-state": ["enabled", "running", "materialStatus", "loadStatus", "error"],
   "almanac-state": ["enabled", "running", "materialStatus", "loadStatus", "error"],
   "minimize-state": ["enabled", "running", "hosts", "hooks", "pendingCleanup", "loadStatus", "error"],
+  "external-tools-state": ["available", "installed", "running", "mode", "error", "openError", "exitCode", "completed", "capturesDirectory", "recordingsDirectory", "shortcutCode", "shortcutRegistered", "shortcutMode", "shortcutError"],
 };
 
 function healthSnapshot(message) {

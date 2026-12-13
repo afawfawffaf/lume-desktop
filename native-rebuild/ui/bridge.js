@@ -439,6 +439,27 @@ export function validHostMessage(m) {
       (!m.saved||(m.result==='applied'&&m.loadStatus==='loaded'&&
         (m.error===''||(m.error==='visibility'&&m.enabled&&m.running))));
   }
+  // 本 fork：外部工具（轻雪 / SnowAir）的状态。没装是正常状态，available=false。
+  if(m.type==='external-tools-state') {
+    const modes=['capture','pin','long','video','ocr','demo','edit','qr'];
+    const shortcutsOk=m.shortcuts&&typeof m.shortcuts==='object'&&!Array.isArray(m.shortcuts)&&
+      Object.entries(m.shortcuts).every(([key,value])=>modes.includes(key)&&integerIn(value,1,0xffff));
+    return exactKeys(m,['version','type','available','installed','running','mode','error','openError','exitCode','completed','result','capturesDirectory','recordingsDirectory','shortcuts','shortcutError']) &&
+      ['available','installed','running','completed'].every(k=>typeof m[k]==='boolean') &&
+      integerIn(m.exitCode,0,0xffffffff) &&
+      // 空串是正常的"还没运行过任何模式"，必须和模式名一起接受。
+      (m.mode===''||modes.includes(m.mode)) &&
+      ['','not-installed','not-configured','missing-executable','launch','busy','timed-out','exited-nonzero','cancelled'].includes(m.error) &&
+      ['','open-directory'].includes(m.openError) &&
+      ['','shortcut-unavailable'].includes(m.shortcutError) &&
+      shortcutsOk &&
+      // 目录是宿主解析出的绝对路径，或空串（未解析）。
+      [m.capturesDirectory,m.recordingsDirectory].every(v=>typeof v==='string'&&v.length<=4096) &&
+      ['running','idle'].includes(m.result) &&
+      // 没装时不可能有正在运行的子进程，也不该报告完成。
+      (!m.available||(m.running?m.result==='running':true)) &&
+      (m.running||!m.completed||m.available);
+  }
   if (m.type === "organizer-state") {
     const required=[...widgetKeys,"title","count","mode","layout","collections"];
     if(!exactKeys(m,Object.hasOwn(m,"iconScale")?[...required,"iconScale"]:required) ||
@@ -622,6 +643,29 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
         return false;
       }
     },
+    // 本 fork：外部工具走 JSON 协议，而不是 v1 扁平字符串。
+    // 原因是快捷键要同时带 code 和 mode 两个参数，扁平协议表达不了。
+    // 必须像 postScoped 一样直接传对象：宿主用 get_WebMessageAsJson 读，
+    // 若这里传字符串，宿主拿到的是带引号的字面量，is_object() 为假而丢弃。
+    sendExternalTool(action, ...rest) {
+      if (typeof webview?.postMessage !== "function") return false;
+      const message = { version: 1, scope: "external-tools", action };
+      if (action === "run" && typeof rest[0] === "string") message.mode = rest[0];
+      else if (action === "open" && typeof rest[0] === "string") message.target = rest[0];
+      else if (action === "shortcut") {
+        // code 必须是非负整数；0 表示清除该模式的快捷键。
+        if (!integerIn(rest[0], 0, 0xffff)) return false;
+        if (typeof rest[1] !== "string") return false;
+        message.code = rest[0];
+        message.mode = rest[1];
+      } else return false;
+      try {
+        webview.postMessage(message);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     send(...parts) {
       const [kind, action, value] = parts;
       const allowed =
@@ -664,6 +708,17 @@ export function createBridge(webview = globalThis.window?.chrome?.webview) {
             (action==='durationMs' && integerIn(value,50,2000)) ||
             (action==='unhideDurationMs' && integerIn(value,0,5000)) ||
             (action==='engine' && ['modern','classic'].includes(value)))))) ||
+        // 本 fork：外部工具（轻雪 / SnowAir）。只允许"运行某个模式"，不暴露任意路径，
+        // 因为可执行文件由宿主自己探测，页面无法指定要启动什么。
+        (kind === 'externalTool' && parts.length === 3 && action === 'run' &&
+          ['capture','pin','long','video','ocr','demo','edit','qr'].includes(value)) ||
+        // 打开轻雪自己的产物目录。Lume 不设置路径，只负责跳转。
+        (kind === 'externalTool' && parts.length === 3 && action === 'open' &&
+          ['captures','recordings'].includes(value)) ||
+        // 给某个模式注册全局快捷键。value 是 Lume 统一的 vk+256*mods 编码，
+        // parts[3] 是该模式；code 传 0 表示清除这一行的快捷键。
+        (kind === 'externalTool' && parts.length === 4 && action === 'shortcut' &&
+          integerIn(value,0,0xffff) && ['capture','long','video','ocr','qr','pin','demo','edit'].includes(parts[3])) ||
         (kind === 'icons' && ((parts.length===2&&action==='reset') ||
           (parts.length===3 && ((['enabled','autoHide','restoreOnInput'].includes(action)&&typeof value==='boolean') ||
            (action==='delay'&&Number.isInteger(value)&&value>=3&&value<=60))))) ||

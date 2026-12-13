@@ -41,6 +41,7 @@ import {mountDockSummonShortcut} from './dock.js';
 import {islandStatus,syncIslandControls,validIslandHoverDelay,previewIslandHoverDelay} from './dynamic-island.js';
 import {createComponentSettingsController} from './component-settings.js';
 import {createComponentSettingsCommands} from './component-settings-commands.js';
+import {createExternalToolShortcutRecorder} from './external-tools.js';
 import {islandStyleWidgets} from './island-styles.js';
 import {mountExpandedWidgetPicker} from './expanded-widgets.js';
 import {mountTodoBoards} from './todo-board.js';
@@ -77,6 +78,14 @@ const notices = createNoticeController(notice);
 // exists: the factory eagerly needs both notices and modal references.
 const componentCommands=createComponentSettingsCommands({getState:()=>state,request,
   send:(...command)=>bridge.send(...command),showNotice});
+// 本 fork：轻雪工具的全局快捷键录制器。编码与轮盘菜单一致。
+// 直接走 JSON 协议：快捷键要同时带 code 和 mode，v1 扁平协议表达不了，
+// 也不能复用 request()——它的第一个参数是 scope，形状对不上。
+const externalToolShortcut=createExternalToolShortcutRecorder({
+  getState:()=>state,
+  send:(action,...rest)=>bridge.sendExternalTool(action,...rest),
+  showNotice,
+});
 const unmountSelect=mountSettingsSelect(content,(id,value)=>componentCommands.select(id,value));
 const unmountChoice=mountSettingsChoice(content);
 const radialShortcut=mountRadialShortcut(content,{
@@ -370,8 +379,12 @@ function updateVisibility() {
 }
 function request(scope, key, ...values) {
   if ((scope === 'clock' ? state.status : state[`${scope}Status`]) === 'saving') return;
-  if (['taskbar','minimize','radial','dock','dynamicIsland'].includes(scope) && state[`${scope}Status`]==='loading') return;
-  if (bridge.send(scope, key, ...values))
+  if (['taskbar','minimize','radial','dock','dynamicIsland','externalTools'].includes(scope) && state[`${scope}Status`]==='loading') return;
+  // 外部工具走 JSON 协议：快捷键需要同时带 code 和 mode。
+  const ok = scope === 'externalTool'
+    ? bridge.sendExternalTool(key, ...values)
+    : bridge.send(scope, key, ...values);
+  if (ok)
     dispatch({ type: "request", scope, key, value:values[0] });
   else dispatch({ type: "unavailable", scope });
 }
@@ -381,6 +394,8 @@ content.addEventListener("click", (event) => {
   notices.dismiss();
   if (music.isMusicRoot(button)) return;
   if (wallpaper.handleContentClick(button)) return;
+  // 录制器优先：录制中点击录制按钮本身只切换状态，不当作普通命令。
+  if (externalToolShortcut.click(button)) return;
   else if (button.dataset.view) {
     tab = button.dataset.view === "todayTodo" ? "todo" : button.dataset.view === "dock" ? "dock" : "settings";
     dispatch({ type: "navigate", view: button.dataset.view });
@@ -403,7 +418,7 @@ content.addEventListener("click", (event) => {
     const id = button.dataset.open;
     if(id==="music")music.openMusicDesktopSettings();
     else if(id==="notes"){if(!bridge.notes("openWindow"))showNotice(t("便签暂不可用","Notes are unavailable"));}
-    else if (["widgets", "clock", "calendar", "performance", "spectrum", "almanac", "todayTodo", "weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland"].includes(id)) {
+    else if (["widgets", "clock", "calendar", "performance", "spectrum", "almanac", "todayTodo", "weather","organizer","icons","taskbar","minimize","radial","dock","dynamicIsland","externalTools"].includes(id)) {
       if(id==="dynamicIsland")tab="home";
       else if(id==="todayTodo")tab="todo";
       else if(id==="dock")tab="dock";
@@ -464,6 +479,8 @@ content.addEventListener("pointerdown", (event) => {
   if (bridge.send("window", "drag")) event.preventDefault();
 }, true);
 document.addEventListener("keydown",event=>{
+  // 录制中先交给录制器：它要吞掉按键，避免触发页面自己的快捷键。
+  if(externalToolShortcut.key(event))return;
   if (music.handleKeydown(event)) return;
   wallpaper.handleKeydown(event);
 });

@@ -21,6 +21,9 @@ add_library(lume-platform-windows STATIC
   platform/windows/dynamic_island/island_drag_source.cpp
   # 本 fork：剪贴板与文件架子的数据层。
   platform/windows/clipboard/clipboard_history.cpp
+  # 本 fork：外部工具（轻雪 / SnowAir）的发现与一次性进程托管。
+  platform/windows/external_tools/external_tool_process.cpp
+  platform/windows/external_tools/external_tool_shortcut.cpp
 )
 target_include_directories(lume-platform-windows PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-platform-windows PUBLIC cxx_std_17)

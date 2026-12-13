@@ -130,6 +130,12 @@ enum class PageCommand {
     DockSummonShortcutFirst,
     DockSummonShortcutLast = DockSummonShortcutFirst + 4095,
     IslandCalendarDefault, IslandCalendarChineseAlmanac,
+    // 本 fork：把第三方工具（轻雪 / SnowAir）当一次性子进程调用。
+    // 每个模式一条命令，值必须追加在末尾，不能插进已有的连续区间。
+    ExternalToolCapture, ExternalToolPin, ExternalToolLong, ExternalToolVideo,
+    ExternalToolOcr, ExternalToolDemo, ExternalToolEdit, ExternalToolQr,
+    // 打开轻雪自己的产物目录（Lume 不改它，只负责展示和跳转）。
+    ExternalToolOpenCaptures, ExternalToolOpenRecordings,
 };
 
 // Only the exact, versioned page protocol is accepted; no normalization.

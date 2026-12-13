@@ -99,6 +99,8 @@ const views = [
   "radial",
   "dock",
   "dynamicIsland",
+  // 本 fork：轻雪（SnowAir）第三方工具。
+  "externalTools",
   "search",
   "wallpaperDetail",
   "music",

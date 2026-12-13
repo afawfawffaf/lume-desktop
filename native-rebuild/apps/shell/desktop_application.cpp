@@ -20,6 +20,7 @@
 #include "apps/shell/desktop_icons_session.h"
 #include "apps/shell/taskbar_session.h"
 #include "apps/shell/minimize_animation_session.h"
+#include "apps/shell/external_tools_session.h"
 #include "apps/shell/music_preferences_session.h"
 #include "apps/shell/music_library_coordinator.h"
 #include "apps/shell/notes_session.h"
@@ -400,6 +401,9 @@ struct DesktopApplication::State {
         minimize(instance,this->options.minimizePreferencesPath,
             Notifier(ManagerPage::MinimizeAnimation),
             nullptr,AnimationScope(this->options)),
+        // 本 fork：外部工具。构造时不给路径，Restore() 里按 exe 目录和环境变量解析一次，
+        // 装没装都不影响启动。
+        externalTools(instance,Notifier(ManagerPage::ExternalTools)),
         applicationSettings(instance,SettingsOptions(this->options),
             [this](const std::wstring& message){
                 if(!applicationSettings.HasWork())window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
@@ -535,6 +539,9 @@ struct DesktopApplication::State {
                 } else if(const auto reply=applicationSettings.HandlePage(*command,window.Handle()))Post(*reply);
             } else if(const auto accountCommand=ui::ParseAccountPageJson(message))account.HandlePage(*accountCommand,window.Handle());
             else if(const auto notificationReply=dynamicIsland.HandleNotifications(message))Post(*notificationReply);
+            // 本 fork：外部工具（轻雪 / SnowAir）的协议命令（快捷键/目录/运行）。
+            // 它不走 v1 扁平协议，所以在 ParsePageJson 判为 Invalid 后落到这里。
+            else if(const auto toolReply=externalTools.HandleMessage(message))Post(*toolReply);
             else if(const auto boardReply=todoBoard.Handle(message))Post(*boardReply);
             else if(const auto providerCommand=ParseMusicProviderAccountCommand(message)) {
                 Post(musicAccounts.HandlePage(*providerCommand));
@@ -740,6 +747,9 @@ struct DesktopApplication::State {
         lifecycle.Add({"taskbar",310,start(taskbar),stop(taskbar),[this]{return taskbar.HasWork()||(taskbar.Preferences().enabled&&taskbar.Preferences().transparentTaskbar);}});
         lifecycle.Add({"minimize",300,[this]{if(options.minimizeVisible)minimize.Restore();},stop(minimize),[this]{return minimize.Running();}});
         lifecycle.Add({"radial",30,[this]{if(options.radialVisible)radial.Restore();},stop(radial),[this]{return radial.Running();}});
+        // 本 fork：外部工具不常驻，Restore 只解析一次安装路径（找不到也不报错）。
+        // HasWork 只看是否有正在跑的子进程，退避优先级放在最外层。
+        lifecycle.Add({"external-tools",25,start(externalTools),stop(externalTools),[this]{return externalTools.Running();}});
         lifecycle.Add({"dock",40,start(dock),stop(dock),[this]{return dock.Running()||dock.Snapshot().enabled;}});
         lifecycle.Add({"island",50,[this]{
             const bool english=applicationSettings.Preferences().language=="en";
@@ -1218,7 +1228,7 @@ struct DesktopApplication::State {
         auto modules=nlohmann::json::object();
         for(const auto& snapshot:{ui::ClockPageState(clock),calendar.State(),performance.State(),spectrum.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
-            taskbar.State(),minimize.State(),wallpaper.State(),applicationSettings.State()}) {
+            taskbar.State(),minimize.State(),wallpaper.State(),applicationSettings.State(),externalTools.State()}) {
             const auto value=nlohmann::json::parse(Utf8(snapshot),nullptr,false);
             if(value.is_object())modules[value.value("type",std::string("unknown"))]=value;
         }
@@ -1638,6 +1648,9 @@ struct DesktopApplication::State {
         Post(dynamicIsland.NotificationsState());
         Post(desktopIcons.State());
         Post(taskbar.State());
+        // 本 fork：外部工具的可用状态（是否装好轻雪）要随首帧推给页面，
+        // 否则按钮永远是"未检测到"。
+        Post(externalTools.State());
         if(options.minimizeVisible)Post(minimize.State());
         const auto wallpaperState=wallpaper.State();
         if(!wallpaperState.empty())Post(wallpaperState);
@@ -1715,6 +1728,9 @@ struct DesktopApplication::State {
         else if(const auto dockMessage=dock.HandlePage(command)){Post(*dockMessage);Wake();}
         else if(const auto islandMessage=dynamicIsland.HandlePage(command)){Post(*islandMessage);Wake();}
         else if(const auto iconsMessage=desktopIcons.HandlePage(command)){Post(*iconsMessage);Wake();}
+        // 本 fork：外部工具。返回的是"已受理"的状态快照，真正的结果由
+        // FinishedMessage 回到 UI 线程后再推一次。
+        else if(const auto toolMessage=externalTools.HandlePage(command)){Post(*toolMessage);Wake();}
         else if(const auto next=ui::TaskbarPreferencesForPage(command,taskbar.Preferences())) {
             taskbar.Apply(*next);Post(taskbar.State());Wake();
         }
@@ -1742,7 +1758,7 @@ struct DesktopApplication::State {
         // Capture initial state only when the diagnostics feature is enabled.
         if constexpr(diagnostics::FeatureEnabled)for(const auto& snapshot:{ui::ClockPageState(clock),calendar.State(),performance.State(),spectrum.State(),
             almanac.State(),todayTodo.State(),weather.State(),organizer.State(),dock.State(),desktopIcons.State(),
-            taskbar.State(),minimize.State(),wallpaper.State(),applicationSettings.State()})
+            taskbar.State(),minimize.State(),wallpaper.State(),applicationSettings.State(),externalTools.State()})
             RecordDiagnosticMessage(Utf8(snapshot));
         updateNotifications.SetLanguage(applicationSettings.Preferences().language=="en");updateNotifications.Start();
         reminders.UpdateAppearance(Appearance());remindersStarted=true;reminders.Start();
@@ -1857,6 +1873,9 @@ struct DesktopApplication::State {
     DesktopIconsSession desktopIcons;
     TaskbarSession taskbar;
     MinimizeAnimationSession minimize;
+    // 本 fork 新增：把第三方工具（轻雪 / SnowAir）当一次性子进程调用。
+    // 不常驻、不注册热键、不接管剪贴板，用户自己装的副本仍归用户。
+    ExternalToolsSession externalTools;
     ApplicationSettingsSession applicationSettings;
     WallpaperSession wallpaper;
     MusicBackgroundSession musicBackground;

@@ -18,6 +18,13 @@ target_compile_definitions(lume-desktop-icons-session PRIVATE UNICODE _UNICODE W
 target_link_libraries(lume-desktop-icons-session PUBLIC lume-desktop-icons-windows lume-platform-windows)
 lume_enable_native_warnings(lume-desktop-icons-session)
 
+# 本 fork：外部工具（轻雪 / SnowAir）。一次性子进程，不常驻、不注册热键。
+add_library(lume-external-tools-session STATIC apps/shell/external_tools_session.cpp)
+target_include_directories(lume-external-tools-session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(lume-external-tools-session PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(lume-external-tools-session PUBLIC lume-core lume-platform-windows)
+lume_enable_native_warnings(lume-external-tools-session)
+
 add_library(lume-music-host-runtime STATIC apps/music-host/music_host_runtime.cpp)
 target_include_directories(lume-music-host-runtime PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(lume-music-host-runtime PUBLIC cxx_std_17)
@@ -223,6 +230,7 @@ target_link_libraries(lume-desktop-application PUBLIC lume-calendar-session lume
 lume_enable_native_warnings(lume-desktop-application)
 target_link_libraries(lume-desktop-application PUBLIC lume-music-online)
 target_link_libraries(lume-desktop-application PUBLIC lume-radial-session lume-dock-session)
+target_link_libraries(lume-desktop-application PUBLIC lume-external-tools-session)
 target_link_libraries(lume-desktop-application PUBLIC lume-dynamic-island)
 target_link_libraries(lume-desktop-application PRIVATE lume-material-permission-session)
 target_link_libraries(lume-desktop-application PRIVATE lume-diagnostic-job-session lume-island-media-adapter)

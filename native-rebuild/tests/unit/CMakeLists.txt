@@ -42,6 +42,18 @@ lume_add_test(lume-clipboard-history-test clipboard_history_test.cpp
   LIBS lume-platform-windows TIMEOUT 60
   OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 set_tests_properties(lume-clipboard-history-test PROPERTIES WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+
+# 本 fork：外部工具的启动契约（命令行拼装 / 引号转义 / 模式映射）。
+# 纯逻辑，不启动任何子进程。
+lume_add_test(lume-external-tool-test external_tool_test.cpp
+  LIBS lume-core TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
+
+# 本 fork：外部工具的进程托管（发现 / 命名校验 / 退出判定）。
+# 用真实文件验证，不启动会碰屏幕或剪贴板的东西。
+lume_add_test(lume-external-tool-process-test external_tool_process_test.cpp
+  LIBS lume-platform-windows TIMEOUT 60
+  OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
 # Explicit visual preview only; never built by default or included in the installer.
 add_executable(lume-modal-preview EXCLUDE_FROM_ALL modal_preview.cpp)
 target_link_libraries(lume-modal-preview PRIVATE lume-page-window lume-core)

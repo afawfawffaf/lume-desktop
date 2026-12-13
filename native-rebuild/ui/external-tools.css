@@ -1,0 +1,25 @@
+/* 本 fork：轻雪工具页。
+   每个功能一行，「运行」和快捷键按钮并排放在右侧，快捷键按钮沿用
+   .radial-shortcut 的外观但收窄，避免 240px 的默认宽度把一行撑开。 */
+
+.external-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 行内快捷键按钮：等宽收缩，不换行，读起来像"这个功能的键"。 */
+.external-tool-actions .radial-shortcut {
+  width: auto;
+  min-width: 132px;
+  max-width: 260px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 录制态需要更宽，否则"再按一个键..."被省略号吃掉。 */
+.external-tool-actions .radial-shortcut[aria-pressed="true"] {
+  min-width: 168px;
+}

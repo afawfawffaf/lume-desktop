@@ -4,6 +4,8 @@
 
 add_library(lume-core STATIC
   core/diagnostics/diagnostics.cpp
+  # 本 fork：外部工具（轻雪 / SnowAir）的请求模型与命令行拼装。纯逻辑，无 Win32。
+  core/external_tools/external_tool.cpp
   core/radial/radial_menu.cpp
   core/dock/dock_model.cpp
   core/desktop_icons/desktop_icons_policy.cpp

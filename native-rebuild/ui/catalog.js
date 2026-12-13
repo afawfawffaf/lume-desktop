@@ -32,6 +32,12 @@ export const modules = [
     description: "音乐播放信息与控制",
     toggle: true,
   },
+  // 本 fork：轻雪（SnowAir）第三方工具。没有 toggle —— 它不常驻，没有可保存的开关。
+  {
+    id: "externalTools",
+    title: "轻雪工具",
+    description: "长截图、录屏、文字识别与二维码",
+  },
   {
     id: "radial",
     title: "轮盘菜单",
@@ -99,6 +105,7 @@ const englishItems = {
   minimize: ["macOS minimize animation", "Smooth window minimizing"],
   dock: ["Dock", "Launchpad and favourite apps"],
   dynamicIsland: ["Dynamic Island", "Music playback information and controls"],
+  externalTools: ["SnowAir tools", "Long screenshots, screen recording, text and QR recognition"],
   radial: ["Radial menu", "Quick access to screenshot and desktop tools"],
   widgets: ["Desktop widgets", "Clock, calendar, weather, almanac, performance, music, audio spectrum and icon organizer"],
   notes: ["Notes", "Show a sticky note on your desktop; open it to write and manage Markdown notes."],

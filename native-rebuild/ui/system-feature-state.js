@@ -11,6 +11,10 @@ export const initialSystemFeatureState = () => ({
   minimize:{enabled:false,running:false,durationMs:450,restore:true,launch:true,multiMonitor:false,
     unhideTaskbar:true,unhideDurationMs:450,engine:"modern",x64:false,x86:false,hosts:0,hooks:0,workers:0,systemError:0},
   minimizeStatus:"loading",minimizeError:"",minimizeLoadStatus:"fresh",
+  // 本 fork：外部工具（轻雪 / SnowAir）。available=false 表示没装，不是错误。
+  externalTools:{available:false,installed:false,running:false,mode:"",error:"",openError:"",exitCode:0,completed:false,result:"idle",capturesDirectory:"",recordingsDirectory:"",
+    shortcuts:{},shortcutError:""},
+  externalToolsStatus:"loading",externalToolsError:"",
 });
 export const unavailableSystemFeatureState = () => ({
   taskbarStatus:'unavailable',taskbarRequestRevision:null,taskbarPending:null,
@@ -84,6 +88,23 @@ export function reduceSystemFeatureState(state,event) {
       return {...state,icons:{enabled,running,enableAutoHide,autoHideDelay,showIconsOnAnyInput,manuallyHidden,desktops,autoHidden,pendingRestores},
         iconsError:m.error,iconsLoadStatus:m.loadStatus,
         iconsStatus:pending?"saving":failed?"error":m.saved?"saved":m.loadStatus==="recovered"?"recovered":"idle"};
+    }
+    if(m.type==="external-tools-state") {
+      // A missing tool is a state the page explains, never a failure: only a
+      // real launch error turns the status into "error".
+      const running=m.running===true;
+      const unavailable=m.available===false;
+      const failed=!unavailable && !running && !!m.error && m.error!=="not-installed";
+      return {...state,externalTools:{available:m.available===true,installed:m.installed===true,
+        running,mode:m.mode||"",error:m.error||"",openError:m.openError||"",exitCode:m.exitCode||0,
+        completed:m.completed===true,result:m.result||"idle",
+        capturesDirectory:m.capturesDirectory||"",recordingsDirectory:m.recordingsDirectory||"",
+        // 每个模式一个快捷键；没有的就是未设置，页面显示"设快捷键"。
+        shortcuts:m.shortcuts&&typeof m.shortcuts==='object'?{...m.shortcuts}:{},
+        shortcutError:m.shortcutError||""},
+        externalToolsError:m.error||"",
+        externalToolsStatus:unavailable?"unavailable":running?"saving":failed?"error":
+          m.completed?"applied":"idle"};
     }
   }
   return undefined;

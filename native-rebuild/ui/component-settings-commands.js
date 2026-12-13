@@ -58,6 +58,15 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
         request('dock','summonMode',action.slice('dock-summon-mode-'.length)==='edge'?'edge':'shortcut');
         return true;
       }
+      // 本 fork：轻雪（SnowAir）的每个按钮都是一次性调用，没有可保存的开关。
+      // 宿主侧会拒绝正在运行时的重复请求，这里不再重复判断。
+      if(typeof action==='string'&&action.startsWith('externalTool-')) {
+        const mode=action.slice('externalTool-'.length);
+        if(mode==='open-captures')request('externalTool','open','captures');
+        else if(mode==='open-recordings')request('externalTool','open','recordings');
+        else if(['capture','pin','long','video','ocr','demo','edit','qr'].includes(mode))request('externalTool','run',mode);
+        return true;
+      }
       if(typeof action==='string'&&action.startsWith('dynamicIsland-')) {
         const key=action.slice('dynamicIsland-'.length);
         if(key==='toggle')request('dynamicIsland','enabled',!state.dynamicIsland.enabled);
