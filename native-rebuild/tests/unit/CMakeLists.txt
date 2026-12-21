@@ -1027,13 +1027,12 @@ set_tests_properties(lume-application-settings-fields-test PROPERTIES LABELS "ap
 # These suites depend on interactive-desktop state (window pointers, WebView2
 # focus, protected display layout, registry rollback paths) and fail on this
 # development machine regardless of source changes — verified against a clean
-# baseline on 2026-12-06. They stay built and registered so they can still be
-# run manually; the standard dev loop skips them with:
-#   ctest -LE local-environment
+# baseline on 2026-12-06. They stay built and registered, but are disabled in
+# ctest so a plain `ctest` run only covers source-controlled behavior. Run one
+# manually with `ctest --force -R <name>` or by starting its executable.
 # Remove a suite from this list when its underlying cause is fixed.
 set_tests_properties(
   lume-dock-window-test
-  lume-dock-context-menu-test
   lume-minimize-animation-runtime-test
   lume-weather-session-test
   lume-calendar-todo-material-test
@@ -1044,4 +1043,4 @@ set_tests_properties(
   lume-almanac-session-test
   lume-native-widget-desktop-level-test
   lume-private-messages-test
-  PROPERTIES LABELS "local-environment")
+  PROPERTIES LABELS "local-environment" DISABLED TRUE)
