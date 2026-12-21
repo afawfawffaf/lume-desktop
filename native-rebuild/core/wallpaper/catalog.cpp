@@ -122,13 +122,9 @@ std::string MediaExtension(const CatalogItem& item) noexcept {
     } catch (...) { return {}; }
 }
 
-CatalogResult ParseCatalog(const std::string& json) noexcept {
+namespace {
+CatalogResult ParseCatalogRecords(const Json& root) noexcept {
     try {
-        if (json.empty() || json.size() > kMaxCatalogBytes) return {{}, "WALLPAPER_CATALOG_SIZE"};
-        auto root = Json::parse(json, [](int depth, Json::parse_event_t, Json&) {
-            if (depth > 24) throw std::invalid_argument("catalog depth");
-            return true;
-        });
         if (!root.is_object() || !root.contains("wallpapers") ||
             !root["wallpapers"].is_array() || root["wallpapers"].size() > kMaxLibraryItems)
             return {{}, "WALLPAPER_CATALOG_SCHEMA"};
@@ -197,6 +193,18 @@ CatalogResult ParseCatalog(const std::string& json) noexcept {
             result.items.push_back(std::move(item));
         }
         return result;
+    } catch (...) { return {{}, "WALLPAPER_CATALOG_INVALID"}; }
+}
+}
+
+CatalogResult ParseCatalog(const std::string& json) noexcept {
+    try {
+        if (json.empty() || json.size() > kMaxCatalogBytes) return {{}, "WALLPAPER_CATALOG_SIZE"};
+        auto root = Json::parse(json, [](int depth, Json::parse_event_t, Json&) {
+            if (depth > 24) throw std::invalid_argument("catalog depth");
+            return true;
+        });
+        return ParseCatalogRecords(root);
     } catch (...) { return {{}, "WALLPAPER_CATALOG_INVALID"}; }
 }
 
@@ -282,7 +290,7 @@ CatalogCacheStatus CatalogCache::Load() noexcept {
         const auto images = root["imageCatalogLoaded"].get<bool>();
         const auto videos = root["videoCatalogLoaded"].get<bool>();
         if (!images && !videos) return CacheError("WALLPAPER_CATALOG_CACHE_SCHEMA");
-        auto parsed = ParseCatalog(text);
+        auto parsed = ParseCatalogRecords(root);
         if (!parsed.error.empty()) return CacheError("WALLPAPER_CATALOG_CACHE_CATALOG");
         for (const auto& item : parsed.items) {
             if ((item.kind == MediaKind::Image && !images) || (item.kind == MediaKind::Video && !videos))
@@ -311,8 +319,7 @@ CatalogCacheStatus CatalogCache::Save(const CatalogResult& refreshed) noexcept {
             if ((item.kind == MediaKind::Image && !refreshed.imageCatalogLoaded) ||
                 (item.kind == MediaKind::Video && !refreshed.videoCatalogLoaded))
                 return CacheError("WALLPAPER_CATALOG_CACHE_COLLECTION");
-            CatalogItem probe = item;
-            const auto extension = MediaExtension(probe);
+            const auto extension = MediaExtension(item);
             if (extension.empty() || (VideoExtension(extension) != (item.kind == MediaKind::Video)))
                 return CacheError("WALLPAPER_CATALOG_CACHE_COLLECTION");
             records.push_back(CachedItem(item));
@@ -321,13 +328,15 @@ CatalogCacheStatus CatalogCache::Save(const CatalogResult& refreshed) noexcept {
         const auto images = imageCatalogLoaded_ || refreshed.imageCatalogLoaded;
         const auto videos = videoCatalogLoaded_ || refreshed.videoCatalogLoaded;
         auto snapshot = Json{{"version", 1}, {"imageCatalogLoaded", images},
-            {"videoCatalogLoaded", videos}, {"wallpapers", records}};
-        auto parsed = ParseCatalog(snapshot.dump());
+            {"videoCatalogLoaded", videos}};
+        snapshot["wallpapers"] = std::move(records);
+        auto parsed = ParseCatalogRecords(snapshot);
         if (!parsed.error.empty()) return CacheError("WALLPAPER_CATALOG_CACHE_CATALOG");
         ApplyOfficialCatalogPolicy(parsed.items);
         snapshot["wallpapers"] = Json::array();
         for (const auto& item : parsed.items) snapshot["wallpapers"].push_back(CachedItem(item));
         const auto text = snapshot.dump();
+        if (text.size() > kMaxCatalogBytes) return CacheError("WALLPAPER_CATALOG_CACHE_SIZE");
         const auto directory = fs::u8path(root_);
         fs::create_directories(directory);
         staging = directory / ("catalog-cache.json." +

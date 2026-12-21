@@ -29,6 +29,8 @@ int main(){
     Check(started==1&&apartments==1,"reopening does not create another worker or apartment");
     for(int i=0;i<500;++i)worker->Push(generation,{"volume",i});
     Check(worker->Queued()==1,"slider traffic is coalesced");
+    for(int i=0;i<100;++i){worker->Push(generation,{"mix:player",i});worker->Push(generation,{"mix:browser",i});}
+    Check(worker->Queued()==3,"each session keeps its own latest slider value");
     for(int i=0;i<500;++i)worker->Push(generation,{"action",i});
     Check(worker->Queued()==PanelWorker::Capacity,"queued system actions are bounded");
     Check(!worker->Push(generation-1,{"stale",0}),"retired generation cannot enqueue");

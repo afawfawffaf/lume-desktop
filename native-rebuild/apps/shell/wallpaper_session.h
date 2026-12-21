@@ -66,6 +66,8 @@ public:
     // waits for bounded IPC/rollback.
     // False guarantees that this request cannot change the mode later.
     bool SetBalancedMode(bool enabled);
+    // Closing the manager releases online metadata once pending work finishes.
+    void SetManagerOpen(bool open);
     void HandlePage(const ui::WallpaperPageCommand&,HWND owner=nullptr);
     // Batch-local path deduplication, at most 32 successful imports, first error retained.
     // Verification permits explicit file imports, but does not enable system playback.

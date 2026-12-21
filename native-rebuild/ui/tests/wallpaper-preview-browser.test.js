@@ -60,6 +60,8 @@ test('cached wallpaper catalog upgrades an active preview and loops without relo
       window.chrome={webview:{addEventListener:(type,fn)=>listeners.add(fn),
         removeEventListener:(type,fn)=>listeners.delete(fn),postMessage(command){
           window.previewCommands.push(command);
+          if(command==='v1|ready'&&location.search.includes('direct=1'))
+            queueMicrotask(()=>{for(const fn of listeners)fn({data:{version:1,type:'navigate',page:'clock'}});});
           if(command==='v1|ready'||command?.scope==='wallpaper'&&['snapshot','preview','endPreview'].includes(command.action))
             queueMicrotask(()=>window.emitPreview({}));
           if(command?.scope==='wallpaper'&&command.action==='refreshVideos')
@@ -116,6 +118,10 @@ test('cached wallpaper catalog upgrades an active preview and loops without relo
     await page.evaluate(()=>{window.freshVideo=document.querySelector('video');
       window.emitPreview({status:'idle',catalogStatus:'ready'});});
     assert.equal(await page.locator('video').evaluate(v=>v===window.freshVideo&&!v.paused),true);
+    await page.goto(`http://127.0.0.1:${server.address().port}/?fresh=1&direct=1`);
+    await page.waitForFunction(()=>window.previewState.revision>0);
+    assert.ok(!(await commands()).some(c=>['refresh','refreshVideos','snapshot'].includes(c)),
+      'direct settings startup leaves the wallpaper catalog unloaded');
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 });

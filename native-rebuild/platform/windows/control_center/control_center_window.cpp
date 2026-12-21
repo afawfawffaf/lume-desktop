@@ -57,6 +57,7 @@ const wchar_t* SettingsUri(const std::string& page) {
     if (page == "bluetooth") return L"ms-settings:bluetooth";
     if (page == "hotspot") return L"ms-settings:network-mobilehotspot";
     if (page == "sound") return L"ms-settings:sound";
+    if (page == "mixer") return L"ms-settings:apps-volume";
     if (page == "display") return L"ms-settings:display";
     if (page == "home") return L"ms-settings:";
     if (page == "wifi-more") return L"ms-settings:network-wifisettings";
@@ -69,7 +70,7 @@ struct Worker {
     std::weak_ptr<cc::PanelWorker> queue;
     cc::PanelWorker::Generation generation=0;
     std::wstring display;    // selected brightness display (worker only)
-    std::string view;        // "", "wifi" or "bluetooth": the open list page (worker only)
+    std::string view;        // open detail page (worker only)
     // The newest Wi-Fi connection attempt (worker only).
     std::wstring joining;
     std::string joinStatus;  // started | needs-password | unsupported | failed | connected
@@ -86,11 +87,13 @@ struct Worker {
             else if (job.key == "volume" && v.is_number_integer()) cc::SetVolume(v.get<int>());
             else if (job.key == "mute" && v.is_boolean()) cc::SetMute(v.get<bool>());
             else if (job.key == "output" && v.is_string()) cc::SetOutput(Wide(v.get<std::string>()));
+            else if (job.key.rfind("mix:",0)==0 && v.is_number_integer()) cc::SetSessionVolume(Wide(job.key.substr(4)),v.get<int>());
+            else if (job.key.rfind("mute:",0)==0 && v.is_boolean()) cc::SetSessionMute(Wide(job.key.substr(5)),v.get<bool>());
             else if (job.key == "display" && v.is_string()) display = Wide(v.get<std::string>());
             else if (job.key == "brightness" && v.is_number_integer()) cc::SetBrightness(display, v.get<int>());
             else if (job.key == "view" && v.is_string()) {
                 view = v.get<std::string>();
-                if (view != "wifi" && view != "bluetooth") view.clear();
+                if (view != "wifi" && view != "bluetooth" && view != "sound") view.clear();
                 if (view == "wifi") cc::ScanNetworks();
             }
             else if (job.key == "scan") cc::ScanNetworks();
@@ -118,7 +121,15 @@ struct Worker {
                 else if (GetTickCount64() > joinDeadline) { cc::ForgetCreatedProfile(joining);joinStatus = "failed"; }
             }
             if (!joining.empty()) encoded["join"] = {{"ssid", Utf8(joining)}, {"status", joinStatus}};
-            if (view == "wifi") {
+            if (view == "sound") {
+                const auto details=cc::ReadSoundDetails(state.output);
+                auto rows=Json::array();
+                for(const auto& app:details.sessions)
+                    rows.push_back({{"id",Utf8(app.id)},{"name",Utf8(app.name)},{"volume",app.volume},
+                                    {"muted",app.muted},{"system",app.system}});
+                encoded["sessions"]=std::move(rows);
+                encoded["spatial"]=Utf8(details.spatial);
+            } else if (view == "wifi") {
                 auto rows = nlohmann::json::array();
                 for (const auto& n : cc::Networks())
                     rows.push_back({{"ssid", Utf8(n.ssid)}, {"signal", n.signal}, {"secured", n.secured}, {"connected", n.connected}, {"known", n.known}});
@@ -160,7 +171,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     std::map<std::string,Pending> pending;
     RECT anchor{};
     Material look=Material::Liquid;
-    bool closing=false,shown=false,fresh=false,haveState=false,en=false,solidFallback=false;
+    bool closing=false,shown=false,fresh=false,haveState=false,en=false,solidFallback=false,keyboardFocus=false;
     int heightDip=432,pressed=-1,focus=-1,scroll=0,pickerScroll=0;
     std::string page,picker,dragging,passwordSsid;
     ULONGLONG lastFullRead=0;
@@ -236,7 +247,8 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     bool UseGlass()const{return Glass()&&!solidFallback;}
     void Push(std::string key,Json value){
         if(!shown||!workerGeneration)return;
-        if(key=="volume"||key=="brightness"||key=="mute"||key=="wifi"||key=="bluetooth"||key=="hotspot"||key=="airplane")
+        if(key=="volume"||key=="brightness"||key=="mute"||key=="wifi"||key=="bluetooth"||key=="hotspot"||key=="airplane"||
+           key.rfind("mix:",0)==0||key.rfind("mute:",0)==0)
             pending[key]={value,GetTickCount64()+2500};
         worker->Push(workerGeneration,{std::move(key),std::move(value)});
     }
@@ -291,6 +303,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         else if(key=="volume"||key=="muted"){c.Polygon({x+2,y+7,x+6,y+7,x+11,y+3,x+11,y+17,x+6,y+13,x+2,y+13},0xffffff,alpha);if(key=="muted"){line(14,7,19,13);line(19,7,14,13);}else{c.AnnularSector(x+9,y+10,5,6.5f,45,90,0xffffff,alpha);c.AnnularSector(x+9,y+10,9,10.5f,45,90,0xffffff,alpha);}}
         else if(key=="back"){line(13,3,6,10);line(6,10,13,17);}
         else if(key=="right"){line(7,4,13,10);line(13,10,7,16);}
+        else if(key=="check"){line(3,10,8,15,2);line(8,15,17,5,2);}
+        else if(key=="headphones"){
+            c.AnnularSector(x+10,y+10,7,8.7f,-90,180,0xffffff,alpha);
+            for(float edge:{1.3f,14.2f})c.Rounded({x+edge,y+9,4.5f,8},2,0xffffff,alpha);
+        }
         else if(key=="settings"){c.AnnularSector(x+10,y+10,6,8,0,360,0xffffff,alpha);c.AnnularSector(x+10,y+10,2,3.5f,0,360,0xffffff,alpha);for(int i=0;i<8;++i){const float a=i*3.14159265f/4;c.Line(x+10+7*std::cos(a),y+10+7*std::sin(a),x+10+10*std::cos(a),y+10+10*std::sin(a),0xffffff,alpha,3);}}
         else if(key=="tray"){c.Rounded({x+1,y+3,18,14},4,0xffffff,alpha*.7f);for(int i=0;i<3;++i)c.Ellipse({x+4+i*5.f,y+10,2,2},0x202024,alpha);}
     }
@@ -311,14 +328,20 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     void Slider(float y,const char* key,const char* group,const std::string& glyph){
         const auto info=Group(group);const bool available=fresh&&info.value("available",false);
         Panel({16,y,340,40},14,available?.06f:.04f);
-        const bool muted=std::string(key)=="volume"&&Value("mute",info.value("muted",false)).get<bool>();
+        const bool audio=std::string(key)=="volume";
+        const bool muted=audio&&Value("mute",info.value("muted",false)).get<bool>();
+        if(audio){
+            Glyph("right",331,y+10,.92f);
+            Hit({16,y,340,40},"page","sound");
+        }
         Glyph(muted?"muted":glyph,28,y+10,available?1.f:.45f);
         if(!available){Text(std::string(key)=="volume"?T(L"没有可用的音频输出",L"No audio output"):T(L"当前显示器不支持调节亮度",L"Brightness unavailable"),{62,y,280,40},12,.45f);return;}
         const int value=std::clamp(Value(key,info.value(std::string(key)=="volume"?"volume":"level",0)).get<int>(),0,100);
         canvas->Rounded({64,y+17,225,6},3,0xffffff,.18f);canvas->Rounded({64,y+17,225*value/100.f,6},3,Accent());
-        canvas->Ellipse({55+225*value/100.f,y+11,18,18},0xffffff);Text(std::to_wstring(value)+L"%",{300,y,44,40},12,.7f,false,WidgetTextAlign::Right);
-        Hit({55,y+3,243,34},std::string("slider:")+key,{},available);
-        if(std::string(key)=="volume")Hit({20,y+4,32,32},"mute",!muted);
+        canvas->Ellipse({55+225*value/100.f,y+11,18,18},0xffffff);
+        Text(std::to_wstring(value)+L"%",{audio?290.f:300.f,y,audio?39.f:44.f,40},12,.82f,false,WidgetTextAlign::Right);
+        Hit({55,y+3,243,34},std::string("slider:")+key,value,available);
+        if(audio)Hit({20,y+4,32,32},"mute",!muted);
     }
     void Main(){
         Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);Glyph("settings",329,22);Hit({322,16,34,32},"settings","home");
@@ -337,16 +360,93 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         for(int i=0;i<2;++i){const auto& group=i?brightness:audio;const char* list=i?"displays":"outputs";const char* key=i?"display":"output";
             const auto choices=group.value(list,Json::array());std::wstring name;
             for(const auto& item:choices)if(item.value("id",std::string{})==group.value(key,std::string{}))name=Wide(item.value("name",std::string{}));
-            Button({16+i*175.f,330,165,34},name.empty()?(i?T(L"显示器",L"Display"):T(L"音频输出",L"Audio output")):name,"picker",key,!choices.empty()&&fresh);}
+            Button({16+i*175.f,330,165,34},name.empty()?(i?T(L"显示器",L"Display"):T(L"音频输出",L"Audio output")):name,
+                   i?"picker":"page",i?"display":"sound",!i||(!choices.empty()&&fresh));}
         if(state.value("tray",false)){Glyph("tray",30,387);Button({16,376,340,40},T(L"系统托盘图标",L"Notification icons"),"tray");}
         if(!picker.empty()){
-            const auto group=Group(picker=="output"?"audio":"brightness");const auto choices=group.value(picker=="output"?"outputs":"displays",Json::array());
+            const auto choices=brightness.value("displays",Json::array());
             const auto count=std::min<std::size_t>(choices.size(),8);pickerScroll=std::clamp(pickerScroll,0,std::max(0,static_cast<int>(choices.size())-8));const float y=326-static_cast<float>(count)*36;
             canvas->Rounded({20,y-4,332,static_cast<float>(count)*36+8},14,0x2a2a30);
             for(std::size_t i=0;i<count;++i){const auto& choice=choices[i+static_cast<std::size_t>(pickerScroll)];Button({24,y+i*36.f,324,34},Wide(choice.value("name",std::string{})),picker,choice.value("id",std::string{}));}
         }
     }
+    void MixerRow(float y,const Json& row,bool master){
+        const auto id=row.value("id",std::string{});
+        const auto levelKey=master?std::string("volume"):"mix:"+id;
+        const auto muteKey=master?std::string("mute"):"mute:"+id;
+        const int level=std::clamp(Value(levelKey,row.value("volume",0)).get<int>(),0,100);
+        const bool muted=Value(muteKey,row.value("muted",false)).get<bool>();
+        auto label=master?T(L"主音量",L"Master"):row.value("system",false)?T(L"系统声音",L"System sounds"):
+                   Wide(row.value("name",std::string{}));
+        if(label.empty())label=T(L"应用",L"Application");
+        Panel({16,y,340,40},13);
+        Glyph(muted?"muted":"volume",27,y+10,muted?.65f:1.f);
+        Hit({18,y+2,36,36},muteKey,!muted);
+        Text(label,{57,y,94,40},12.5f,1,master);
+        const float filled=141*level/100.f;
+        canvas->Rounded({162,y+17,141,6},3,0xffffff,.2f);
+        canvas->Rounded({162,y+17,filled,6},3,Accent(),muted?.45f:1.f);
+        canvas->Ellipse({154+filled,y+12,16,16},0xffffff,muted?.72f:1.f);
+        Text(std::to_wstring(level)+L"%",{310,y,36,40},11.5f,.85f,false,WidgetTextAlign::Right);
+        Hit({153,y+2,159,36},"slider:"+levelKey,level);
+    }
+    void Sound(){
+        Glyph("back",20,22);Hit({16,12,36,40},"back");
+        Text(T(L"声音输出",L"Sound output"),{57,12,248,40},16,1,true);
+        const auto audio=Group("audio");
+        const auto outputs=audio.value("outputs",Json::array());
+        const auto sessions=state.value("sessions",Json::array());
+        const auto output=audio.value("output",std::string{});
+        const int devices=std::max(1,static_cast<int>(outputs.size()));
+        const int total=devices+4+static_cast<int>(sessions.size());
+        constexpr int visible=7;
+        scroll=std::clamp(scroll,0,std::max(0,total-visible));
+        for(int slot=0;slot<visible&&slot+scroll<total;++slot){
+            const int index=slot+scroll;
+            const float y=52+slot*45.f;
+            if(index==0||index==devices+2){
+                const bool mixer=index!=0;
+                Text(mixer?T(L"音量合成器",L"Volume mixer"):T(L"输出设备",L"Output devices"),
+                     {22,y,270,40},13.5f,.96f,true);
+                if(mixer){Glyph("settings",326,y+10,.92f);Hit({315,y,41,40},"settings","mixer");}
+            }else if(index<=devices){
+                Panel({16,y,340,40},13);
+                if(outputs.empty()){
+                    Text(T(L"没有可用的音频输出",L"No audio output"),{30,y,300,40},13,.72f);
+                    continue;
+                }
+                const auto& device=outputs[static_cast<std::size_t>(index-1)];
+                const auto id=device.value("id",std::string{});
+                const bool selected=!id.empty()&&id==output;
+                if(selected)canvas->Rounded({16,y,340,40},13,Accent(),.92f);
+                Glyph("volume",28,y+10);
+                Text(Wide(device.value("name",std::string{})),{60,y,255,40},13,1,selected);
+                if(selected)Glyph("check",324,y+10);
+                Hit({16,y,340,40},"output",id,!selected&&!id.empty()&&fresh);
+            }else if(index==devices+1){
+                const auto format=state.value("spatial",std::string{});
+                const auto label=format=="off"?T(L"关",L"Off"):format=="on"?T(L"开",L"On"):
+                    format=="unsupported"?T(L"不支持",L"Unsupported"):
+                    format.empty()?T(L"设备设置",L"Device settings"):Wide(format);
+                Panel({16,y,340,40},13);
+                Glyph("headphones",28,y+10);
+                Text(T(L"空间音效",L"Spatial sound"),{60,y,106,40},13);
+                Text(label,{168,y,150,40},12,.84f,false,WidgetTextAlign::Right);
+                Glyph("right",326,y+10,.84f);
+                Hit({16,y,340,40},"spatial",output);
+            }else if(index==devices+3){
+                if(Available("audio"))MixerRow(y,audio,true);
+                else Text(T(L"暂无可调节的音量",L"Volume unavailable"),{24,y,310,40},12,.7f);
+            }else MixerRow(y,sessions[static_cast<std::size_t>(index-devices-4)],false);
+        }
+        if(total>visible){
+            const float thumb=std::max(24.f,310.f*visible/total);
+            canvas->Rounded({361,52+(310-thumb)*scroll/(total-visible),3,thumb},1.5f,0xffffff,.56f);
+        }
+        Button({16,376,340,40},T(L"更多音量设置",L"More sound settings"),"settings","sound");
+    }
     void Details(){
+        if(page=="sound"){Sound();return;}
         const bool wifi=page=="wifi";Glyph("back",20,22);Hit({16,16,32,32},"back");
         Text(wifi?L"Wi-Fi":T(L"蓝牙",L"Bluetooth"),{60,16,220,32},16,1,true);
         const bool on=On(page);Button({302,20,54,26},on?T(L"开",L"On"):T(L"关",L"Off"),page,!on,Available(page.c_str()));
@@ -373,7 +473,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(!canvas->Begin(width,height,Dpi()))return false;
         canvas->Rounded({0,0,width,height},kCornerRadius,UseGlass()?0x000000:0x1e1e22,UseGlass()?.004f:1.f);
         hits.clear();if(page.empty())Main();else Details();
-        if(focus>=0&&static_cast<std::size_t>(focus)<hits.size()){const auto r=hits[static_cast<std::size_t>(focus)].rect;canvas->Line(r.x,r.y+r.height-2,r.x+r.width,r.y+r.height-2,0x8ea5ff,1,2);}
+        if(keyboardFocus&&focus>=0&&static_cast<std::size_t>(focus)<hits.size()){const auto r=hits[static_cast<std::size_t>(focus)].rect;canvas->Line(r.x+7,r.y+r.height-3,r.x+r.width-7,r.y+r.height-3,0xffffff,.9f,2);}
         WidgetBitmap bitmap;if(!canvas->Finish(bitmap))return false;lastFrame=std::move(bitmap);
         if(UseGlass()){
             // The material presents glass and controls in the same frame. The
@@ -400,7 +500,9 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(status.failed||(expired&&!ready))Fallback();else if(ready)KillTimer(window,kMaterialStartTimer);
     }
     void SetSlider(const std::string& key,float x){
-        const auto value=std::clamp(static_cast<int>(std::lround((x-64)*100/225)),0,100);
+        if(!pressedTarget)return;
+        const auto& rect=pressedTarget->rect;
+        const auto value=std::clamp(static_cast<int>(std::lround((x-rect.x-9)*100/(rect.width-18))),0,100);
         Push(key,value);Render();
     }
     void ClosePassword(){
@@ -456,11 +558,24 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     void Activate(const HitTarget& hit){
         if(!hit.enabled||!shown)return;
         const auto& key=hit.key;
-        if(key=="page"){page=hit.value.get<std::string>();picker.clear();scroll=0;Push("view",page);}
-        else if(key=="back"){page.clear();picker.clear();scroll=0;Push("view","");}
+        if(key=="page"){page=hit.value.get<std::string>();picker.clear();scroll=0;focus=-1;Push("view",page);}
+        else if(key=="back"){page.clear();picker.clear();scroll=0;focus=-1;Push("view","");}
+        else if(key.rfind("slider:",0)==0)return;
+        else if(key=="spatial"){
+            const auto endpoint=Wide(hit.value.get<std::string>());
+            const std::wstring uri=endpoint.empty()?L"ms-settings:sound":L"ms-settings:sound-properties?endpointId="+endpoint;
+            ShellExecuteW(nullptr,L"open",uri.c_str(),nullptr,nullptr,SW_SHOWNORMAL);Close();return;
+        }
         else if(key=="picker"){const auto next=hit.value.get<std::string>();picker=picker==next?"":next;pickerScroll=0;}
         else if(key=="settings"){if(const auto uri=SettingsUri(hit.value.get<std::string>())){ShellExecuteW(nullptr,L"open",uri,nullptr,nullptr,SW_SHOWNORMAL);Close();}return;}
-        else if(key=="tray"){const POINT point{(anchor.left+anchor.right)/2,anchor.top-MulDiv(kGap,static_cast<int>(Dpi()),96)};Close();std::thread([point]{cc::OpenTrayOverflow(point);}).detach();return;}
+        else if(key=="tray"){
+            const POINT point{(anchor.left+anchor.right)/2,anchor.top-MulDiv(kGap,static_cast<int>(Dpi()),96)};
+            Close();
+            std::thread([point]{
+                if(const auto overflow=cc::OpenTrayOverflow(point)) cc::TrackTrayOverflow(overflow,point);
+            }).detach();
+            return;
+        }
         else if(key=="network"){
             const auto& row=hit.value;const auto ssid=row.value("ssid",std::string{});
             if(row.value("secured",false)&&!row.value("known",false))Password(ssid);else Push("connect",{{"ssid",ssid}});
@@ -497,7 +612,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         case WM_PAINT:{PAINTSTRUCT paint{};BeginPaint(hwnd,&paint);EndPaint(hwnd,&paint);self->Render();return 0;}
         case WM_ERASEBKGND:return 1;
         case WM_PRINTCLIENT:if(!self->lastFrame.pixels.empty()){const auto& frame=self->lastFrame;BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=static_cast<LONG>(frame.width);info.bmiHeader.biHeight=-static_cast<LONG>(frame.height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;SetDIBitsToDevice(reinterpret_cast<HDC>(wp),0,0,frame.width,frame.height,0,0,0,frame.height,frame.pixels.data(),&info,DIB_RGB_COLORS);}return 0;
-        case WM_LBUTTONDOWN:{const auto p=point();self->pressed=self->HitAt(static_cast<float>(p.x),static_cast<float>(p.y));self->focus=self->pressed;
+        case WM_LBUTTONDOWN:{const auto p=point();self->pressed=self->HitAt(static_cast<float>(p.x),static_cast<float>(p.y));self->keyboardFocus=false;self->focus=self->pressed;
             self->pressedTarget.reset();if(self->pressed>=0){const auto hit=self->hits[static_cast<std::size_t>(self->pressed)];self->pressedTarget=hit;if(hit.enabled&&hit.key.rfind("slider:",0)==0){self->dragging=hit.key.substr(7);SetCapture(hwnd);self->SetSlider(self->dragging,static_cast<float>(p.x));}}return 0;}
         case WM_MOUSEMOVE:if(!self->dragging.empty()){self->SetSlider(self->dragging,static_cast<float>(point().x));}return 0;
         case WM_LBUTTONUP:{if(!self->dragging.empty()){self->SetSlider(self->dragging,static_cast<float>(point().x));self->dragging.clear();ReleaseCapture();self->pressed=-1;return 0;}
@@ -505,13 +620,14 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             if(hit>=0&&hit==previous&&self->pressedTarget){const auto action=self->hits[static_cast<std::size_t>(hit)];if(action.key==self->pressedTarget->key&&action.value==self->pressedTarget->value)self->Activate(action);}self->pressedTarget.reset();return 0;}
         case WM_CAPTURECHANGED:self->dragging.clear();self->pressed=-1;self->pressedTarget.reset();return 0;
         case WM_MOUSEWHEEL:if(!self->picker.empty()){self->pickerScroll=std::max(0,self->pickerScroll-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);self->Render();}
-            else if(!self->page.empty()){self->scroll=std::max(0,self->scroll-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);self->Render();}return 0;
+            else if(!self->page.empty()&&self->dragging.empty()){self->focus=-1;self->scroll=std::max(0,self->scroll-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);self->Render();}return 0;
         case WM_KEYDOWN:
-            if(wp==VK_ESCAPE){if(!self->picker.empty()){self->picker.clear();self->Render();}else if(!self->page.empty()){self->page.clear();self->Push("view","");self->Render();}else self->Close();}
-            else if(wp==VK_TAB&&!self->hits.empty()){const int count=static_cast<int>(self->hits.size());for(int i=0;i<count;++i){self->focus=(self->focus+(GetKeyState(VK_SHIFT)<0?count-1:1)+count)%count;if(self->hits[static_cast<std::size_t>(self->focus)].enabled)break;}self->Render();}
+            if(wp==VK_ESCAPE){if(!self->picker.empty()){self->picker.clear();self->Render();}else if(!self->page.empty()){self->Activate({{},"back",{}});}else self->Close();}
+            else if(self->page=="sound"&&(wp==VK_PRIOR||wp==VK_NEXT)){self->focus=-1;self->scroll+=wp==VK_NEXT?6:-6;self->Render();}
+            else if(wp==VK_TAB&&!self->hits.empty()){self->keyboardFocus=true;const int count=static_cast<int>(self->hits.size());for(int i=0;i<count;++i){self->focus=(self->focus+(GetKeyState(VK_SHIFT)<0?count-1:1)+count)%count;if(self->hits[static_cast<std::size_t>(self->focus)].enabled)break;}self->Render();}
             else if((wp==VK_LEFT||wp==VK_RIGHT||wp==VK_UP||wp==VK_DOWN||wp==VK_HOME||wp==VK_END)&&self->focus>=0&&static_cast<std::size_t>(self->focus)<self->hits.size()){
-                const auto hit=self->hits[static_cast<std::size_t>(self->focus)];if(hit.enabled&&hit.key.rfind("slider:",0)==0){const auto key=hit.key.substr(7);const auto info=self->Group(key=="volume"?"audio":"brightness");
-                    const int current=self->Value(key,info.value(key=="volume"?"volume":"level",0)).get<int>();
+                const auto hit=self->hits[static_cast<std::size_t>(self->focus)];if(hit.enabled&&hit.key.rfind("slider:",0)==0){const auto key=hit.key.substr(7);
+                    const int current=hit.value.get<int>();
                     self->Push(key,wp==VK_HOME?0:wp==VK_END?100:std::clamp(current+((wp==VK_RIGHT||wp==VK_UP)?1:-1),0,100));self->Render();}}
             else if((wp==VK_RETURN||wp==VK_SPACE)&&self->focus>=0&&static_cast<std::size_t>(self->focus)<self->hits.size()){const auto action=self->hits[static_cast<std::size_t>(self->focus)];self->Activate(action);}return 0;
         case WM_ACTIVATE:

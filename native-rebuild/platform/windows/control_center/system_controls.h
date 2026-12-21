@@ -9,6 +9,15 @@ namespace lume::platform::windows::control_center {
 // explains what is missing instead of failing. All functions block (DDC/CI,
 // WinRT radios, tethering) and belong on a worker thread with COM initialized.
 struct Choice { std::wstring id, name; };
+struct AudioSession {
+    std::wstring id, name;
+    int volume = 0;
+    bool muted = false, system = false;
+};
+struct SoundDetails {
+    std::wstring spatial; // empty if the driver cannot report the format
+    std::vector<AudioSession> sessions;
+};
 struct Radio { bool available = false, on = false; };
 struct State {
     Radio wifi, bluetooth;
@@ -43,8 +52,12 @@ bool SetHotspot(bool on);
 bool SetVolume(int percent);
 bool SetMute(bool muted);
 bool SetOutput(const std::wstring& id);
+SoundDetails ReadSoundDetails(const std::wstring& output);
+bool SetSessionVolume(const std::wstring& id, int percent);
+bool SetSessionMute(const std::wstring& id, bool muted);
 bool SetBrightness(const std::wstring& display, int percent);
-// Opens the taskbar's notification-icon overflow and moves it so its bottom
-// edge sits at `anchor` (screen point, horizontally centred). Runs on any thread.
-bool OpenTrayOverflow(POINT anchor);
+// Open and position the overflow. Keep the same worker alive to correct any
+// later Explorer layout passes until this particular popup is dismissed.
+HWND OpenTrayOverflow(POINT anchor);
+void TrackTrayOverflow(HWND overflow, POINT anchor);
 }  // namespace lume::platform::windows::control_center

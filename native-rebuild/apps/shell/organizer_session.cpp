@@ -49,6 +49,7 @@ constexpr UINT PresentEditorMessage=WM_APP+0x6b1;
 constexpr UINT_PTR EditorCaretTimer=43104;
 constexpr UINT_PTR MotionTimer=43105;
 constexpr UINT_PTR DropHoverTimer=43107;
+constexpr UINT_PTR IconIdleTimer=43108;
 constexpr UINT DropHoverMilliseconds=450;
 // Long-press a tab to lift it out of its group; release on the strip reorders
 // it, outside the window detaches it, over another collection's header moves
@@ -103,7 +104,7 @@ WidgetWindowPorts Shelf(WidgetWindowPorts ports,std::function<float(float,float)
 }
 }
 std::vector<std::wstring> detail::OrganizerIconPathsForViewport(const organizer::Collection& collection,
-    const OrganizerLayout& layout){
+    const OrganizerLayout& layout,bool visibleOnly){
     std::vector<std::wstring> paths;paths.reserve(std::min(collection.items.size(),MaxIconPaths));
     std::set<std::string> queued;
     const auto append=[&](std::size_t at){
@@ -126,6 +127,7 @@ std::vector<std::wstring> detail::OrganizerIconPathsForViewport(const organizer:
         if(first==layout.cells.size())first=i;
         last=i;append(i);
     }
+    if(visibleOnly)return paths;
     if(first==layout.cells.size()){
         if(!haveNearest)return paths;
         first=last=nearest;append(nearest);
@@ -464,18 +466,19 @@ struct OrganizerSession::Impl {
             // initialized. Commit that completed state before reporting ready.
             return window.Paint();
         }
-        bool RefreshIcons(unsigned dpi=0){
+        bool RefreshIcons(unsigned dpi=0,bool idle=false){
             const auto* c=Collection();if(!c||!window.Handle()||stopping)return false;
-            const auto paths=detail::OrganizerIconPathsForViewport(*c,Layout());
+            const auto paths=detail::OrganizerIconPathsForViewport(*c,Layout(),idle);
             const auto receiver=window.Handle();
+            if(!idle)SetTimer(receiver,IconIdleTimer,30000,nullptr);
             return icons.SetPaths(paths,[this,receiver]{
                 if(!iconUpdatePosted.exchange(true)&&
                     !PostMessageW(receiver,NativeWidgetWindow::UpdateMessage,0,0))iconUpdatePosted=false;
-            },OrganizerIconPixelsForDpi(MulDiv(static_cast<int>(dpi?dpi:GetDpiForWindow(receiver)),c->iconScale,100)));
+            },OrganizerIconPixelsForDpi(MulDiv(static_cast<int>(dpi?dpi:GetDpiForWindow(receiver)),c->iconScale,100)),idle);
         }
         void Stop(){
             stopping=true;dropTarget.Detach();dropWindow=nullptr;HideTabGhost();HideRemoveGhost();
-            if(window.Handle()){KillTimer(window.Handle(),MotionTimer);KillTimer(window.Handle(),TabPressTimer);KillTimer(window.Handle(),DropHoverTimer);}
+            if(window.Handle()){KillTimer(window.Handle(),IconIdleTimer);KillTimer(window.Handle(),MotionTimer);KillTimer(window.Handle(),TabPressTimer);KillTimer(window.Handle(),DropHoverTimer);}
             shownId.clear();
             motionTimer=false;motion.Reset();interaction.Clear();interaction.EndDrag();pointer.reset();marquee.reset();
             externalDrop=false;externalCount=0;lastMotionTick=0;dragPrimary.clear();
@@ -926,6 +929,13 @@ struct OrganizerSession::Impl {
                 return hit;
             };
             if(message==WM_SETTINGCHANGE){RefreshMotionSettings();window.Paint();return {};}
+            if(message==WM_TIMER&&w==IconIdleTimer){
+                if(!interaction.Dragging()&&!externalDrop&&!marquee){
+                    KillTimer(hwnd,IconIdleTimer);
+                    RefreshIcons(0,true);
+                }
+                return 0;
+            }
             if(message==WM_TIMER&&w==MotionTimer){
                 const auto now=GetTickCount64();
                 const float elapsed=lastScrollTick?std::min(.05f,static_cast<float>(now-lastScrollTick)/1000):.016f;

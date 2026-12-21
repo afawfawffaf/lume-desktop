@@ -180,12 +180,21 @@ export function wallpaperHomePreloadTargets(state){
   }).filter(target=>target.url);
 }
 
+export function playlistInvalidIds(items, library) {
+  if (!Array.isArray(items) || !items.length || !Array.isArray(library) || !library.length) return [];
+  const byId = new Map(library.map(item => [item.id, item]));
+  return items.filter(id => {
+    const item = byId.get(id);
+    return !item || item.missing;
+  });
+}
+
 export function wallpaperCollection(state) {
   const source=state.view === "wallpaperOfficial" ? "official" : "local";
   const filter=state.wallpaperBrowse[source];
   const all=source === "official" ? state.wallpaper.catalog : state.wallpaper.library;
   const query=filter.query.trim().toLocaleLowerCase();
-  const filtered=all.filter(item=>(filter.kind === "all" || item.kind === filter.kind) &&
+  const filtered=all.filter(item=>(filter.kind === "all" || item.kind === filter.kind || (filter.kind==="workshop" && item.workshop)) &&
     item.title.toLocaleLowerCase().includes(query));
   const pages=Math.max(1,Math.ceil(filtered.length/wallpaperPageSize));
   const page=Math.min(filter.page,pages);
@@ -277,6 +286,18 @@ export function wallpaperError(error) {
   const category=/^(video|image):/.exec(error);
   if (category) return `${category[1]==="video"?t("动态壁纸：","Dynamic wallpapers: "):t("静态壁纸：","Static wallpapers: ")}${wallpaperError(error.slice(category[0].length))}`;
   const messages={
+    "WALLPAPER_DISABLED":t("请在设置中开启「使用 Lume 的动态壁纸」并重启 Lume","Enable Lume animated wallpapers in Settings and restart Lume."),
+    "WALLPAPER_WORKSHOP_MISSING":t("创意工坊原文件已移动或取消订阅，请重新扫描","Workshop file missing. Scan your library again."),
+    "WALLPAPER_WORKSHOP_PREVIEW":t("此视频暂不支持预览","Preview unavailable for this video."),
+    "WALLPAPER_ENGINE_MISSING":t("未找到 Wallpaper Engine，请确认已通过 Steam 安装","Wallpaper Engine was not found. Make sure it is installed through Steam."),
+    "WALLPAPER_ENGINE_UNAVAILABLE":t("无法启动 Wallpaper Engine，请先手动打开后再试","Could not start Wallpaper Engine. Open it manually and try again."),
+    "WALLPAPER_SCHEDULE_LIMIT":t("定时播放最多 64 条","Up to 64 schedule entries are supported."),
+  "WALLPAPER_PLAYLIST_LIMIT":t("播放列表最多 64 张壁纸","Up to 64 wallpapers can be in the playlist."),
+  "WALLPAPER_PLAYLIST_EMPTY":t("播放列表是空的","This playlist is empty."),
+    "WALLPAPER_PLAYLIST_MISSING":t("播放列表里没有这张壁纸","This wallpaper is not in the playlist."),
+    "WALLPAPER_PLAYLIST_CHANGED":t("当前播放列表已切换，请重新打开配置","Playlist changed. Reopen settings."),
+    "WALLPAPER_PLAYLIST_EXISTS":t("已有同名播放列表，请换一个名称","This playlist name is already in use."),
+    "WALLPAPER_SAVED_PLAYLIST_MISSING":t("Lume 中找不到这个播放列表","This playlist was not found in Lume."),
     "WALLPAPER_DOWNLOAD_QUOTA":t("今日下载额度已用尽","Today's download quota is used up"),
     "WALLPAPER_DOWNLOAD_AUTHORIZATION":t("下载额度校验失败，请检查网络后重试","Could not verify the download allowance. Check your connection and retry."),
     "WALLPAPER_CATALOG_OFFLINE":t("暂时无法更新官方目录，正在显示已缓存的壁纸","Cannot update the official catalog. Showing cached wallpapers."),
@@ -422,4 +443,20 @@ export function createWallpaperPreviewController({getVideo,getImage=()=>null,onC
     stop,
     dispose:stop,
   };
+}
+
+export function playlistCountdown(playlist, now=Date.now()) {
+  if (!playlist || playlist.items.length<2 || playlist.index<0) return "";
+  const ms=playlist.enabled ? playlist.switchAt-now : playlist.remainingMs;
+  if (!Number.isFinite(ms)) return "";
+  const seconds=Math.max(0,Math.ceil(ms/1000));
+  const parts=[Math.floor(seconds/60)%60,seconds%60];
+  if (seconds>=3600) parts.unshift(Math.floor(seconds/3600));
+  return parts.map(value=>String(value).padStart(2,"0")).join(":");
+}
+
+// The insertion gap is measured before the dragged item is removed.
+export function playlistDropIndex(items,id,gap) {
+  const from=items.indexOf(id);
+  return from>=0 && from<gap ? gap-1 : gap;
 }

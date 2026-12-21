@@ -46,6 +46,11 @@ int main(){
         for(const auto& path:third)Check(tabs.Find(path)==pixels,"active tab is never evicted");
         Check(tabs.SetPaths({},{}),"empty active tab accepted");
         Check(tabs.Find(files.front())==pixels&&tabs.CachedPaths()==MaxIconPaths,"empty tab does not flush recent tab icons");
+        Check(tabs.SetPaths({files.front()},{},64,true)&&tabs.CachedPaths()==1&&tabs.Find(files.front())==pixels,
+              "idle trim preserves only the active icons");
+        const auto count=loads.load();
+        Check(tabs.SetPaths({files.front(),third.back()},{})&&Until([&]{return tabs.Find(third.back())!=nullptr;})&&loads==count+1,
+              "returning to a retired tab reloads just the missing icon");
         tabs.Stop();Check(tabs.CachedPaths()==0&&OrganizerIconCache::ActiveWorkers()==0,"closing organizer releases recent icons and workers");
         std::cout<<"PASS 120+120 icons: 50 warm tab switches, zero extractions; 3-tab LRU <=256\n";
     }

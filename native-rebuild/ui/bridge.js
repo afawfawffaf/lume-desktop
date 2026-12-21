@@ -45,10 +45,11 @@ const wallpaperId = value => {
 };
 const wallpaperDisplay = value => typeof value === "string" && /^[1-9]\d{0,19}$/.test(value) &&
   BigInt(value) <= 18446744073709551615n;
+const scheduleTime = value => typeof value === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 export function validWallpaperMediaUrl(value, allowEmpty = false) {
   if (typeof value !== "string") return false;
   if (value === "") return allowEmpty;
-  const lease=value.match(/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{64}\/media\.(?:mp4|webm|mov|m4v|mkv|avi|jpg|jpeg|png|webp|gif|bmp|avif)$/);
+  const lease=value.match(/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{64}\/(?:media\.(?:mp4|webm|mov|m4v|mkv|avi|jpg|jpeg|png|webp|gif|bmp|avif)|cover\.(?:jpg|jpeg|png|webp|gif|bmp))$/);
   if (lease) return Number(lease[1])<=65535;
   try {
     const url = new URL(value);
@@ -62,7 +63,7 @@ export function validWallpaperMediaUrl(value, allowEmpty = false) {
 }
 function validWallpaperState(m) {
   if (!exactKeys(m,["version","type","revision","status","error","loadStatus","playerAvailable",
-    "catalogStatus","catalogError","displays","download","pauseFullscreen"],["catalog","library","likedIds"])) return false;
+    "catalogStatus","catalogError","displays","download","pauseFullscreen"],["catalog","library","likedIds","workshop","schedule","playlist","playlistSaved"])) return false;
   const text = value => typeof value === "string";
   const count = value => integerIn(value,0,Number.MAX_SAFE_INTEGER);
   if (!count(m.revision) || !["idle","busy"].includes(m.status) ||
@@ -81,7 +82,34 @@ function validWallpaperState(m) {
     (!Object.hasOwn(item,"heroThumbnail") || validWallpaperMediaUrl(item.heroThumbnail,true)) &&
     (!Object.hasOwn(item,"homeOrder") || integerIn(item.homeOrder,0,19999)) &&
     (item.libraryId === "" || wallpaperId(item.libraryId)))) return false;
-  if (Object.hasOwn(m,"library") && !unique(m.library, item => exactKeys(item,["id","title","kind","thumbnail","url","bytes","missing"],["official","width","height","heroThumbnail","homeOrder"]) &&
+  if (Object.hasOwn(m,"workshop") && (!exactKeys(m.workshop,["skipped","enabled"]) ||
+    !count(m.workshop.skipped) || typeof m.workshop.enabled!=="boolean")) return false;
+  if (Object.hasOwn(m,"schedule") && (!exactKeys(m.schedule,["enabled","entries"]) ||
+    typeof m.schedule.enabled!=="boolean" || !Array.isArray(m.schedule.entries) || m.schedule.entries.length>64 ||
+    !m.schedule.entries.every(entry => exactKeys(entry,["time","id"]) && scheduleTime(entry.time) && /^we-\d{1,20}$/.test(entry.id)) ||
+    new Set(m.schedule.entries.map(entry=>entry.time)).size!==m.schedule.entries.length)) return false;
+  if (Object.hasOwn(m,"playlist") && (!exactKeys(m.playlist,["enabled","delay","order","name","items","index"],["durations","switchAt","remainingMs","mode","time"]) ||
+    typeof m.playlist.enabled!=="boolean" || !Number.isInteger(m.playlist.delay) || m.playlist.delay<1 || m.playlist.delay>1440 ||
+    (Object.hasOwn(m.playlist,"mode") && !["timer","daily"].includes(m.playlist.mode)) ||
+    (Object.hasOwn(m.playlist,"time") && !scheduleTime(m.playlist.time)) ||
+    !["sorted","random","shuffle"].includes(m.playlist.order) || typeof m.playlist.name!=="string" || m.playlist.name.length>128 ||
+    !Array.isArray(m.playlist.items) || m.playlist.items.length>64 ||
+    !m.playlist.items.every(wallpaperId) || new Set(m.playlist.items).size!==m.playlist.items.length ||
+    (Object.hasOwn(m.playlist,"durations") && (!exactKeys(m.playlist.durations,[],m.playlist.items) ||
+      !Object.values(m.playlist.durations).every(v=>Number.isInteger(v)&&v>=1&&v<=1440))) ||
+    (Object.hasOwn(m.playlist,"switchAt") && (!Number.isSafeInteger(m.playlist.switchAt)||m.playlist.switchAt<0)) ||
+    (Object.hasOwn(m.playlist,"remainingMs") && (!Number.isInteger(m.playlist.remainingMs)||m.playlist.remainingMs<0||m.playlist.remainingMs>(m.playlist.mode==="daily"?93600000:86400000))) ||
+    !Number.isInteger(m.playlist.index) || m.playlist.index<-1 || m.playlist.index>=Math.max(1,m.playlist.items.length))) return false;
+  if (Object.hasOwn(m,"playlistSaved") && (!Array.isArray(m.playlistSaved) || m.playlistSaved.length>128 ||
+    !m.playlistSaved.every(entry => exactKeys(entry,["name","count","delay","order","keys"]) &&
+      typeof entry.name==="string" && entry.name.length>0 && entry.name.length<=256 &&
+      Number.isInteger(entry.count) && entry.count>=0 && entry.count<=1024 &&
+      Number.isInteger(entry.delay) && entry.delay>=1 && entry.delay<=1440 &&
+      ["sorted","random","shuffle"].includes(entry.order) && Array.isArray(entry.keys) && entry.keys.length<=4 &&
+      entry.keys.every(key => Number.isInteger(key) && key>0 && key<256)))) return false;
+  if (Object.hasOwn(m,"library") && !unique(m.library, item => exactKeys(item,["id","title","kind","thumbnail","url","bytes","missing"],["official","width","height","heroThumbnail","homeOrder","workshop","workshopType"]) &&
+    (!Object.hasOwn(item,"workshop") || (item.workshop===true && item.official===false && item.kind==="video" && /^we-\d{1,20}$/.test(item.id))) &&
+    (!Object.hasOwn(item,"workshopType") || (item.workshop===true && ["video","scene","web"].includes(item.workshopType))) &&
     media(item) && typeof item.missing === "boolean" && validWallpaperMediaUrl(item.url,true) &&
     (!Object.hasOwn(item,"heroThumbnail") || validWallpaperMediaUrl(item.heroThumbnail,true)) &&
     (!Object.hasOwn(item,"homeOrder") || integerIn(item.homeOrder,0,19999)) &&
@@ -113,7 +141,29 @@ function validWallpaperEngagement(m) {
     typeof m.error==="string" && /^[A-Za-z0-9_-]{0,64}$/.test(m.error);
 }
 function validWallpaperCommand(action, fields) {
-  if (["snapshot","refresh","refreshVideos","import","stopAll","cancel","endPreview","endStats"].includes(action)) return exactKeys(fields,[]);
+  if (["snapshot","refresh","refreshVideos","import","scanWorkshop","stopAll","cancel","endPreview","endStats"].includes(action)) return exactKeys(fields,[]);
+  if (action === "scheduleAdd") return exactKeys(fields,["time","id"]) && scheduleTime(fields.time) && /^we-\d{1,20}$/.test(fields.id);
+  if (action === "scheduleRemove") return exactKeys(fields,["time"]) && scheduleTime(fields.time);
+  if (action === "scheduleEnabled") return exactKeys(fields,["value"]) && typeof fields.value === "boolean";
+  if (action === "playlistAdd" || action === "playlistRemove") return exactKeys(fields,["id"]) && wallpaperId(fields.id);
+  if (action === "playlistMove" || action === "playlistInsert") return exactKeys(fields,["id","index"]) && wallpaperId(fields.id) &&
+    Number.isInteger(fields.index) && fields.index>=0 && fields.index<=63;
+  if (["playlistClear","playlistSaved","playlistPrevious","playlistNext"].includes(action)) return exactKeys(fields,[]);
+  if (action === "playlistNew" || action === "playlistLoad" || action === "playlistDelete") return exactKeys(fields,["name"]) &&
+    typeof fields.name==="string" && fields.name.length>0 && fields.name.length<=256;
+  if (action === "playlistSave") return exactKeys(fields,["name","keys"]) &&
+    typeof fields.name==="string" && fields.name.length>0 && fields.name.length<=256 &&
+    typeof fields.keys==="string" && fields.keys.length<=64 && /^\d{1,3}(,\d{1,3}){0,3}$|^$/.test(fields.keys);
+  if (action === "playlistDuration") return exactKeys(fields,["id","value"]) && wallpaperId(fields.id) &&
+    Number.isInteger(fields.value) && fields.value>=0 && fields.value<=1440;
+  if (action === "playlistConfig") return exactKeys(fields,["name","enabled","mode","time","delay","order"]) &&
+    typeof fields.name==="string" && fields.name.length>0 && fields.name.length<=128 && typeof fields.enabled==="boolean" &&
+    ["timer","daily"].includes(fields.mode) && scheduleTime(fields.time) &&
+    Number.isInteger(fields.delay) && fields.delay>=1 && fields.delay<=1440 &&
+    ["sorted","random","shuffle"].includes(fields.order);
+  if (action === "playlistDelay") return exactKeys(fields,["value"]) && Number.isInteger(fields.value) && fields.value>=1 && fields.value<=1440;
+  if (action === "playlistOrder") return exactKeys(fields,["value"]) && ["sorted","random"].includes(fields.value);
+  if (action === "playlistEnabled") return exactKeys(fields,["value"]) && typeof fields.value === "boolean";
   if (["download","remove","preview","applyAll","stats"].includes(action)) return exactKeys(fields,["id"]) && wallpaperId(fields.id);
   if (action === "like") return exactKeys(fields,["id","value"]) && wallpaperId(fields.id) && typeof fields.value==="boolean";
   if (action === "apply") return exactKeys(fields,["id","display"]) && wallpaperId(fields.id) && wallpaperDisplay(fields.display);

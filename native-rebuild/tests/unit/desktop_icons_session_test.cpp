@@ -121,6 +121,12 @@ int main(int argc, char** argv) {
     }
     {
         shell::DesktopIconsSession session(GetModuleHandleW(nullptr), "icons.json", notify, &files, discover);
+        const auto receiver=[]{
+            HWND found=nullptr;
+            while((found=FindWindowExW(HWND_MESSAGE,found,L"LumeDesktopIconsSession",nullptr))!=nullptr)
+                if(GetWindowThreadProcessId(found,nullptr)==GetCurrentThreadId())return true;
+            return false;
+        };
         Check(session.Restore() && !session.Running() && files.data.empty(), "fresh session stays disabled and does not write");
         auto state = Json(session.State());
         Check(state["enabled"] == false && state["autoHideDelay"] == 5 &&
@@ -129,7 +135,9 @@ int main(int argc, char** argv) {
         Check(!session.HandlePage(ui::PageCommand::WeatherEnable), "unrelated feature command ignored");
         auto reply = session.HandlePage(ui::PageCommand::IconsAutoHideOff);
         Check(reply && Json(*reply)["saved"] == true && !session.Running(), "disabled feature stores setting without acquiring input");
+        Check(!receiver(),"disabled preferences use no hidden receiver");
         reply = session.HandlePage(ui::PageCommand::IconsEnable);
+        Check(receiver(),"enabling creates the session receiver");
         Check(reply && Json(*reply)["saved"] == true && session.Running() &&
               Json(*reply)["desktops"] == 1 && DesktopIconsRuntime::ActiveWorkers() == 1, "actual runtime enabled and saved");
         MSG pending{};

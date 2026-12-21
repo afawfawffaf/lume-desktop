@@ -215,6 +215,7 @@ struct WallpaperMediaServer::Impl {
     std::atomic<bool> stopping{false};
     std::thread acceptor;
     std::string origin;
+    std::size_t maxEntries=128;
     std::string allowedOrigin;
     bool winsock=false;
 
@@ -423,7 +424,8 @@ struct WallpaperMediaServer::Impl {
         for(const auto& client:revokedPipes)if(client->thread.joinable())client->thread.join();
     }
 };
-WallpaperMediaServer::WallpaperMediaServer(std::string allowedOrigin):impl_(std::make_unique<Impl>()) {
+WallpaperMediaServer::WallpaperMediaServer(std::string allowedOrigin,std::size_t maxEntries):impl_(std::make_unique<Impl>()) {
+    impl_->maxEntries=maxEntries;
     if(!allowedOrigin.empty()&&!ValidOrigin(allowedOrigin))throw std::invalid_argument("invalid media server origin");
     impl_->allowedOrigin=std::move(allowedOrigin);
 }
@@ -443,7 +445,7 @@ std::string WallpaperMediaServer::Register(const std::string& id,WallpaperMediaS
     std::lock_guard<std::mutex> lifecycle(impl_->lifecycleMutex);
     impl_->Revoke(id);
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    if(impl_->entries.size()>=128)return {};
+    if(impl_->entries.size()>=impl_->maxEntries)return {};
     if(!impl_->Start())return {};
     // Images get their own path shape: the page's MV URL pattern only accepts
     // media.mp4/webm for the video, so a cover can never be mistaken for it.

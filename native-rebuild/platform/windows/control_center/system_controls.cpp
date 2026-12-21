@@ -4,10 +4,10 @@
 #include "platform/windows/control_center/system_controls.h"
 #include "platform/windows/silent_privacy.h"
 #include "platform/windows/diagnostics/runtime_log.h"
-#include "platform/windows/diagnostics/runtime_log.h"
 #include <dwmapi.h>
 #include <wlanapi.h>
 #include <mmdeviceapi.h>
+#include <audiopolicy.h>
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <physicalmonitorenumerationapi.h>
@@ -19,9 +19,12 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Devices.Radios.h>
+#include <winrt/Windows.Media.Audio.h>
+#include <winrt/Windows.Media.Devices.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.Networking.NetworkOperators.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -175,6 +178,72 @@ void ReadAudio(State& state) {
             state.muted = muted != FALSE;
         }
     }
+}
+
+std::wstring SpatialFormat(const std::wstring& output) {
+    namespace audio = winrt::Windows::Media::Audio;
+    namespace media = winrt::Windows::Media::Devices;
+    using Format = audio::SpatialAudioFormatSubtype;
+    try {
+        const auto id = media::MediaDevice::GetDefaultAudioRenderId(media::AudioDeviceRole::Default);
+        if (output.empty() || std::wstring_view(id).find(output) == std::wstring_view::npos) return {};
+        const auto config = audio::SpatialAudioDeviceConfiguration::GetForDeviceId(id);
+        if (!config || !config.IsSpatialAudioSupported()) return L"unsupported";
+        const auto format = config.ActiveSpatialAudioFormat();
+        if (format.empty() || format == L"{00000000-0000-0000-0000-000000000000}") return L"off";
+        if (format == Format::WindowsSonic()) return L"Windows Sonic";
+        if (format == Format::DolbyAtmosForHeadphones() || format == Format::DolbyAtmosForHomeTheater() ||
+            format == Format::DolbyAtmosForSpeakers()) return L"Dolby Atmos";
+        if (format == Format::DTSHeadphoneX()) return L"DTS Headphone:X";
+        if (format == Format::DTSXUltra()) return L"DTS:X Ultra";
+        return L"on";
+    } catch (const winrt::hresult_error&) { return {}; }
+}
+
+std::wstring SessionName(IAudioSessionControl2* session) {
+    wchar_t* text = nullptr;
+    std::wstring name;
+    if (SUCCEEDED(session->GetDisplayName(&text)) && text && *text != L'@') name = text;
+    CoTaskMemFree(text);
+    DWORD pid = 0;
+    if (!name.empty() || FAILED(session->GetProcessId(&pid)) || !pid) return name;
+    winrt::handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
+    wchar_t path[1024]{};
+    DWORD length = ARRAYSIZE(path);
+    if (process && QueryFullProcessImageNameW(process.get(), 0, path, &length)) {
+        const auto file = wcsrchr(path, L'\\');
+        name = file ? file + 1 : path;
+        if (name.size() > 4 && !_wcsicmp(name.c_str() + name.size() - 4, L".exe")) name.resize(name.size() - 4);
+    }
+    return name;
+}
+
+// An app can restart or move to another endpoint while a slider is held.
+// Match the live session instance, never its row index or process name.
+template<class Visit> bool VisitSessions(const std::wstring& output, Visit visit) {
+    const auto devices = Devices();
+    com_ptr<IMMDevice> device;
+    com_ptr<IAudioSessionManager2> manager;
+    com_ptr<IAudioSessionEnumerator> sessions;
+    int count = 0;
+    if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eRender, eMultimedia, device.put())) ||
+        (!output.empty() && output != DeviceId(device.get())) ||
+        FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.put_void())) ||
+        FAILED(manager->GetSessionEnumerator(sessions.put())) || FAILED(sessions->GetCount(&count))) return false;
+    for (int i = 0; i < count; ++i) {
+        com_ptr<IAudioSessionControl> control;
+        if (FAILED(sessions->GetSession(i, control.put()))) continue;
+        const auto session = control.try_as<IAudioSessionControl2>();
+        const auto volume = control.try_as<ISimpleAudioVolume>();
+        AudioSessionState status{};
+        if (!session || !volume || FAILED(session->GetState(&status)) || status == AudioSessionStateExpired) continue;
+        wchar_t* raw = nullptr;
+        if (FAILED(session->GetSessionInstanceIdentifier(&raw)) || !raw) continue;
+        const std::wstring id(raw);
+        CoTaskMemFree(raw);
+        if (!id.empty() && visit(id, session.get(), volume.get())) return true;
+    }
+    return false;
 }
 
 // --- brightness -------------------------------------------------------------
@@ -410,6 +479,38 @@ HWND VisibleOverflow() {
     }
     return nullptr;
 }
+
+// Explorer may complete layout after Invoke, or resize the grid when icons
+// change. Always measure again. Corrections must not steal focus from menus.
+enum class Placement { Failed, Aligned, Moved };
+Placement PlaceOverflow(HWND window, POINT anchor, bool opening) {
+    RECT bounds{};
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds) ||
+        !GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &monitor)) return Placement::Failed;
+    const auto& area = monitor.rcMonitor;
+    const LONG width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+    const LONG x = std::clamp(anchor.x - width / 2, area.left, std::max(area.left, area.right - width));
+    const LONG y = std::clamp(anchor.y - height, area.top, std::max(area.top, area.bottom - height));
+    if (!opening && bounds.left == x && bounds.top == y) return Placement::Aligned;
+    const UINT flags = SWP_NOSIZE | SWP_NOACTIVATE | (opening ? 0 : SWP_NOZORDER | SWP_ASYNCWINDOWPOS);
+    return SetWindowPos(window, HWND_TOPMOST, x, y, 0, 0, flags) ? Placement::Moved : Placement::Failed;
+}
+
+// Out-of-context events are delivered on the worker that installed the hook.
+// Record dismissal even if Explorer immediately reuses the same HWND.
+struct OverflowWatch {
+    HWND window;
+    bool dismissed = false;
+    bool layoutChanged = true;
+};
+thread_local OverflowWatch* currentOverflow = nullptr;
+std::atomic<unsigned> overflowGeneration{0};
+void CALLBACK OverflowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) {
+    if (!currentOverflow || window != currentOverflow->window || object != OBJID_WINDOW || child != CHILDID_SELF) return;
+    if (event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY) currentOverflow->dismissed = true;
+    if (event == EVENT_OBJECT_LOCATIONCHANGE) currentOverflow->layoutChanged = true;
+}
 }  // namespace
 
 State Read(const std::wstring& display, bool readBrightness) {
@@ -514,6 +615,33 @@ bool SetOutput(const std::wstring& id) {
     for (const auto role : {eConsole, eMultimedia, eCommunications}) ok = SUCCEEDED(policy->SetDefaultEndpoint(id.c_str(), role)) && ok;
     return ok;
 }
+SoundDetails ReadSoundDetails(const std::wstring& output) {
+    SoundDetails result;
+    if (output.empty()) return result;
+    result.spatial = SpatialFormat(output);
+    VisitSessions(output, [&](const auto& id, IAudioSessionControl2* session, ISimpleAudioVolume* volume) {
+        float level = 0;
+        BOOL muted = FALSE;
+        if (SUCCEEDED(volume->GetMasterVolume(&level)) && SUCCEEDED(volume->GetMute(&muted))) {
+            const bool system = session->IsSystemSoundsSession() == S_OK;
+            result.sessions.push_back({id, system ? L"" : SessionName(session),
+                static_cast<int>(std::lround(level * 100)), muted != FALSE, system});
+        }
+        return false;
+    });
+    return result;
+}
+bool SetSessionVolume(const std::wstring& id, int percent) {
+    return VisitSessions({}, [&](const auto& current, auto*, ISimpleAudioVolume* volume) {
+        return current == id && SUCCEEDED(volume->SetMasterVolume(std::clamp(percent, 0, 100) / 100.f, nullptr)) &&
+            (percent <= 0 || SUCCEEDED(volume->SetMute(FALSE, nullptr)));
+    });
+}
+bool SetSessionMute(const std::wstring& id, bool muted) {
+    return VisitSessions({}, [&](const auto& current, auto*, ISimpleAudioVolume* volume) {
+        return current == id && SUCCEEDED(volume->SetMute(muted, nullptr));
+    });
+}
 bool SetBrightness(const std::wstring& display, int percent) {
     percent = std::clamp(percent, 0, 100);
     for (auto& item : adjustable)
@@ -524,11 +652,11 @@ bool SetBrightness(const std::wstring& display, int percent) {
         }
     return false;
 }
-bool OpenTrayOverflow(POINT anchor) {
+HWND OpenTrayOverflow(POINT anchor) {
     const auto started=GetTickCount64();
-    const auto finish=[started](bool ok,const char* stage){diag::Log("control-center-tray",std::string(stage)+(ok?" success":" failed")+" elapsed-ms="+std::to_string(GetTickCount64()-started));return ok;};
+    const auto finish=[started](HWND result,const char* stage){diag::Log("control-center-tray",std::string(stage)+(result?" success":" failed")+" elapsed-ms="+std::to_string(GetTickCount64()-started));return result;};
     const HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);
-    if(!tray)return finish(false,"taskbar-missing");
+    if(!tray)return finish(nullptr,"taskbar-missing");
     HWND overflow=VisibleOverflow();
     bool invoked=false;
     if(!overflow){
@@ -550,17 +678,44 @@ bool OpenTrayOverflow(POINT anchor) {
             while(!(overflow=VisibleOverflow())&&GetTickCount64()<deadline)Sleep(12);
         }
     }
-    if(!overflow)return finish(false,invoked?"tray-open-unconfirmed":"overflow-button-unavailable");
-    RECT bounds{};
-    if(!GetWindowRect(overflow, &bounds))return finish(false,"overflow-bounds");
-    const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-    MONITORINFO monitor{sizeof(monitor)};
-    if(width<=0||height<=0||!GetMonitorInfoW(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &monitor))return finish(false,"overflow-monitor");
-    const auto& work = monitor.rcMonitor;
-    const int left = std::clamp(static_cast<int>(anchor.x) - width / 2, static_cast<int>(work.left), std::max(static_cast<int>(work.left),static_cast<int>(work.right) - width));
-    const int top = std::clamp(static_cast<int>(anchor.y) - height,static_cast<int>(work.top),std::max(static_cast<int>(work.top),static_cast<int>(work.bottom)-height));
-    if(!SetWindowPos(overflow, HWND_TOPMOST, left, top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE))return finish(false,"overflow-position");
+    if(!overflow)return finish(nullptr,invoked?"tray-open-unconfirmed":"overflow-button-unavailable");
+    if(PlaceOverflow(overflow,anchor,true)==Placement::Failed)return finish(nullptr,"overflow-position");
     SetForegroundWindow(overflow);
-    return finish(VisibleTrayWindow(overflow),"overflow-visible");
+    return finish(VisibleTrayWindow(overflow)?overflow:nullptr,"overflow-visible");
+}
+
+void TrackTrayOverflow(HWND overflow, POINT anchor) {
+    DWORD process = 0;
+    const DWORD thread = GetWindowThreadProcessId(overflow, &process);
+    if (!thread) return;
+    const auto generation = ++overflowGeneration;
+    OverflowWatch watch{overflow};
+    currentOverflow = &watch;
+    const auto hook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr,
+                                       OverflowEvent, process, thread, WINEVENT_OUTOFCONTEXT);
+    unsigned corrections = 0;
+    while (!watch.dismissed && generation == overflowGeneration) {
+        if (watch.layoutChanged) {
+            watch.layoutChanged = false;
+            if (!VisibleTrayWindow(overflow)) break;
+            const auto placement = PlaceOverflow(overflow, anchor, false);
+            if (placement == Placement::Failed) break;
+            if (placement == Placement::Moved) ++corrections;
+        }
+        // Location events wake the worker immediately. The timeout also covers
+        // missed notifications and builds of Explorer that cloak instead of hide.
+        const auto wait = MsgWaitForMultipleObjectsEx(0, nullptr, hook ? 250 : 32, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (wait == WAIT_FAILED) break;
+        if (wait == WAIT_TIMEOUT) watch.layoutChanged = true;
+        MSG msg{};
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { watch.dismissed = true; break; }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    if (hook) UnhookWinEvent(hook);
+    currentOverflow = nullptr;
+    if (corrections) diag::Log("control-center-tray", "overflow-realigned count=" + std::to_string(corrections));
 }
 }  // namespace lume::platform::windows::control_center

@@ -508,6 +508,7 @@ struct DesktopApplication::State {
             [this](std::vector<std::wstring> paths){wallpaper.HandleDroppedFiles(std::move(paths));});
         window.ConfigureMusicDrop([this](std::vector<std::wstring> paths){
             if(!this->options.musicLibrary.root.empty()) {
+                EnsureMusicLibrary();
                 if(!musicLibrary.Import(std::move(paths)))musicLibraryCoordinator.Failure("busy");
             }
             else if(this->options.verification)music.ImportLocalFiles(std::move(paths));
@@ -554,6 +555,7 @@ struct DesktopApplication::State {
                 platform::windows::diag::Log("music-library",
                     std::string("library command from webview: ") + libraryCommand->action +
                     " visible=" + (libraryCommand->action=="visibility" && libraryCommand->visible ? "true" : "false"));
+                EnsureMusicLibrary();
                 musicLibraryCoordinator.Command(*libraryCommand);
             }
             else if(const auto replies=NotesReply(message)) {
@@ -664,6 +666,9 @@ struct DesktopApplication::State {
         };
         return value;
     }
+    void EnsureMusicLibrary(){
+        if(!musicLibraryStarted&&!options.musicLibrary.root.empty())musicLibraryStarted=musicLibrary.Restore();
+    }
     MusicLibraryWorkerOptions LibraryOptions() {
         auto value=options.musicLibrary;
         value.wake=[this]{Wake();};
@@ -765,8 +770,14 @@ struct DesktopApplication::State {
                    clipboardHistoryReady=true;dynamicIsland.RefreshControls();},
             [this]{const bool saved=!clipboardWriter||clipboardWriter->Flush();clipboardWriter.reset();return saved;},
             []{return false;}});
-        lifecycle.Add({"music-background",170,start(musicBackground),stop(musicBackground),[this]{return musicBackground.HasWork();}});
-        lifecycle.Add({"music-library",110,[this]{if(!options.musicLibrary.root.empty())musicLibrary.Restore();},stop(musicLibrary),[this]{return musicLibrary.HasWork();}});
+        lifecycle.Add({"music-background",170,{},stop(musicBackground),[this]{return musicBackground.HasWork();}});
+        lifecycle.Add({"music-library",110,[this]{
+            // A saved queue feeds the desktop controls even with no manager.
+            // An unused library can wait until the first page request.
+            if(options.musicLibrary.root.empty())return;
+            std::error_code ec;
+            if(std::filesystem::exists(options.musicLibrary.root/L"queue.json",ec)||ec)EnsureMusicLibrary();
+        },stop(musicLibrary),[this]{return musicLibrary.HasWork();}});
         lifecycle.Add({"music-desktop",70,[this]{if(!options.musicDesktop.path.empty())musicDesktop.Restore();},stop(musicDesktop),[this]{return musicDesktop.Running();}});
         lifecycle.Add({"notes",60,[this]{if(options.notesVisible)notes.Restore();},stop(notes),[this]{return notes.Active();}});
         lifecycle.Add({"application-settings",142,start(applicationSettings),stop(applicationSettings),[this]{return applicationSettings.HasWork();}});
@@ -1630,7 +1641,11 @@ struct DesktopApplication::State {
         // 悬浮窗单独收一份：它可能开着而两张页面都没开。
         if(musicMvWindow.IsOpen())musicMvWindow.Post(message);
     }
-    void PostCurrentState(){
+    void PostWallpaperState(){
+        const auto wallpaperState=wallpaper.State();
+        if(!wallpaperState.empty())Post(wallpaperState);
+    }
+    void PostCurrentState(bool deferWallpaper=false){
         if(!ready||exiting)return;
         dynamicIsland.RefreshControls();
         Post(musicPage.ComponentState());
@@ -1652,9 +1667,8 @@ struct DesktopApplication::State {
         // 否则按钮永远是"未检测到"。
         Post(externalTools.State());
         if(options.minimizeVisible)Post(minimize.State());
-        const auto wallpaperState=wallpaper.State();
-        if(!wallpaperState.empty())Post(wallpaperState);
-        Post(musicBackground.State());
+        if(!deferWallpaper)PostWallpaperState();
+        if(musicBackground.Restored())Post(musicBackground.State());
         Post(applicationSettings.State());
         Post(account.State());
         Post(account.WallpaperState());
@@ -1662,7 +1676,8 @@ struct DesktopApplication::State {
         Post(musicAccounts.State());
         Post(musicDesktop.State());
         if(options.notesVisible)Post(notes.State());
-        if(!options.musicLibrary.root.empty())musicLibrary.Page();
+        EnsureMusicLibrary();
+        if(musicLibraryStarted)musicLibrary.Page();
         if(!options.musicPreferencesPath.empty())Post(musicPreferences.State());
         ReminderStatus();
         PostDiagnosticsState();
@@ -1703,11 +1718,14 @@ struct DesktopApplication::State {
             return;
         }
         if(command==ui::PageCommand::Ready){
-            ready=true;PostCurrentState();
+            // Route direct opens before the initial wallpaper message, otherwise
+            // the temporary home view requests the entire catalog even for Settings.
+            ready=true;PostCurrentState(true);
             // 本 fork：读回已保存的 B站登录，登录状态随首帧推给页面。
             bilibiliAccount.Start();
             PushBilibiliAccount();
             if(!exiting)Navigate();
+            if(!exiting)PostWallpaperState();
             if(!exiting)updateNotifications.RetryPresentation();
             return;
         }
@@ -1781,6 +1799,7 @@ struct DesktopApplication::State {
         do {
             if(showManager) {
                 opening=false;visible=true;ready=false;dock.Refresh();
+                wallpaper.SetManagerOpen(true);
                 window.SetInterfaceScale(applicationSettings.Preferences().interfaceScale);
                 result=window.Run(instance,[this](ui::PageCommand command){Dispatch(command);return std::wstring{};},options.verification,options.readyScript);
                 ui::MusicPageCommand closeMusic;
@@ -1792,6 +1811,7 @@ struct DesktopApplication::State {
                 musicFonts.Cancel();musicBackground.CancelActive();musicBackground.SetVisible(false);
                 visible=false;ready=false;dynamicIsland.ReleasePreview();radial.CancelCapture();calendar.CancelEditor();dock.Refresh();
                 ui::WallpaperPageCommand releasePreview;releasePreview.action=ui::WallpaperAction::EndPreview;
+                wallpaper.SetManagerOpen(false);
                 wallpaper.HandlePage(releasePreview);
                 account.HandleWallpaper({ui::WallpaperAction::EndStats});
             }
@@ -1898,6 +1918,7 @@ struct DesktopApplication::State {
     MusicProviderAccountSession musicAccounts;
     MusicOnlineSession musicOnline;
     MusicLibraryWorker musicLibrary;
+    bool musicLibraryStarted=false;
     MusicDesktopSession musicDesktop;
     NotesSession notes;
     // 本 fork 新增：LX 歌单同步。独立 helper 进程拉取歌单，完成后导入曲库。

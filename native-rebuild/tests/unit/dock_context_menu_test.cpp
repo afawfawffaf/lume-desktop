@@ -7,6 +7,8 @@
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/ui_stall_trace.h"
 #include "platform/windows/widget_ui/desktop_level.h"
+#include "core/window/screen_fit.h"
+#include <shellscalingapi.h>
 #include "vendor/nlohmann/json.hpp"
 #include <windowsx.h>
 #include <objbase.h>
@@ -118,11 +120,31 @@ void CALLBACK MenuTimer(HWND, UINT, UINT_PTR timer, DWORD) {
     default: PostMessageW(menu, WM_KEYDOWN, VK_ESCAPE, 0); break;
     }
 }
+// DockWindow scales its own DPI by the monitor fit factor; map DIPs to client
+// pixels with that same effective DPI.
+int DockDpi(DockSession& session, const std::vector<lume::dock::Item>& items) {
+    const auto monitor = MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    Check(GetMonitorInfoW(monitor, &info) != FALSE, "dock monitor info");
+    UINT dpiX = 96, dpiY = 96;
+    Check(SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) && dpiX && dpiY, "dock monitor dpi");
+    const double fit = lume::window::FitScale((info.rcMonitor.right - info.rcMonitor.left) * 96.0 / dpiX,
+                                              (info.rcMonitor.bottom - info.rcMonitor.top) * 96.0 / dpiY);
+    const auto prefs = session.Snapshot();
+    auto dpi = std::max(48, static_cast<int>(std::lround(dpiX * prefs.iconScale / 100.0 * fit)));
+    const float spacing = static_cast<float>(prefs.iconSpacing);
+    const float needed = DockWindow::Width(items, spacing) + DockWindow::IconSize + spacing;
+    const int available = info.rcWork.right - info.rcWork.left;
+    if (needed * dpi / 96 > available) dpi = std::max(48, static_cast<int>(std::floor(available * 96 / needed)));
+    return dpi;
+}
 LPARAM At(DockSession& session, float x, float y) {
     RECT bar{}, icons{};
     Check(GetWindowRect(Find(L"LumeNativeDesktopDockBar"), &bar) &&
           GetWindowRect(session.Handle(), &icons), "find Dock layers");
-    const double scale = GetDpiForWindow(session.Handle()) / 96.0;
+    const auto items = lume::dock::DockItemsFor(session.Snapshot(), session.Snapshot().pinned, {},
+        lume::platform::windows::dock_sources::PathKey);
+    const double scale = DockDpi(session, items) / 96.0;
     return MAKELPARAM(bar.left - icons.left + static_cast<int>(std::lround(x * scale)),
                      bar.top - icons.top + static_cast<int>(std::lround(y * scale)));
 }
@@ -381,7 +403,7 @@ void Scenario() {
             Pump(400);
             RECT bounds{};
             Check(GetWindowRect(Find(L"LumeNativeDesktopDockBar"), &bounds), "read real Dock bar bounds");
-            const auto expected = DockWindow::Width(currentItems()) * GetDpiForWindow(session.Handle()) / 96.f;
+            const auto expected = DockWindow::Width(currentItems()) * DockDpi(session, currentItems()) / 96.f;
             Check(std::abs(bounds.right - bounds.left - expected) <= 2, "real Dock follows manager visibility");
         };
         checkWidth();

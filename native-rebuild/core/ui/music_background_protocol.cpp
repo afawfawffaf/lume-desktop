@@ -71,7 +71,10 @@ Json EncodeMusicBackgroundMessage(const MusicBackgroundMessage& message) {
             const auto slash = url.find('/', prefix.size());
             const auto port = slash == url.npos ? std::string_view{} : url.substr(prefix.size(), slash - prefix.size());
             const auto token = slash == url.npos ? std::string_view{} : url.substr(slash + 1, 64);
-            const auto suffix = "/media." + message.media->extension;
+            // Images are served as cover.* so an MV URL pattern never mistakes
+            // them for a video; videos keep the media.* shape.
+            const std::string suffix = std::string(message.media->kind == music::MusicBackgroundKind::Image ?
+                "/cover." : "/media.") + message.media->extension;
             if (url.substr(0, prefix.size()) != prefix || port.empty() || port.size() > 5 ||
                 port.find_first_not_of("0123456789") != port.npos ||
                 std::stoul(std::string(port)) == 0 || std::stoul(std::string(port)) > 65535 ||

@@ -1,5 +1,6 @@
 #include "platform/windows/widget_ui/widget_canvas.h"
 #include "platform/windows/widget_ui/ui_font.h"
+#include "platform/windows/widget_ui/layered_surface.h"
 #include <windows.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
@@ -22,6 +23,28 @@ struct Factories {
     Com<ID2D1Factory> draw;
     Com<IDWriteFactory> write;
     Com<IWICImagingFactory> imaging;
+    Com<IDWriteRenderingParams> serifRendering;
+    using Key=std::tuple<float,WidgetTextWeight,WidgetTextAlign,bool,bool>;
+    using MetricKey=std::tuple<std::wstring,float,WidgetTextWeight,WidgetTextAlign,bool>;
+    std::map<Key,std::unique_ptr<Com<IDWriteTextFormat>>> formats;
+    std::map<MetricKey,float> metrics;
+    IDWriteTextFormat* Format(float size,WidgetTextWeight weight,WidgetTextAlign align,std::wstring_view text,bool serif=false){
+        const bool chinese=ui_font::IsChinese(text);
+        const Key key{size,weight,align,chinese,serif};
+        auto found=formats.find(key);
+        if(found==formats.end()){
+            if(formats.size()>=48)formats.clear();
+            auto format=std::make_unique<Com<IDWriteTextFormat>>();
+            const auto face=serif?(chinese?L"SimSun":L"Georgia"):ui_font::Family(text);
+            if(FAILED(write->CreateTextFormat(face,nullptr,static_cast<DWRITE_FONT_WEIGHT>(weight),
+                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"zh-CN",format->Put())))return nullptr;
+            (*format)->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            (*format)->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            (*format)->SetTextAlignment(align==WidgetTextAlign::Center?DWRITE_TEXT_ALIGNMENT_CENTER:align==WidgetTextAlign::Right?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
+            found=formats.emplace(key,std::move(format)).first;
+        }
+        return found->second->value;
+    }
     bool Initialize(){
         return SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,draw.Put()))&&
             SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(write.Put())))&&
@@ -42,11 +65,6 @@ struct WidgetCanvas::State {
     Com<IWICBitmap> bitmap;
     Com<ID2D1RenderTarget> target;
     Com<ID2D1SolidColorBrush> brush;
-    Com<IDWriteRenderingParams> serifRendering;
-    using Key=std::tuple<float,WidgetTextWeight,WidgetTextAlign,bool,bool>;
-    using MetricKey=std::tuple<std::wstring,float,WidgetTextWeight,WidgetTextAlign,bool>;
-    std::map<Key,std::unique_ptr<Com<IDWriteTextFormat>>> formats;
-    std::map<MetricKey,float> metrics;
     using WrappedKey=std::tuple<std::wstring,float,float,WidgetTextWeight>;
     struct WrappedLayout {
         Com<IDWriteTextLayout> layout;
@@ -54,6 +72,7 @@ struct WidgetCanvas::State {
     };
     std::map<WrappedKey,std::unique_ptr<WrappedLayout>> wrappedLayouts;
     struct ResourceVariant {
+        bool used=false;
         unsigned width=0,height=0;
         std::unique_ptr<Com<ID2D1Bitmap>> bitmap;
     };
@@ -76,27 +95,10 @@ struct WidgetCanvas::State {
     std::uint64_t generation=0;
     ~State(){if(drawing){while(clips){target->PopAxisAlignedClip();--clips;}target->EndDraw();}}
     void Color(std::uint32_t rgb,float alpha){brush->SetColor(D2D1::ColorF(rgb,std::clamp(alpha,0.f,1.f)));}
-    IDWriteTextFormat* Format(float size,WidgetTextWeight weight,WidgetTextAlign align,std::wstring_view text,bool serif=false){
-        const bool chinese=ui_font::IsChinese(text);
-        const Key key{size,weight,align,chinese,serif};
-        auto found=formats.find(key);
-        if(found==formats.end()){
-            if(formats.size()>=48)formats.clear();
-            auto format=std::make_unique<Com<IDWriteTextFormat>>();
-            const auto face=serif?(chinese?L"SimSun":L"Georgia"):ui_font::Family(text);
-            if(FAILED(factories->write->CreateTextFormat(face,nullptr,static_cast<DWRITE_FONT_WEIGHT>(weight),
-                DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"zh-CN",format->Put())))return nullptr;
-            (*format)->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            (*format)->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            (*format)->SetTextAlignment(align==WidgetTextAlign::Center?DWRITE_TEXT_ALIGNMENT_CENTER:align==WidgetTextAlign::Right?DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
-            found=formats.emplace(key,std::move(format)).first;
-        }
-        return found->second->value;
-    }
     const WrappedLayout* Wrapped(const std::wstring& text,float wrapWidth,float size,WidgetTextWeight weight){
         const WrappedKey key{text,wrapWidth,size,weight};
         if(const auto found=wrappedLayouts.find(key);found!=wrappedLayouts.end())return found->second.get();
-        const auto format=Format(size,weight,WidgetTextAlign::Left,text);if(!format)return nullptr;
+        const auto format=factories->Format(size,weight,WidgetTextAlign::Left,text);if(!format)return nullptr;
         auto value=std::make_unique<WrappedLayout>();DWRITE_TEXT_METRICS textMetrics{};
         if(FAILED(factories->write->CreateTextLayout(text.data(),static_cast<UINT32>(text.size()),format,
                 wrapWidth,100000,value->layout.Put()))||
@@ -130,12 +132,13 @@ bool WidgetCanvas::Begin(float width,float height,unsigned dpi){
     }
     s.scale=1;s.offsetX=s.offsetY=0;
     s.target->BeginDraw();s.target->SetTransform(D2D1::Matrix3x2F::Identity());s.target->Clear(D2D1::ColorF(0,0,0,0));
+    for(auto& pair:s.images)for(auto& variant:pair.second.variants)variant.used=false;
     for(auto& image:s.preparedImages)image.used=false;
     for(auto& image:s.frameImages)image.used=false;
     s.target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);s.drawing=true;
     return true;
 }
-bool WidgetCanvas::Finish(WidgetBitmap& out){
+bool WidgetCanvas::EndFrame(){
     auto& s=*state_;if(!s.drawing)return false;
     while(s.clips)PopClip();
     s.drawing=false;
@@ -144,7 +147,23 @@ bool WidgetCanvas::Finish(WidgetBitmap& out){
         [](const auto& image){return !image.used;}),s.preparedImages.end());
     s.frameImages.erase(std::remove_if(s.frameImages.begin(),s.frameImages.end(),
         [](const auto& image){return !image.used;}),s.frameImages.end());
-    out.width=s.width;out.height=s.height;out.pixels.assign(static_cast<std::size_t>(s.width)*s.height,0);
+    // Retire old PNG sizes only after Direct2D has consumed this frame.
+    for(auto it=s.images.begin();it!=s.images.end();){
+        auto& variants=it->second.variants;
+        variants.erase(std::remove_if(variants.begin(),variants.end(),
+            [](const auto& v){return !v.used;}),variants.end());
+        if(variants.empty())it=s.images.erase(it);else ++it;
+    }
+    return true;
+}
+bool WidgetCanvas::Finish(LayeredSurface& out){
+    auto& s=*state_;
+    if(!EndFrame()||!out.Prepare(s.width,s.height))return false;
+    return SUCCEEDED(s.bitmap->CopyPixels(nullptr,s.width*4,s.width*s.height*4,static_cast<BYTE*>(out.pixels_)));
+}
+bool WidgetCanvas::Finish(WidgetBitmap& out){
+    auto& s=*state_;if(!EndFrame())return false;
+    out.width=s.width;out.height=s.height;out.pixels.resize(static_cast<std::size_t>(s.width)*s.height);
     return SUCCEEDED(s.bitmap->CopyPixels(nullptr,s.width*4,static_cast<UINT>(out.pixels.size()*4),reinterpret_cast<BYTE*>(out.pixels.data())));
 }
 void WidgetCanvas::Text(const std::wstring& text,WidgetRect r,float size,std::uint32_t rgb,float alpha,bool semibold,WidgetTextAlign align){
@@ -152,7 +171,7 @@ void WidgetCanvas::Text(const std::wstring& text,WidgetRect r,float size,std::ui
 }
 void WidgetCanvas::Text(const std::wstring& text,WidgetRect r,float size,std::uint32_t rgb,float alpha,WidgetTextWeight weight,WidgetTextAlign align){
     auto& s=*state_;if(!s.drawing||text.empty()||r.width<=0||r.height<=0||!std::isfinite(size)||size<=0)return;
-    const auto format=s.Format(size,weight,align,text);if(!format)return;
+    const auto format=s.factories->Format(size,weight,align,text);if(!format)return;
     const auto draw=[&](WidgetRect bounds){s.target->DrawText(text.data(),static_cast<UINT32>(text.size()),format,Rect(bounds),s.brush.value,D2D1_DRAW_TEXT_OPTIONS_CLIP);};
     // Keep glyph edges crisp at small sizes; the transparent surface already
     // provides enough contrast without a second offset glyph pass.
@@ -161,20 +180,20 @@ void WidgetCanvas::Text(const std::wstring& text,WidgetRect r,float size,std::ui
 }
 void WidgetCanvas::SerifText(const std::wstring& text,WidgetRect r,float size,std::uint32_t rgb,float alpha,WidgetTextWeight weight,WidgetTextAlign align){
     auto& s=*state_;if(!s.drawing||text.empty()||r.width<=0||r.height<=0||!std::isfinite(size)||size<=0)return;
-    const auto format=s.Format(size,weight,align,text,true);if(!format)return;
+    const auto format=s.factories->Format(size,weight,align,text,true);if(!format)return;
     // Default small-size serif rendering can change glyph coverage when an
     // integer-pixel move is represented as fractional DIPs (e.g. 144 DPI).
     // Keep the print face on one natural symmetric rasterization path, and
     // restore the caller's parameters so ordinary UI fonts remain unchanged.
-    if(!s.serifRendering.value){
+    if(!s.factories->serifRendering.value){
         Com<IDWriteRenderingParams> defaults;
         if(SUCCEEDED(s.factories->write->CreateRenderingParams(defaults.Put())))
             s.factories->write->CreateCustomRenderingParams(defaults->GetGamma(),defaults->GetEnhancedContrast(),0,
-                DWRITE_PIXEL_GEOMETRY_FLAT,DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,s.serifRendering.Put());
+                DWRITE_PIXEL_GEOMETRY_FLAT,DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,s.factories->serifRendering.Put());
     }
     Com<IDWriteRenderingParams> previous;
     s.target->GetTextRenderingParams(previous.Put());
-    if(s.serifRendering.value)s.target->SetTextRenderingParams(s.serifRendering.value);
+    if(s.factories->serifRendering.value)s.target->SetTextRenderingParams(s.factories->serifRendering.value);
     s.Color(rgb,alpha);
     s.target->DrawText(text.data(),static_cast<UINT32>(text.size()),format,Rect(r),s.brush.value,D2D1_DRAW_TEXT_OPTIONS_CLIP);
     s.target->SetTextRenderingParams(previous.value);
@@ -193,15 +212,15 @@ float WidgetCanvas::MeasureText(const std::wstring& text,float size,bool semibol
 }
 float WidgetCanvas::MeasureText(const std::wstring& text,float size,WidgetTextWeight weight){
     auto& s=*state_;if(!s.drawing||text.empty()||!std::isfinite(size)||size<=0)return 0;
-    const auto key=State::MetricKey{text,size,weight,WidgetTextAlign::Left,ui_font::IsChinese(text)};
-    if(const auto found=s.metrics.find(key);found!=s.metrics.end())return found->second;
-    const auto format=s.Format(size,weight,WidgetTextAlign::Left,text);if(!format)return 0;
+    const auto key=Factories::MetricKey{text,size,weight,WidgetTextAlign::Left,ui_font::IsChinese(text)};
+    if(const auto found=s.factories->metrics.find(key);found!=s.factories->metrics.end())return found->second;
+    const auto format=s.factories->Format(size,weight,WidgetTextAlign::Left,text);if(!format)return 0;
     Com<IDWriteTextLayout> layout;DWRITE_TEXT_METRICS metrics{};
     if(FAILED(s.factories->write->CreateTextLayout(text.data(),static_cast<UINT32>(text.size()),format,100000,10000,layout.Put()))||
        FAILED(layout->GetMetrics(&metrics)))return 0;
     const auto value=metrics.widthIncludingTrailingWhitespace;
-    if(s.metrics.size()>=512)s.metrics.clear();
-    s.metrics.emplace(key,value);
+    if(s.factories->metrics.size()>=512)s.factories->metrics.clear();
+    if(text.size()<=256)s.factories->metrics.emplace(key,value);
     return value;
 }
 float WidgetCanvas::MeasureWrappedText(const std::wstring& text,float width,float size,WidgetTextWeight weight){
@@ -322,6 +341,7 @@ void WidgetCanvas::Line(float x,float y,float endX,float endY,std::uint32_t rgb,
     s.Color(rgb,alpha);s.target->DrawLine(D2D1::Point2F(x,y),D2D1::Point2F(endX,endY),s.brush.value,thickness);
 }
 std::uint64_t WidgetCanvas::SurfaceGeneration() const{return state_->generation;}
+std::size_t WidgetCanvas::CachedTextFormats()const{return state_->factories?state_->factories->formats.size():0;}
 std::size_t WidgetCanvas::CachedImages() const{return state_->images.size();}
 std::size_t WidgetCanvas::CachedImageVariants() const{
     std::size_t count=0;for(const auto& entry:state_->images)count+=entry.second.variants.size();return count;
@@ -411,8 +431,8 @@ bool WidgetCanvas::ImageResource(unsigned id,WidgetRect bounds){
     ID2D1Bitmap* image=nullptr;
     if(found!=s.images.end()){
         fit();
-        for(const auto& variant:found->second.variants)
-            if(variant.width==rasterWidth&&variant.height==rasterHeight){image=variant.bitmap->value;break;}
+        for(auto& variant:found->second.variants)
+            if(variant.width==rasterWidth&&variant.height==rasterHeight){variant.used=true;image=variant.bitmap->value;break;}
     }
     if(!image){
         const auto module=GetModuleHandleW(nullptr);
@@ -447,7 +467,7 @@ bool WidgetCanvas::ImageResource(unsigned id,WidgetRect bounds){
         auto& variants=found->second.variants;
         if(variants.size()==2)variants.erase(variants.begin());
         image=bitmap->value;
-        variants.push_back({rasterWidth,rasterHeight,std::move(bitmap)});
+        variants.push_back({true,rasterWidth,rasterHeight,std::move(bitmap)});
     }
     s.target->DrawBitmap(image,Rect(destination),1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     return true;

@@ -1038,6 +1038,23 @@ unsigned ProcessThreads() {
     return count;
 }
 
+void DeferredBackground() {
+    Fixture fixture;
+    fixture.options.initiallyVisible = false;
+    const auto before = ProcessThreads();
+    auto session = fixture.Open();
+    session.SetVisible(false);
+    Check(!session.Restored() && !fs::exists(fs::u8path(fixture.options.root)),
+        "unused background creates no folders");
+    session.SetVisible(true);
+    Check(session.Restored() && State(session.State())["status"] == "ready" && ProcessThreads() == before,
+        "first display restores metadata without an idle worker");
+    fixture.selected = fixture.source.wstring();
+    Check(Execute(session, Command(MusicBackgroundAction::Choose, 1, 0))["revision"] == 1,
+        "first media job starts a functioning worker");
+    session.Shutdown();
+}
+
 void InitiallyHiddenRestore() {
     Fixture fixture;
     fixture.options.initiallyVisible = false;
@@ -1251,6 +1268,7 @@ int main(int argc, char** argv) {
         if (argc == 2) LegacyMigration(fs::u8path(argv[1]));
         else std::cout << "SKIP: historical legacy fixture directory not supplied\n";
         ModalChooserLifecycle();
+        DeferredBackground();
         InitiallyHiddenRestore();
         PlainCapabilityBoundary();
         LargePlainRange();

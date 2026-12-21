@@ -20,7 +20,7 @@ class WallpaperMediaServer final {
 public:
     // Empty disables CORS. Otherwise only https://lume.local or an explicitly
     // injected http://127.0.0.1:<port> test origin is accepted; invalid values throw.
-    explicit WallpaperMediaServer(std::string allowedOrigin={});
+    explicit WallpaperMediaServer(std::string allowedOrigin={}, std::size_t maxEntries=128);
     ~WallpaperMediaServer();
     WallpaperMediaServer(const WallpaperMediaServer&)=delete;
     WallpaperMediaServer& operator=(const WallpaperMediaServer&)=delete;

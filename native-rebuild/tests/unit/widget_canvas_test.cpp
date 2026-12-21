@@ -24,6 +24,15 @@ int main(){
         }
         Expect(canvas.SurfaceGeneration()==generation,"one-second samples reuse the surface");
         Expect(bitmap.pixels[62*340+50]==0,"new sample clears previous foreground");
+        {
+            WidgetCanvas peer;WidgetBitmap smaller;
+            Expect(peer.Begin(90,30,144)&&peer.CachedTextFormats()==1,"shared thread formats survive different DPI");
+            peer.Text(L"CPU",{0,0,50,24},21);
+            Expect(peer.CachedTextFormats()==1,"matching format reused across widgets");
+            peer.Text(L"CPU",{0,0,50,24},15);
+            Expect(peer.Finish(smaller)&&canvas.CachedTextFormats()==2&&smaller.width==135,
+                   "formats shared but pixels remain per target");
+        }
         Expect(canvas.Begin(340,216,96),"scaled workspace drawing begins");
         canvas.Scale(.5f);canvas.Offset(20,10);
         canvas.PushClip({0,0,30,20});canvas.Rounded({0,0,80,80},0,0x58b3ff);canvas.PopClip();

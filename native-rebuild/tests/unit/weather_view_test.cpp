@@ -188,6 +188,10 @@ int main(int argc,char** argv){
             for(unsigned id=6201;id<=6208;++id)Expect(canvas.ImageResource(id,{20,20,47,43}),"each original PNG resource decodes");
             Expect(!canvas.ImageResource(60000,{20,20,47,43}),"missing resource explicit");
             Expect(canvas.Finish(bitmap)&&canvas.CachedImages()==8,"all assets bounded");
+            Expect(canvas.Begin(320,152,dpi)&&canvas.ImageResource(6201,{0,0,22,22})&&canvas.Finish(bitmap)&&
+                   canvas.CachedImages()==1&&canvas.CachedImageVariants()==1,"unused PNGs and obsolete sizes retire");
+            Expect(canvas.Begin(320,152,dpi)&&canvas.ImageResource(6208,{0,0,47,43})&&canvas.Finish(bitmap),
+                   "a retired resource decodes again");
         }
         if(argc==3&&std::string(argv[1])=="--capture"){
             const auto directory=std::filesystem::u8path(argv[2]);

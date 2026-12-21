@@ -83,16 +83,23 @@ int main(int argc,char** argv){
     if(firstFrame){WNDCLASSW wc{};wc.hInstance=GetModuleHandleW(nullptr);wc.lpfnWndProc=BackdropProc;wc.lpszClassName=L"LumeControlCenterFirstFrameBackdrop";RegisterClassW(&wc);}
     const auto owner=CreateWindowExW(firstFrame?WS_EX_TOPMOST|WS_EX_TOOLWINDOW:0,firstFrame?L"LumeControlCenterFirstFrameBackdrop":L"STATIC",L"Control center test owner",WS_POPUP|WS_VISIBLE,20,20,firstFrame?800:400,firstFrame?1040:100,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);Check(owner!=nullptr,"owner window");
     std::atomic<int> refreshes{0},wifiChanges{0},volume{-1},connections{0},outputs{0};std::atomic<bool> wifiOn{true},muted{false},slow{false};
+    std::atomic<int> appLevel{30},soundViews{0};std::atomic<bool> appMuted{false};
     auto queue=std::make_shared<cc::PanelWorker>([&](auto,const cc::PanelWorker::Job& job){
         if(job.key=="refresh"){++refreshes;if(slow)std::this_thread::sleep_for(std::chrono::milliseconds(700));}
         else if(job.key=="wifi"){wifiOn=job.value.get<bool>();++wifiChanges;}
         else if(job.key=="volume")volume=job.value.get<int>();else if(job.key=="mute")muted=job.value.get<bool>();
         else if(job.key=="connect"){Check(job.value.value("ssid",std::string{})=="Native test network","connect targets the chosen SSID");Check(job.value.value("password",std::string{})=="test-only-password","native password passed only to the fake backend");++connections;}
         else if(job.key=="output"){Check(job.value=="speaker-2","selected endpoint id passed to worker");++outputs;}
+        else if(job.key=="view"&&job.value=="sound")++soundViews;
+        else if(job.key=="mix:player")appLevel=job.value.get<int>();
+        else if(job.key=="mute:player")appMuted=job.value.get<bool>();
         Json state={{"wifi",{{"available",true},{"on",wifiOn.load()},{"ssid","Native test network"},{"signal",80}}},
             {"bluetooth",{{"available",true},{"on",true}}},{"hotspot",{{"available",false},{"on",false}}},
             {"airplane",{{"available",true},{"on",false}}},{"audio",{{"available",true},{"volume",volume.load()<0?35:volume.load()},{"muted",muted.load()},{"output",outputs.load()?"speaker-2":"speaker-1"},
-                {"outputs",Json::array({{{"id","speaker-1"},{"name","Speakers"}},{{"id","speaker-2"},{"name","Headphones"}}})}}},
+                {"outputs",Json::array({{{"id","speaker-1"},{"name","扬声器 (Senary Audio)"}},{{"id","speaker-2"},{"name","扬声器 (XIBERIA T10)"}}})}}},
+            {"spatial","Windows Sonic"},{"sessions",Json::array({
+                {{"id","player"},{"name","Music"},{"volume",appLevel.load()},{"muted",appMuted.load()}},
+                {{"id","system"},{"system",true},{"volume",45},{"muted",false}}})},
             {"brightness",{{"available",true},{"level",65},{"display","display-1"},{"displays",Json::array({{{"id","display-1"},{"name","Display 1"}}})}}},
             {"battery",{{"available",false}}},{"tray",true},{"accent","#5b7bea"},
             {"networks",Json::array({{{"ssid","Native test network"},{"signal",80},{"secured",true},{"known",false},{"connected",false}}})}};
@@ -150,7 +157,19 @@ int main(int argc,char** argv){
         const auto password=Password();Check((GetWindowLongPtrW(GetDlgItem(password,1),GWL_STYLE)&ES_PASSWORD)!=0,"password edit masks its contents");
         SetWindowTextW(GetDlgItem(password,1),L"test-only-password");SendMessageW(GetDlgItem(password,2),BM_CLICK,0,0);Pump();Wait([&]{return connections.load()==1;},"connect reaches only the injected fake backend");Check(!Password(),"password input released after submit");
         SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0);Pump();Check(center.IsOpen(),"back from list retains panel");
-        Click(window,90,346);Click(window,90,306);Wait([&]{return outputs.load()==1;},"native output picker selects second endpoint");
+        Click(window,338,246);Wait([&]{return soundViews==1;},"volume chevron opens sound details");
+        Check(volume==76&&muted,"opening sound does not alter master level or mute");
+        Click(window,90,160);Wait([&]{return outputs.load()==1;},"sound page selects second endpoint");
+        Pump(80);
+        if(argc>1)Shot(window,std::filesystem::path(argv[1])/"native-sound.bmp");
+        Click(window,233,342);Wait([&]{return appLevel==50;},"session slider has independent scale");
+        SendMessageW(window,WM_KEYDOWN,VK_RIGHT,0);Pump();Wait([&]{return appLevel==51;},"session keyboard adjustment");
+        Click(window,36,342);Wait([&]{return appMuted.load();},"session mute routes to correct instance");
+        Check(volume==76&&muted,"session controls leave master alone");
+        SendMessageW(window,WM_MOUSEWHEEL,MAKEWPARAM(0,-WHEEL_DELTA),0);Pump();
+        Click(window,36,297);Wait([&]{return !appMuted.load();},"scrolled mixer still controls the same session");
+        Click(window,31,29);Click(window,90,346);Wait([&]{return soundViews==2;},"device name also opens sound");
+        SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0);Pump();Check(center.IsOpen(),"Escape returns to main controls");
         center.Close();Check(!center.IsOpen()&&!IsWindowVisible(window),"close hides the native host");Wait([&]{return !queue->Running();},"close unbinds and releases the worker thread");
         const auto idle=refreshes.load();Pump(80);Check(refreshes.load()==idle&&queue->Queued()==0,"closed panel stops all system polling");
         slow=true;Check(center.Toggle(GetModuleHandleW(nullptr),owner,RECT{500,800,540,840},ControlCenterWindow::Material::None),"reopen starts a new worker generation");

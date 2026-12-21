@@ -1,3 +1,4 @@
+#include <ctime>
 #include "apps/shell/wallpaper_session.h"
 #include "core/wallpaper/catalog.h"
 #include "core/wallpaper/library.h"
@@ -171,6 +172,163 @@ struct ImportFixture {
         session.HandlePage(command);
     }
 };
+void PlaylistControls(const fs::path& base) {
+    ImportFixture fixture(base,false);
+    Write(fixture.root/"workshop-playlist.json",R"({"items":["we-1","we-2","we-3"]})");
+    lume::wallpaper::CatalogResult cached;
+    cached.videoCatalogLoaded=true;
+    cached.items.push_back({"demo","Fixture",lume::wallpaper::MediaKind::Video,"",
+        "https://static.lumedesktop.com/lume/demo.mp4",1920,1080,100,std::string(64,'b')});
+    Expect(lume::wallpaper::CatalogCache(fixture.root.u8string()).Save(cached).ok,"seed rotation catalog");
+    fixture.Start();
+    const auto send=[&](Action action,const std::string& id="",int value=0){
+        lume::ui::WallpaperPageCommand cmd;
+        cmd.action=action;cmd.id=id;cmd.name=id;cmd.flag=value!=0;cmd.number=value;cmd.index=value;
+        const auto revision=State(fixture.session)["revision"];
+        fixture.session.HandlePage(cmd);
+        Expect(Wait([&]{return State(fixture.session)["revision"]>revision;}),"playlist command completes");
+        return State(fixture.session);
+    };
+    send(Action::PlaylistDuration,"we-1",4);
+    auto p=send(Action::PlaylistEnabled,"",1)["playlist"];
+    Expect(p["index"]==0&&p["switchAt"]>0&&p["remainingMs"]<=240000&&p["remainingMs"]>230000,
+        "play starts at the first item with its custom interval");
+    Expect(send(Action::Snapshot)["catalog"].size()==1,"catalog is available while rotating");
+    fixture.session.SetManagerOpen(false);
+    Expect(Wait([&]{return State(fixture.session)["catalogStatus"]=="idle"&&State(fixture.session)["playlist"]["enabled"]==true;}),
+        "closing the manager leaves rotation enabled");
+    Pump(80);
+    p=send(Action::PlaylistEnabled)["playlist"];
+    const auto left=p["remainingMs"];
+    Expect(!p["enabled"].get<bool>()&&p["switchAt"]==0&&left<240000,"pause freezes the timer");
+    Pump(80);
+    p=send(Action::PlaylistMove,"we-1",2)["playlist"];
+    Expect(p["index"]==2&&p["remainingMs"]==left&&p["durations"]["we-1"]==4,
+        "reordering preserves paused progress and duration by ID");
+    p=send(Action::PlaylistEnabled,"",1)["playlist"];
+    Expect(p["remainingMs"]<=left&&p["switchAt"]>0,"resume uses remaining time");
+    p=send(Action::PlaylistNext)["playlist"];
+    Expect(p["index"]==0&&p["remainingMs"]>3500000,"next wraps and uses default minutes");
+    Expect(State(fixture.session)["catalog"].empty(),"background stepping needs no online catalog");
+    fixture.session.SetManagerOpen(true);
+    p=send(Action::PlaylistPrevious)["playlist"];
+    Expect(p["index"]==2&&p["remainingMs"]<=240000,"previous wraps to custom item");
+    send(Action::PlaylistSave,"original");
+    p=send(Action::PlaylistNew,"fresh")["playlist"];
+    Expect(p["name"]=="fresh"&&p["items"].empty()&&p["durations"].empty()&&p["enabled"]==false,
+        "create an independent empty playlist without starting playback");
+    auto duplicate=send(Action::PlaylistNew,"original");
+    Expect(duplicate["error"]=="WALLPAPER_PLAYLIST_EXISTS"&&duplicate["playlist"]==p,
+        "new must never overwrite a saved list");
+    p=send(Action::PlaylistLoad,"original")["playlist"];
+    Expect(p["items"]==Json::array({"we-2","we-3","we-1"})&&p["durations"]["we-1"]==4,
+        "named list stores both order and overrides");
+    p=send(Action::PlaylistDuration,"we-1",0)["playlist"];
+    Expect(p["durations"].empty(),"reset restores list default");
+    send(Action::PlaylistDuration,"we-1",10);
+    p=send(Action::PlaylistRemove,"we-1")["playlist"];
+    Expect(p["durations"].empty(),"removal discards per-wallpaper setting");
+}
+void PlaylistConfiguration(const fs::path& base) {
+    Json lastIndex;
+    const auto send=[](ImportFixture& fixture,Action action,bool enabled=true,std::string mode="daily",std::string name="mix"){
+        lume::ui::WallpaperPageCommand cmd;
+        cmd.action=action;cmd.name=name;cmd.flag=enabled;cmd.mode=mode;cmd.order="shuffle";
+        cmd.time="08:35";cmd.number=1440;cmd.id="we-1";
+        const auto before=State(fixture.session)["revision"];
+        fixture.session.HandlePage(cmd);
+        Expect(Wait([&]{return State(fixture.session)["revision"]>before;}),"playlist settings response");
+        return State(fixture.session);
+    };
+    {
+        ImportFixture fixture(base,false);
+        Write(fixture.root/"workshop-playlist.json",R"({"name":"mix","items":["we-1","we-2","we-3"],"durations":{"we-1":4}})");
+        Write(fixture.root/"workshop-playlists.json",R"([{"name":"mix","ids":["we-1","we-2"],"keys":[18,73]}])");
+        fixture.Start();
+        auto state=send(fixture,Action::PlaylistConfig,true,"daily","other");
+        Expect(state["error"]=="WALLPAPER_PLAYLIST_CHANGED"&&state["playlist"]["delay"]==60,"stale configuration refused");
+        auto p=send(fixture,Action::PlaylistConfig)["playlist"];
+        Expect(p["index"]==0&&p["time"]=="08:35"&&p["mode"]=="daily"&&p["order"]=="shuffle"&&
+            p["remainingMs"]>0&&p["switchAt"]>0,"daily deadline starts");
+        const auto due=static_cast<time_t>(p["switchAt"].get<std::int64_t>()/1000);
+        std::tm local{};
+        localtime_s(&local,&due);
+        Expect(local.tm_hour==8&&local.tm_min==35,"daily uses local clock");
+        const auto second=send(fixture,Action::PlaylistNext)["playlist"]["index"];
+        const auto third=send(fixture,Action::PlaylistNext)["playlist"]["index"];
+        Expect(second!=0&&third!=0&&second!=third,"shuffle completes a round before repeating");
+        Expect(send(fixture,Action::PlaylistNext)["playlist"]["index"]!=third,"round boundary does not repeat");
+        p=send(fixture,Action::PlaylistConfig,false)["playlist"];
+        lastIndex=p["index"];
+        Expect(p["switchAt"]==0&&p["remainingMs"]==0,"daily pauses without a stale deadline");
+    }
+    ImportFixture restored(base,false);restored.Start();
+    auto p=State(restored.session)["playlist"];
+    Expect(p["index"]==lastIndex&&p["items"].size()==3&&p["durations"]["we-1"]==4&&p["time"]=="08:35"&&p["mode"]=="daily"&&
+        p["enabled"]==false&&p["delay"]==1440,"working list and settings survive restart");
+    auto loaded=send(restored,Action::PlaylistLoad);
+    p=loaded["playlist"];
+    Expect(p["items"].size()==2&&p["enabled"]==false&&p["order"]=="shuffle"&&p["mode"]=="daily"&&
+        p["time"]=="08:35"&&loaded["playlistSaved"][0]["keys"]==Json::array({18,73}),
+        "settings persist separately from unsaved edits and preserve keys");
+    p=send(restored,Action::PlaylistNext)["playlist"];
+    Expect(p["enabled"]==false&&p["index"]==0,"manual next does not start disabled rotation");
+    p=send(restored,Action::PlaylistConfig,true,"timer")["playlist"];
+    Expect(p["remainingMs"]>86390000&&p["remainingMs"]<=86400000,"timer supports 24 hours");
+}
+void LocalPlaylistIsolation(const fs::path& base) {
+    const auto send=[](ImportFixture& fixture,Action action,const std::string& name="",
+                       const std::string& id="",const std::string& keys="") {
+        lume::ui::WallpaperPageCommand command;
+        command.action=action;command.name=name;command.id=id;command.keys=keys;
+        const auto revision=State(fixture.session)["revision"];
+        fixture.session.HandlePage(command);
+        Expect(Wait([&]{return State(fixture.session)["revision"]>revision;}),
+            "playlist command publishes a result");
+        return State(fixture.session);
+    };
+    std::string local;
+    {
+        ImportFixture fixture(base,false);
+        Write(fixture.root/"workshop-playlists.json",
+            R"([{"name":"shared","items":["C:/steamapps/workshop/content/431960/123/scene.pkg"]}])");
+        fixture.Start();
+        fixture.Drop({fixture.Source("local.jpg").wstring()});
+        local=fixture.Persisted().at(0).item.id;
+        const auto loaded=send(fixture,Action::PlaylistLoad,"shared");
+        Expect(loaded["playlist"]["items"]==Json::array({"we-123"}),"load legacy local workshop paths");
+        auto state=send(fixture,Action::PlaylistSave,"shared","","18,73");
+        Expect(state["error"]==""&&state["playlistSaved"].size()==1&&
+            state["playlistSaved"][0]["keys"]==Json::array({18,73}),"save only the local workshop list and hotkey");
+        lume::ui::WallpaperPageCommand insert;
+        insert.action=Action::PlaylistInsert;insert.id=local;insert.index=0;
+        fixture.session.HandlePage(insert);
+        Expect(Wait([&]{return State(fixture.session)["playlist"]["items"]==Json::array({local,"we-123"});}),
+            "drop from grid inserts into a specific gap in one command");
+        insert.action=Action::PlaylistDuration;insert.number=7;
+        fixture.session.HandlePage(insert);
+        Expect(Wait([&]{return State(fixture.session)["playlist"]["durations"][local]==7;}),
+            "duration edit arrives before saving");
+        state=send(fixture,Action::PlaylistSave,"shared","","17,74");
+        Expect(state["error"]==""&&state["playlistSaved"].size()==1&&state["playlistSaved"][0]["count"]==2,
+            "overwrite the local list with mixed items");
+        send(fixture,Action::PlaylistClear);
+    }
+    ImportFixture restored(base);
+    const auto saved=send(restored,Action::PlaylistSaved)["playlistSaved"];
+    Expect(saved.size()==1&&saved[0]["name"]=="shared"&&saved[0]["keys"]==Json::array({17,74}),
+        "only locally saved playlists and keys survive restart");
+    const auto state=send(restored,Action::PlaylistLoad,"shared");
+    Expect(state["playlist"]["items"]==Json::array({local,"we-123"})&&state["playlist"]["durations"][local]==7,"mixed IDs survive restart in order");
+    const auto removed=send(restored,Action::PlaylistDelete,"shared");
+    Expect(removed["playlistSaved"].empty()&&Json::parse(Read(restored.root/"workshop-playlists.json")).empty(),
+        "delete removes the saved Lume entry");
+    const auto missing=send(restored,Action::PlaylistLoad,"shared");
+    Expect(missing["error"]=="WALLPAPER_SAVED_PLAYLIST_MISSING"&&missing["playlist"]==state["playlist"],
+        "no external fallback when a saved name no longer exists");
+    Expect(send(restored,Action::PlaylistDelete,"shared")["error"]=="WALLPAPER_SAVED_PLAYLIST_MISSING",
+        "unknown playlist names cannot be deleted");
+}
 void MultiFileImport(const fs::path& base) {
     ImportFixture fixture(base);
     const auto image=fixture.Source("photo.jpg","image payload");
@@ -912,8 +1070,13 @@ void SessionLifecycle(const fs::path& root) {
     Expect(session.Restore(),"restore isolated empty wallpaper library");
     for(unsigned i=0;i<100&&!notifications;++i)Pump(10);
     Expect(notifications>0,"host receives asynchronous initial snapshot");
-    const auto wide=session.State();
-    const auto state=nlohmann::json::parse(wide);
+    const auto tray=State(session);
+    Expect(tray["catalog"].empty()&&tray["catalogStatus"]=="idle"&&!session.IsOfficialId("cached-video"),
+        "tray startup leaves the disk catalog unloaded");
+    session.HandlePage({Action::Snapshot});
+    Expect(Wait([&]{return lastUpdate.find(L"cached-video")!=std::wstring::npos&&session.IsOfficialId("cached-video");}),
+        "a page request loads and delivers the disk catalog");
+    const auto state=State(session);
     Expect(state["type"]=="wallpaper-state"&&state["library"].empty()&&!state["playerAvailable"]&&
         !state["pauseFullscreen"],"fresh snapshot preserves original muted and unthrottled defaults");
     Expect(!session.HasWork(),"empty wallpaper does not keep shell alive");
@@ -922,7 +1085,7 @@ void SessionLifecycle(const fs::path& root) {
         "account routing accepts only known official catalog or downloaded IDs");
     Expect(state["catalog"].size()==1&&state["catalogStatus"]=="ready"&&
         state["catalogError"]=="WALLPAPER_CATALOG_CACHED",
-        "startup exposes cached official metadata without a network request or player");
+        "a page snapshot exposes cached official metadata without a network request or player");
     Expect(state["catalog"][0].value("heroThumbnail","")=="https://static.lumedesktop.com/lume/test-hero.jpg"&&
         state["catalog"][0].value("homeOrder",-1)==0&&
         state["catalog"][0]["thumbnail"]=="https://static.lumedesktop.com/lume/test.jpg",
@@ -960,6 +1123,16 @@ void SessionLifecycle(const fs::path& root) {
     session.HandlePage(command);Pump(50);
     Expect(lastUpdate.find(L"\"catalog\"")!=std::wstring::npos,
         "explicit page snapshot contains the complete catalog");
+    session.SetManagerOpen(false);
+    Expect(Wait([&]{return State(session)["catalogStatus"]=="idle"&&!session.HasWork();})&&
+        State(session)["catalog"].empty()&&!session.IsOfficialId("cached-video"),
+        "closing manager releases the catalog and account lookup together");
+    Expect(State(session)["playlist"]["items"]==state["playlist"]["items"]&&
+        State(session)["library"]==state["library"],"manager close preserves local state");
+    session.SetManagerOpen(true);
+    session.HandlePage({Action::Snapshot});
+    Expect(Wait([&]{return State(session)["catalog"]==state["catalog"];}),
+        "reopening restores the same catalog without networking");
     session.Shutdown();session.Shutdown();
     Expect(!session.HasWork(),"shutdown cancels all module ownership");
     Expect(!session.Restore(),"disposed wallpaper session cannot restart stale cancellation state");
@@ -991,10 +1164,16 @@ void DownloadAdmission(const fs::path& root) {
     Expect(Wait([&]{return requests==1;}),"download asks for authorization before media");
     Expect(State(session)["download"]["received"]==0&&State(session)["library"].empty()&&fs::is_empty(root/"media"),
         "waiting for quota never writes media bytes or creates library entry");
+    session.SetManagerOpen(false);
+    Pump(60);
+    Expect(session.IsOfficialId("quota-video")&&session.HasWork(),"closing the page keeps admission alive");
     complete("WALLPAPER_DOWNLOAD_QUOTA");
     Expect(Wait([&]{return State(session)["download"]["status"]=="failed"&&!session.HasWork();}),"quota denial finishes without network download");
     Expect(State(session)["download"]["error"]=="WALLPAPER_DOWNLOAD_QUOTA"&&State(session)["library"].empty()&&fs::is_empty(root/"media"),
         "third guest and sixth member denial cannot leave any downloadable file");
+    Expect(!session.IsOfficialId("quota-video")&&State(session)["catalog"].empty(),
+        "completion releases the closed manager catalog");
+    session.SetManagerOpen(true);
     session.HandlePage({Action::Download,"quota-video"});
     Expect(Wait([&]{return requests==2;}),"new attempt obtains a new admission");
     session.HandlePage({Action::Cancel});complete({});
@@ -1026,6 +1205,9 @@ int main(int argc,char** argv) {
 run("dynamic-wallpaper-switch",DynamicWallpaperSwitch);
     run("session-lifecycle",SessionLifecycle);
     run("desktop-coverage",DesktopCoverage);
+    run("playlist-controls",PlaylistControls);
+    run("playlist-config",PlaylistConfiguration);
+    run("local-playlist-isolation",LocalPlaylistIsolation);
     run("multi-file-import",MultiFileImport);
     run("duplicate-paths",DuplicatePaths);
     run("invalid-files",InvalidFiles);

@@ -170,6 +170,7 @@ struct DockSession::Impl {
         return prefs.transparent ? M::None : prefs.frosted ? M::Frosted : M::Liquid;
     }
     unsigned iconPixels = 0;
+    bool launchpadIcons = false;
     OrganizerIconCache icons;
     std::shared_ptr<std::atomic_bool> iconNotificationPending=std::make_shared<std::atomic_bool>(false);
     DockWindow dock;
@@ -255,6 +256,7 @@ struct DockSession::Impl {
             const auto* collection = dock::FindCollection(prefs, popupId);
             return collection ? dock::CollectionItems(*collection, pathKey) : std::vector<dock::Entry>{};
         };
+        p.visibility = [this] { UpdateIcons(); };
         p.icon = [this](const std::string& path) { return icons.Find(OrganizerWide(path)); };
         p.open = [](const dock::Entry& entry) { OpenOrganizerTarget(OrganizerWide(entry.path)); };
         p.context = [this](const dock::Entry& entry, POINT point) { PopupEntryMenu(entry, point); };
@@ -435,13 +437,18 @@ struct DockSession::Impl {
         if (!lumePath.empty()) paths.push_back(OrganizerWide(lumePath));
         for (const auto& item : items)
             if (item.kind != dock::Kind::Collection && !item.path.empty()) paths.push_back(OrganizerWide(item.path));
-        // Keep collection previews warm before the rest of a large launchpad.
+        // Keep the Dock and an open popup first. A hidden launchpad keeps
+        // its icons only as long as its warm window survives.
+        launchpadIcons = launchpad.Handle() != nullptr;
         for (const auto& collection : prefs.collections) {
+            const bool popup = collectionPopup.Visible() && collection.id == popupId;
+            if (!popup && !launchpadIcons && !OnDock(collection.id)) continue;
             const auto members = dock::CollectionItems(collection, pathKey);
-            for (std::size_t i = 0; i < std::min<std::size_t>(4, members.size()); ++i)
+            const auto count = popup ? members.size() : std::min<std::size_t>(4, members.size());
+            for (std::size_t i = 0; i < count; ++i)
                 paths.push_back(OrganizerWide(members[i].path));
         }
-        for (const auto& entry : dock::LaunchpadItems(dock_sources::DesktopPaths(), prefs.added, prefs.order, pathKey, searchKey,
+        if (launchpadIcons) for (const auto& entry : dock::LaunchpadItems(dock_sources::DesktopPaths(), prefs.added, prefs.order, pathKey, searchKey,
                                                       {}, prefs.removed))
                 paths.push_back(OrganizerWide(entry.path));
         unsigned dpi = dock.Handle() ? GetDpiForWindow(dock.Handle()) : 96;
@@ -468,6 +475,7 @@ struct DockSession::Impl {
     }
     void ResolveTargets() {
         targets.clear();
+        if (!prefs.enabled) return;
         for (const auto& path : prefs.pinned) targets.push_back(dock_sources::ShortcutTarget(path));
     }
     std::size_t ResolveDockItem(std::size_t index) const {
@@ -506,8 +514,8 @@ struct DockSession::Impl {
         }
         items = std::move(next);
         if (!dock.Show(items, Look(prefs))) { error = "runtime"; return; }
-        // Ready in the background so the first click only shows the panel.
-        if (prefs.controlCenter) controlCenter.Prewarm(instance, dock.Handle(), ControlCenterLook());
+        // Toggle creates the panel and starts its system worker on first use.
+        if (!prefs.controlCenter && controlCenter.IsOpen()) controlCenter.Close();
         UpdateIcons();
     }
     bool WantsEdgeSummon() const {
@@ -639,6 +647,7 @@ struct DockSession::Impl {
         if (hook) { UnhookWinEvent(hook); hook = nullptr; }
         if (minimizeHook) { UnhookWinEvent(minimizeHook); minimizeHook = nullptr; }
         icons.Stop();
+        launchpadIcons = false;
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
@@ -690,12 +699,14 @@ struct DockSession::Impl {
         }
         if (self && message == WM_TIMER && w == PrepareTimer) {
             KillTimer(hwnd, PrepareTimer);
-            if (self->ready && self->dock.Visible()) self->launchpad.Prepare(self->dock.ScreenBounds(), self->prefs.frosted);
+            if (self->ready && self->dock.Visible() && self->launchpad.Prepare(self->dock.ScreenBounds(), self->prefs.frosted))
+                self->UpdateIcons();
             return 0;
         }
         if (self && message == WM_TIMER && (w == SettleTimer || w == PollTimer)) {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
             self->Refresh();
+            if (self->ready && self->launchpadIcons && !self->launchpad.Handle()) self->UpdateIcons();
             if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Lume Dock icon recovery rejected\n");
             return 0;
         }

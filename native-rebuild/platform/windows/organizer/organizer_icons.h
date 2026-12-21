@@ -32,7 +32,9 @@ public:
     // bitmap. Completed paths keep only one bitmap, not one per historical DPI.
     // Input order is load priority. Recent mode retains at most MaxIconPaths
     // completed paths; current paths are protected from eviction.
-    bool SetPaths(const std::vector<std::wstring>&,Notify,unsigned pixelSize=64);
+    // An idle owner can drop prefetched and previous-tab icons, including
+    // lookups which are still in flight, without dropping the visible ones.
+    bool SetPaths(const std::vector<std::wstring>&,Notify,unsigned pixelSize=64,bool currentOnly=false);
     // Explicit owner polling: two delayed recovery batches, then stop until
     // the wanted paths/DPI change. Successful icons are never re-extracted.
     bool RetryMissing();

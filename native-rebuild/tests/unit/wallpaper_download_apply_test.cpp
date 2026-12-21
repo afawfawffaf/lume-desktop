@@ -251,6 +251,7 @@ int Run(const fs::path& executable,const fs::path& output,const std::string& id)
     // intent must complete while the UI is absent; state is queried explicitly.
     Session session(GetModuleHandleW(nullptr),options,{});
     Check(session.Restore(),"restore Session with no management-page notification consumer");
+    session.HandlePage({Action::Snapshot});
     Check(Wait(children,[&]{
         const auto state=State(session);return state.is_object()&&state.value("catalogStatus",std::string{})=="ready";
     }),"Session loads the seeded official catalog");

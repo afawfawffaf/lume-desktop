@@ -5,13 +5,14 @@
 #include <vector>
 
 namespace lume::platform::windows {
+class LayeredSurface;
 struct WidgetRect { float x=0,y=0,width=0,height=0; };
 struct WidgetBitmap { unsigned width=0,height=0;std::vector<std::uint32_t> pixels; };
 enum class WidgetTextAlign { Left,Center,Right };
 enum class WidgetTextWeight { Normal=400,Medium=500,Semibold=600,Bold=700 };
 // Transparent foreground only. Glass is owned by WidgetMaterialRuntime.
-// A live canvas retains its bitmap/brush and bounded text formats between draws;
-// factories are weakly shared and released with the last canvas.
+// Target-specific resources stay local. Factories, text formats and measured
+// widths are shared on the same UI thread until its last canvas closes.
 class WidgetCanvas final {
 public:
     WidgetCanvas();
@@ -20,6 +21,8 @@ public:
     WidgetCanvas& operator=(const WidgetCanvas&)=delete;
     bool Begin(float width,float height,unsigned dpi);
     bool Finish(WidgetBitmap&);
+    bool Finish(LayeredSurface&);
+    std::size_t CachedTextFormats()const;
     void Text(const std::wstring&,WidgetRect,float size,std::uint32_t rgb=0xffffff,
               float alpha=1,bool semibold=false,WidgetTextAlign align=WidgetTextAlign::Left);
     void Text(const std::wstring&,WidgetRect,float size,std::uint32_t rgb,
@@ -71,6 +74,7 @@ public:
     std::size_t CachedBitmaps()const;
     std::uint64_t SurfaceGeneration() const;
 private:
+    bool EndFrame();
     struct State;
     std::unique_ptr<State> state_;
 };

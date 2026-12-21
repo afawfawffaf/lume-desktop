@@ -348,5 +348,19 @@ int main(){
                  <<" p95="<<frameCosts[(frameCosts.size()-1)*95/100]<<" max="<<frameCosts.back()
                  <<" samples="<<frameCosts.size()<<" collection open ms="<<collectionCost<<'\n';
     }
+    // Exercise expiration without making every run wait for the production timeout.
+    constexpr UINT_PTR idleTimer=0x7a8;
+    SendMessageW(pad.Handle(),WM_TIMER,idleTimer,0);
+    Check(pad.Visible()&&pad.SearchHandle()==retainedEdit,"stale idle timer cannot interrupt an open launchpad");
+    pad.Hide();pad.Settle();Pump(100);
+    Check(!pad.ContentSnapshot().pixels.empty(),"quick reopen retains the warm frame");
+    SendMessageW(pad.Handle(),WM_TIMER,idleTimer,0);
+    Check(!pad.Handle()&&!pad.SearchHandle()&&pad.ContentSnapshot().pixels.empty(),"idle releases glass, search and frame");
+    Check(pad.Prepare({},true)&&!pad.Visible(),"hidden preparation works after idle release");
+    SendMessageW(pad.Handle(),WM_TIMER,idleTimer,0);
+    Check(!pad.Handle()&&pad.Show({},true),"a cold launchpad opens after prepared resources expire");
+    pad.Settle();
+    Check(pad.SearchHandle()&&!pad.ContentSnapshot().pixels.empty()&&pad.PageEntries().size()>1,
+          "cold reopen rebuilds search, icons and foreground");
     pad.Stop();CoUninitialize();std::cout<<"launchpad collection interactions passed\n";
 }

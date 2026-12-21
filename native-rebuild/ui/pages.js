@@ -45,11 +45,12 @@ export function toolbar(active, query = "", kind = "video") {
   ];
   const wallpaperView=["wallpaperOfficial","wallpaperLocal"].includes(active);
   const kindOptions=active==="wallpaperOfficial" ? [["video",t("动态壁纸","Dynamic wallpapers")],["image",t("静态壁纸","Static wallpapers")]] :
-    [["all",t("全部壁纸","All wallpapers")],["video",t("动态壁纸","Dynamic wallpapers")],["image",t("静态壁纸","Static wallpapers")]];
+    [["all",t("全部壁纸","All wallpapers")],["video",t("动态壁纸","Dynamic wallpapers")],["image",t("静态壁纸","Static wallpapers")],["workshop",t("创意工坊","Workshop")]];
   const kindValue=kindOptions.some(([value])=>value===kind) ? kind : kindOptions[0][0];
   const filter=wallpaperView ? wallpaperSelect("wallpaper-kind",kindValue,kindOptions,t("壁纸类型","Wallpaper type")) : "";
+  const brand = '<span class="lume-brand" lang="en">Lume</span>';
   const labels=[t("首页","Home"),t("我的壁纸","My wallpapers"),t("官方壁纸","Official wallpapers"),t("桌面美化","Desktop styles")];
-  return `<div class="ModuleToolbar"><div class="toolbar-side left">${filter}</div><nav class="HomeModuleTabs" aria-label="${t("模块导航","Module navigation")}"><span class="HomeModuleHighlight" style="transform:translateX(${views.indexOf(active) * 100}%)"></span>${views.map((view, i) => `<button class="module-tab${view === active ? " active" : ""}" data-view="${view}" ${view === active ? 'aria-current="page"' : ""}>${labels[i]}</button>`).join("")}</nav><div class="toolbar-side right">${searchBox(query)}</div></div>`;
+  return `<div class="ModuleToolbar"><div class="toolbar-side left">${wallpaperView ? filter : brand}</div><nav class="HomeModuleTabs" aria-label="${t("模块导航","Module navigation")}"><span class="HomeModuleHighlight" style="transform:translateX(${views.indexOf(active) * 100}%)"></span>${views.map((view, i) => `<button class="module-tab${view === active ? " active" : ""}" data-view="${view}" ${view === active ? 'aria-current="page"' : ""}>${labels[i]}</button>`).join("")}</nav><div class="toolbar-side right">${searchBox(query)}</div></div>`;
 }
 export function searchBox(query = "") {
   const label=t("搜索壁纸、桌面美化、模块","Search wallpapers, desktop styles, and mods");
@@ -73,12 +74,12 @@ export function home(state) {
     : wallpaperCardTones(p || {id:"official-wallpaper",title:"官方壁纸"}));
   if(online && image) writeHomeHero(homeHeroRecord(online, imageSource, image, tone));
   const title=p?.title || (loading ? t("正在读取官方壁纸…","Loading official wallpapers…") : t("暂无官方壁纸","No official wallpapers"));
-  const imageMarkup=image ? `<img class="preview-image" data-wallpaper-preview data-wallpaper-asset-source="${h(imageSource)}" src="${h(image)}"${fallback ? ` data-wallpaper-fallback-src="${h(fallback)}"` : ""} alt="" decoding="async" fetchpriority="high" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2">` : "";
+  const imageMarkup=image ? `<img class="preview-image" data-wallpaper-preview draggable="false" data-wallpaper-asset-source="${h(imageSource)}" src="${h(image)}"${fallback ? ` data-wallpaper-fallback-src="${h(fallback)}"` : ""} alt="" decoding="async" fetchpriority="high" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2">` : "";
   const slides=items.map((_,i)=>`<button class="dot${i === index ? " active" : ""}" data-dot="${i}" aria-label="${t(`第 ${i + 1} 张壁纸`,`Wallpaper ${i + 1}`)}" aria-current="${i === index}"></button>`).join("");
   const arrows=items.length>1 ? [-1,1].map((delta) => `<button class="home-arrow ${delta < 0 ? "prev" : "next"}" data-slide="${delta}" aria-label="${delta < 0 ? t("上一张","Previous wallpaper") : t("下一张","Next wallpaper")}"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>`).join("") : "";
-  const action=p && online ? `<button class="card-action" data-wallpaper-id="${h(p.id)}" data-wallpaper-source="official">${t("前往","Open")}</button>` : "";
+  const action=p && online ? `<button class="card-action" data-wallpaper-id="${h(p.id)}" data-wallpaper-source="official">${t("查看详情","View details")}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>` : "";
   const metadata=p ? `${p.width}x${p.height} · ${p.kind==="video" ? t("动态壁纸","Dynamic wallpapers") : t("静态壁纸","Static wallpapers")}` : t("官方目录","Official library");
-  return `<div class="HomeRoot"><section class="HomeHero"><div class="preview current" data-wallpaper-hero="${h(p?.id||'')}" data-wallpaper-hero-src="${h(image)}" style="--image:none;--tone-a:${h(tone.toneA)};--tone-b:${h(tone.toneB)}">${imageMarkup}</div>${arrows}<div class="HomeDots">${slides}</div><div class="HomeHoverOverlay"><div class="HoverBody"><div class="HoverTitle">${h(title)}</div><div class="CardActions">${action}</div></div><div class="HoverMetaRow">${metadata}</div></div></section>${toolbar("home")}</div>`;
+  return `<div class="HomeRoot"><section class="HomeHero"><div class="preview current" data-wallpaper-hero="${h(p?.id||'')}" data-wallpaper-hero-src="${h(image)}" style="--image:none;--tone-a:${h(tone.toneA)};--tone-b:${h(tone.toneB)}">${imageMarkup}</div><div class="home-controls"><div class="HomeDots">${slides}</div>${arrows}</div><div class="HomeHoverOverlay"><div class="HoverBody"><div class="HoverTitle">${h(title)}</div><div class="HoverMetaRow">${metadata}</div></div><div class="CardActions">${action}</div></div></section>${toolbar("home")}</div>`;
 }
 export function card(item, state, isWidget = false) {
   const display=localizedItem(item);
@@ -95,7 +96,7 @@ export function card(item, state, isWidget = false) {
   return `<article class="Card" aria-label="${h(display.title)}${isWidget ? t("组件"," widget") : t("模块"," module")}${t("卡片"," card")}"><button class="OpenButton" data-open="${item.id}" aria-label="${h(t(`打开${display.title}设置`,`Open ${display.title} settings`))}"><h3 class="Title">${h(display.title)}</h3><p class="Description">${h(display.description)}</p></button>${isWidget || item.toggle ? `<div class="Toggle">${busyLabel}${organizerControl}</div>` : ""}</article>`;
 }
 export function catalog(state, isWidgets) {
-  return `<div class="ExperienceRoot${isWidgets ? " widget-catalog" : ""}">${isWidgets ? "" : toolbar("desktopBeauty")}<div class="MarketShell"><section class="DesktopBeautyLayout">${isWidgets ? `<div class="list-back">${back(t("返回桌面美化","Back to desktop styles"))}</div>` : ""}<div class="CardGrid" role="region" aria-label="${isWidgets ? t("组件列表","Widgets") : t("桌面美化模块","Desktop styles")}">${(isWidgets ? widgets : modules).filter(item=>!item.hidden).map((item) => card(item, state, isWidgets)).join("")}</div></section></div></div>`;
+  return `<div class="ExperienceRoot${isWidgets ? " widget-catalog" : " style-catalog"}">${isWidgets ? "" : toolbar("desktopBeauty")}<div class="MarketShell"><section class="DesktopBeautyLayout">${isWidgets ? `<div class="list-back">${back(t("返回桌面美化","Back to desktop styles"))}</div>` : ""}<div class="CardGrid" role="region" aria-label="${isWidgets ? t("组件列表","Widgets") : t("桌面美化模块","Desktop styles")}">${(isWidgets ? widgets : modules).filter(item=>!item.hidden).map((item) => card(item, state, isWidgets)).join("")}</div></section></div></div>`;
 }
 export function syncMusicDesktopControls(root,state,action='music-toggle') {
   root.querySelectorAll(`[data-action="${action}"]`).forEach(button=>{
@@ -145,6 +146,15 @@ const wallpaperIcon = (name) => {
   if (name==="settings") return '<svg data-icon="Settings2" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>';
   if (name==="plus") return '<svg data-icon="Plus" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
   const paths={
+    expandPlaylist:'<path d="m6 15 6-6 6 6"/>',
+    previous:'<path d="M5 5v14M19 5 8 12l11 7Z" fill="currentColor"/>',
+    next:'<path d="M19 5v14M5 5l11 7-11 7Z" fill="currentColor"/>',
+    refresh:'<path d="M3 12a9 9 0 0 1 15-6.7L21 8m0-5v5h-5m5 4a9 9 0 0 1-15 6.7L3 16m0 5v-5h5"/>',
+    monitor:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4M10 7l5 3-5 3z"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>',
+    check:'<path d="m5 12 4 4 10-10"/>',
+    save:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
     play:'<path d="m9 5 10 7-10 7Z"/>',
     pause:'<path d="M8 5v14M16 5v14"/>',
     stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',
@@ -179,20 +189,28 @@ function wallpaperCardTones(item) {
   };
 }
 
-export function wallpaperCard(item, source = "official", eager = false) {
+export function wallpaperCard(item, source = "official", eager = false, playlist = []) {
   const imageSource=mediaImage(item);
   const image=wallpaperAssetPreferredUrl(imageSource);
   const alternate=wallpaperAssetPreferredUrl(wallpaperHeroImageUrl(item));
   const fallback=alternate!==image ? alternate : "";
-  const metadata=[item.size || (item.kind==="image" ? t("图片壁纸","Image wallpaper") : t("视频壁纸","Video wallpaper")),
-    item.size || wallpaperBytes(item.bytes)].filter(Boolean);
-  if (item.size) metadata[0] = item.type || (item.kind==="image" ? t("图片壁纸","Image wallpaper") : t("视频壁纸","Video wallpaper"));
+  const kindLabel=item.kind==="image" ? t("图片壁纸","Image wallpaper") :
+    item.workshopType==="scene" ? t("场景壁纸","Scene wallpaper") :
+    item.workshopType==="web" ? t("网页壁纸","Web wallpaper") : t("视频壁纸","Video wallpaper");
+  const external=!!(item.workshop && item.workshopType && item.workshopType!=="video");
+  const metadata=[item.size || kindLabel,
+    item.size || wallpaperBytes(item.bytes) || (external ? "Wallpaper Engine" : "")].filter(Boolean);
+  if (item.size) metadata[0] = item.type || kindLabel;
   const tones=wallpaperCardTones(item);
-  const badge=item.missing ? t("文件已丢失","File missing") : source==="official" && item.libraryId ? t("已下载","Downloaded") : "";
+  const badge=item.missing ? t("文件已丢失","File missing") : item.workshop ? t("创意工坊","Workshop") : source==="official" && item.libraryId ? t("已下载","Downloaded") : "";
   const fallbackClass=item.kind==="video" ? " video" : "";
   const placeholder=`<div class="wallpaper-card-placeholder${fallbackClass}" data-wallpaper-poster-fallback="true" style="--wallpaper-tone-a:${h(tones.toneA)};--wallpaper-tone-b:${h(tones.toneB)}">${wallpaperIcon(item.kind==="video"?"play":"image")}</div>`;
   const imageMarkup=image?`<img data-wallpaper-preview data-wallpaper-asset-source="${h(imageSource)}" src="${h(image)}"${fallback ? ` data-wallpaper-fallback-src="${h(fallback)}"` : ""} alt="" loading="${eager?"eager":"lazy"}" decoding="async" fetchpriority="${eager?"high":"low"}">`:"";
-  return `<button class="wallpaper-card" data-wallpaper-id="${h(item.id)}" data-wallpaper-source="${source}" aria-label="${t("查看","View")} ${h(item.title)}">${placeholder}${imageMarkup}<div class="wallpaper-card-shade"></div>${badge?`<span class="wallpaper-card-badge${item.missing?" error":""}">${badge}</span>`:""}<div class="CardTitle">${h(item.title)}</div><div class="CardMeta">${h(metadata.join(" · "))}</div></button>`;
+  const playlistEligible=!item.missing&&(item.workshop||source==="local"||(source==="official"&&!!item.libraryId));
+  const card=`<button class="wallpaper-card" data-wallpaper-id="${h(item.id)}" data-wallpaper-source="${source}"${playlistEligible?' data-playlist-drag="'+h(item.id)+'"':""} aria-label="${t("查看","View")} ${h(item.title)}">${placeholder}${imageMarkup}<div class="wallpaper-card-shade"></div>${badge?`<span class="wallpaper-card-badge${item.missing?" error":""}">${badge}</span>`:""}<div class="CardTitle">${h(item.title)}</div><div class="CardMeta">${h(metadata.join(" · "))}</div></button>`;
+  if (!playlistEligible) return card;
+  const selected=playlist.includes(item.id);
+  return `<div class="wallpaper-card-wrap">${card}<button type="button" class="playlist-check" data-wallpaper-action="playlistToggle" data-id="${h(item.id)}" aria-pressed="${selected}" aria-label="${selected?t("从播放列表移除","Remove from playlist"):t("加入播放列表","Add to playlist")}" title="${selected?t("从播放列表移除","Remove from playlist"):t("加入播放列表","Add to playlist")}">${wallpaperIcon(selected?"check":"plus")}</button></div>`;
 }
 export function wallpaperPagination(page,pages,total) {
   return `<div class="wallpaper-pagination" aria-label="${t("壁纸分页","Wallpaper pages")}"><div class="wallpaper-page-list"><button class="wallpaper-page-button wallpaper-page-previous" data-wallpaper-page="${page-1}" aria-label="${t("上一页","Previous page")}"${disabled(page<=1)}>${t("上一页","Previous page")}</button>${wallpaperPages(page,pages).map(value=>value==="…"?'<span class="wallpaper-page-ellipsis">…</span>':`<button class="wallpaper-page-button${value===page?" active":""}" data-wallpaper-page="${value}" ${value===page?'aria-current="page"':""}>${value}</button>`).join("")}<button class="wallpaper-page-button wallpaper-page-next" data-wallpaper-page="${page+1}" aria-label="${t("下一页","Next page")}"${disabled(page>=pages)}>${t("下一页","Next page")}</button></div><label class="wallpaper-page-jump"><span class="wallpaper-page-summary">${t(`共 ${pages} 页，跳至`,`${pages} ${pages===1?"page":"pages"}, go to`)}</span><input id="wallpaper-page-jump" inputmode="numeric" type="number" min="1" max="${pages}" value="${page}" aria-label="${t("跳转到页码","Page number")}">${t("页","page")}</label></div>`;
@@ -203,6 +221,153 @@ function wallpaperImportCard(state) {
 function wallpaperLoadingCards() {
   return Array.from({length:wallpaperPageSize},(_,index)=>
     `<div class="wallpaper-card wallpaper-card-loading" aria-hidden="true"><div class="wallpaper-card-placeholder wallpaper-card-placeholder-loading" style="--wallpaper-tone-a:hsl(${198+index*7} 28% 25%);--wallpaper-tone-b:hsl(${224+index*11} 24% 38%)"></div></div>`).join("");
+}
+function workshopBar(state,kind) {
+  const info=state.wallpaper.workshop;
+  const active=kind==="workshop";
+  if (!info && !active) return "";
+  const count=state.wallpaper.library.filter(item=>item.workshop).length;
+  if(!active && (!count || kind==="image")) return "";
+  const skipped=info?.skipped || 0;
+  const hint=active && skipped ? t(`已跳过 ${skipped} 个无效项目`,`Skipped ${skipped} invalid projects`) :
+    t("视频直接播放，场景和网页交给 Wallpaper Engine","Videos play here; scenes and web open in Wallpaper Engine");
+  return `<div class="workshop-bar">
+    <button data-wallpaper-action="workshopFilter" aria-pressed="${active}" title="${t("只看 Wallpaper Engine 创意工坊壁纸","Show only Wallpaper Engine Workshop wallpapers")}">${wallpaperIcon("monitor")}Wallpaper Engine <b>${count}</b></button>
+    <span>${hint}</span>
+    <button data-wallpaper-action="scanWorkshop" title="${t("重新扫描 Steam 本地创意工坊壁纸","Rescan local Steam Workshop wallpapers")}"${disabled(wallpaperBusy(state))}>${wallpaperIcon("refresh")}${t("重新扫描","Rescan")}</button>
+  </div>`;
+}
+function playlistBar(state) {
+  const playlist=state.wallpaper.playlist || {enabled:false,delay:60,order:"sorted",items:[],index:-1};
+  const byId=new Map(state.wallpaper.library.map(item=>[item.id,item]));
+  const selected=state.wallpaperPlaylistSelected || "";
+  const thumbs=playlist.items.map((id,index)=>{
+    const item=byId.get(id);
+    const title=item?.title || id;
+    const image=item?wallpaperAssetPreferredUrl(item.thumbnail):"";
+    const custom=playlist.durations?.[id];
+    const duration=custom||playlist.delay;
+    const durationLabel=t("设置单张播放时长","Set wallpaper duration");
+    const classes=`playlist-thumb-wrap${playlist.index===index?" current":""}${selected===id?" selected":""}`;
+    return `<div class="${classes}" data-playlist-item="${h(id)}" data-index="${index}" title="${h(title)}（${t("点击选中，拖动可调整顺序","click to select, drag to reorder")}）"><button type="button" class="playlist-thumb" data-wallpaper-action="playlistSelect" data-id="${h(id)}" aria-pressed="${selected===id}" aria-label="${h(title)}">${image?`<img src="${h(image)}" alt="" draggable="false">`:`<span class="playlist-thumb-placeholder">${wallpaperIcon("image")}</span>`}</button><button type="button" class="playlist-duration${custom?" custom":""}"${playlist.mode==="daily"?" hidden":""} data-wallpaper-action="playlistDuration" data-id="${h(id)}" title="${durationLabel} · ${custom?t("自定义","Custom"):t("跟随列表","List default")}" aria-label="${h(title)} · ${durationLabel} · ${duration} ${t("分钟","min")}">${duration}${t("分","m")}</button><button type="button" class="playlist-thumb-remove" data-wallpaper-action="playlistRemove" data-id="${h(id)}" title="${t("从播放列表移除","Remove from playlist")}" aria-label="${t("从播放列表移除","Remove from playlist")} ${h(title)}">×</button></div>`;
+  }).join("");
+  const active=playlist.items[playlist.index],empty=!playlist.items.length;
+  const current=byId.get(active)?.title||active||"";
+  const playing=playlist.enabled&&!empty;
+  const daily=playlist.mode==="daily";
+  const status=daily?t(`每天 ${playlist.time}`,`Daily at ${playlist.time}`):t(`轮播中 · 每 ${playlist.durations?.[active]||playlist.delay} 分钟`,`Rotating · every ${playlist.durations?.[active]||playlist.delay} min`);
+  const transport=(action,icon,label,off)=>`<button type="button" data-wallpaper-action="${action}" title="${label}" aria-label="${label}"${disabled(off)}>${wallpaperIcon(icon)}</button>`;
+  const toggleLabel=playing?t("暂停轮播","Pause rotation"):active?t("继续轮播","Resume rotation"):t("开始轮播","Start rotation");
+  const open=!!state.wallpaperPlaylistOpen;
+  const panelLabel=open?t("收起播放列表","Collapse playlist"):t("展开播放列表","Expand playlist");
+  return `<div class="playlist-bar glass${open?"":" collapsed"}">
+    <div id="wallpaper-playlist-editor"${open?"":" hidden"}>
+    <div class="playlist-head">
+      <button type="button" data-wallpaper-action="playlistNew" title="${t("新建空播放列表","Create an empty playlist")}">${wallpaperIcon("plus")}${t("新建","New")}</button>
+      <button type="button" data-wallpaper-action="playlistLoad" title="${t("从已保存的播放列表中选择读取","Choose a saved playlist to load")}">${wallpaperIcon("download")}${t("读取","Load")}</button>
+      <button type="button" data-wallpaper-action="playlistSave" title="${t("保存当前播放列表，可设置名称和热键","Save this playlist with a name and hotkey")}">${wallpaperIcon("save")}${t("保存","Save")}</button>
+      <button type="button" data-wallpaper-action="playlistConfigToggle" aria-pressed="${!!(state.wallpaperPlaylistDialog&&state.wallpaperPlaylistDialog.mode==="config")}" title="${t("打开播放列表设置","Open playlist settings")}">${wallpaperIcon("settings")}${t("配置","Configure")}</button>
+      <button type="button" data-wallpaper-action="playlistRemoveSelected" class="playlist-remove-selected" title="${t("移除选中的壁纸","Remove the selected wallpaper")}"${selected?"":" disabled"}>${wallpaperIcon("trash")}${t("移除壁纸","Remove wallpaper")}</button>
+      <button type="button" data-wallpaper-action="playlistClear" class="playlist-clear" title="${t("只移除播放列表中已丢失或失效的壁纸，不会删除已保存的播放列表","Only remove missing or invalid wallpapers from the playlist; saved playlists are kept")}">${wallpaperIcon("trash")}${t("清理失效","Clean invalid")}</button>
+    </div>
+    <div class="playlist-strip" data-playlist-strip>${thumbs || `<span class="playlist-empty" title="${t("把网格里的壁纸拖到这里，或点壁纸右上角的 +","Drag wallpapers here or click + on a wallpaper card")}">${t("拖动壁纸到这里，或点壁纸右上角的 +","Drag wallpapers here or use the + on a wallpaper card")}</span>`}</div>
+    </div>
+    <div class="playlist-transport">
+      <button type="button" class="playlist-disclosure" data-wallpaper-action="playlistPanel" aria-expanded="${open}" aria-controls="wallpaper-playlist-editor" title="${panelLabel}" aria-label="${panelLabel}">${wallpaperIcon("expandPlaylist")}<span>${t("播放列表","Playlist")} (${playlist.items.length})</span></button>
+      ${transport("playlistPrevious","previous",t("上一张","Previous wallpaper"),playlist.items.length<2)}
+      ${transport("playlistPlay",playing?"pause":"play",toggleLabel,empty)}
+      ${transport("playlistNext","next",t("下一张","Next wallpaper"),playlist.items.length<2)}
+      <span class="playlist-track" title="${h(current)}"><b>${h(playlist.name||t("当前列表","Current playlist"))}</b>${current?` · ${playlist.index+1}/${playlist.items.length}  ${h(current)}`:""}</span>
+      <span class="playlist-state">${playing?h(status):active?t("已暂停","Paused"):t("未启用轮播","Rotation off")}</span>
+      ${active&&playlist.items.length>1&&(!daily||playing)?`<span class="playlist-clock">${wallpaperIcon("clock")}${playing?t("下一张","Next"):t("剩余","Left")} <time data-playlist-countdown>--:--</time></span>`:""}
+    </div>
+  </div>`;
+}
+function hotkeyText(keys) {
+  const names={16:"Shift",17:"Ctrl",18:"Alt",91:"Win"};
+  const parts=[];
+  for(const code of keys||[]){
+    if(typeof code!=="number")continue;
+    if(names[code])parts.push(names[code]);
+    else if(code>=65&&code<=90)parts.push(String.fromCharCode(code));
+    else if(code>=48&&code<=57)parts.push(String.fromCharCode(code));
+    else if(code>=112&&code<=123)parts.push("F"+(code-111));
+    else parts.push("#"+code);
+  }
+  return parts.join("+");
+}
+function playlistDialog(state) {
+  const dialog=state.wallpaperPlaylistDialog;
+  if(!dialog) return "";
+  if(dialog.mode==="duration"||dialog.mode==="new"){
+    const editing=dialog.mode==="duration",playlist=state.wallpaper.playlist;
+    const heading=editing?t("单张播放时长","Wallpaper duration"):t("新建播放列表","New playlist");
+    const item=state.wallpaper.library.find(entry=>entry.id===dialog.id);
+    return `<div class="playlist-dialog-overlay" data-wallpaper-playlist-dialog><div class="playlist-dialog glass" role="dialog" aria-modal="true" aria-label="${heading}">
+      <h3>${heading}</h3>
+      ${editing?`<div class="playlist-dialog-note">${h(item?.title||dialog.id)}</div>
+        <label class="playlist-dialog-row"><span>${t("时长（分钟）","Minutes")}</span><input id="wallpaper-playlist-duration" type="number" min="1" max="1440" step="1" required value="${playlist.durations?.[dialog.id]||playlist.delay}"></label>`
+        :`<div class="playlist-dialog-fields"><label><span>${t("名称","Name")}</span><input id="wallpaper-playlist-name" maxlength="128" autocomplete="off"></label></div>
+        <div class="playlist-dialog-note">${t("新建后会切换到空列表。当前列表如有未保存的改动，请先取消并保存。","This opens an empty playlist. Cancel and save any current edits first.")}</div>`}
+      <div class="playlist-dialog-actions">
+        ${editing?`<button type="button" data-wallpaper-action="playlistDurationReset">${t("跟随列表","Use default")} (${playlist.delay}${t("分","m")})</button>`:""}
+        <button type="button" class="primary" data-wallpaper-action="playlistDialogConfirm">${editing?t("确认","OK"):t("创建","Create")}</button>
+        <button type="button" data-wallpaper-action="playlistDialogCancel">${t("取消","Cancel")}</button>
+      </div>
+    </div></div>`;
+  }
+  if(dialog.mode==="config"){
+    const list=dialog.list||state.wallpaper.playlist;
+    const delay=list.delay||60, hours=Math.floor(delay/60), minutes=delay%60;
+    const daily=list.mode==="daily";
+    const presets=[5,15,30,60,120].map(value=>`<button type="button" data-wallpaper-action="playlistPreset" data-minutes="${value}" aria-pressed="${value===delay}">${value<60?value+t(" 分钟"," min"):value/60+t(" 小时"," h")}</button>`).join("");
+    return `<div class="playlist-dialog-overlay" data-wallpaper-playlist-dialog><div class="playlist-dialog playlist-config glass" role="dialog" aria-modal="true" aria-labelledby="playlist-config-title">
+      <header><h3 id="playlist-config-title">${t("播放列表设置","Playlist settings")}</h3><span>${h(list.name)} · ${list.items.length} ${t("张","items")}</span></header>
+      <div class="playlist-dialog-grid">
+        <label class="playlist-dialog-row"><span>${t("自动轮播","Auto rotation")}</span><input type="checkbox" role="switch" id="wallpaper-playlist-enabled"${list.enabled?" checked":""}></label>
+        <label class="playlist-dialog-row"><span>${t("切换方式","Switch method")}</span><select id="wallpaper-playlist-mode"><option value="timer"${daily?"":" selected"}>${t("按时间间隔","At intervals")}</option><option value="daily"${daily?" selected":""}>${t("每天定时","Daily at a set time")}</option></select></label>
+        <div class="playlist-interval"${daily?" hidden":""}>
+          <div class="playlist-dialog-row"><span>${t("默认间隔","Default interval")}</span><span class="playlist-dialog-time">
+            <label><input type="number" id="wallpaper-playlist-hours" min="0" max="24" step="1" value="${hours}" required> ${t("小时","h")}</label>
+            <label><input type="number" id="wallpaper-playlist-minutes" min="0" max="59" step="1" value="${minutes}" required> ${t("分钟","min")}</label>
+          </span></div>
+          <div class="playlist-presets">${presets}</div>
+          <p>${t("已单独设置时长的壁纸优先使用自己的时长。","Individual wallpaper durations override this interval.")}</p>
+        </div>
+        <div class="playlist-daily"${daily?"":" hidden"}>
+          <label class="playlist-dialog-row"><span>${t("切换时间","Switch time")}</span><input type="time" id="wallpaper-playlist-time" value="${h(list.time||"08:00")}" required></label>
+          <p>${t("每天按电脑本地时间切换一次。单张时长会保留，切回间隔模式后生效。","Switch once a day in local time. Individual durations are kept for interval mode.")}</p>
+        </div>
+        <label class="playlist-dialog-row"><span>${t("播放顺序","Playback order")}</span><select id="wallpaper-playlist-order">
+          <option value="sorted"${list.order==="sorted"?" selected":""}>${t("按列表顺序","Playlist order")}</option>
+          <option value="random"${list.order==="random"?" selected":""}>${t("随机","Random")}</option>
+          <option value="shuffle"${list.order==="shuffle"?" selected":""}>${t("随机 · 每轮不重复","Shuffle without repeats")}</option>
+        </select></label>
+      </div>
+      <div class="playlist-dialog-actions">
+        <button type="button" data-wallpaper-action="playlistDefaults">${t("恢复默认","Reset defaults")}</button>
+        <button type="button" data-wallpaper-action="playlistDialogCancel">${t("取消","Cancel")}</button>
+        <button type="button" class="primary" data-wallpaper-action="playlistDialogConfirm">${t("保存设置","Save settings")}</button>
+      </div>
+    </div></div>`;
+  }
+  const load=dialog.mode==="load";
+  const selected=dialog.selected||"";
+  const saved=state.wallpaper.playlistSaved||[];
+  const list=saved.map(entry=>`<button type="button" class="playlist-dialog-item${selected===entry.name?" selected":""}" data-wallpaper-action="playlistDialogSelect" data-name="${h(entry.name)}" title="${h(entry.name)} · ${entry.count} ${t("张壁纸","wallpapers")} · ${h(hotkeyText(entry.keys)||t("无热键","no hotkey"))}"><span class="playlist-dialog-name">${h(entry.name)}</span><small>${entry.count} ${t("张","items")}${entry.keys.length?` · ${h(hotkeyText(entry.keys))}`:""}</small></button>`).join("");
+  return `<div class="playlist-dialog-overlay" data-wallpaper-playlist-dialog><div class="playlist-dialog glass" role="dialog" aria-modal="true" aria-label="${load?t("打开播放列表","Open playlist"):t("保存播放列表","Save playlist")}">
+    <h3>${load?t("打开播放列表","Open playlist"):t("保存播放列表","Save playlist")}</h3>
+    <div class="playlist-dialog-list">${list || `<p class="playlist-dialog-empty">${t("没有已保存的播放列表","No saved playlists")}</p>`}</div>
+    ${load?"":`<div class="playlist-dialog-fields">
+      <label><span>${t("名称","Name")}</span><input id="wallpaper-playlist-name" value="${h(dialog.name||"")}" maxlength="128" title="${t("播放列表名称","Playlist name")}"></label>
+      <label><span>${t("热键","Hotkey")}</span><input id="wallpaper-playlist-keys" value="${h(dialog.keys||"")}" readonly placeholder="${t("点击后按快捷键，例如 Alt+O","Click and press keys, e.g. Alt+O")}" title="${t("点击后直接按键盘上的快捷键，例如 Alt+O 或 Ctrl+Alt+P","Click and press the hotkey on your keyboard, for example Alt+O or Ctrl+Alt+P")}"></label>
+    </div>`}
+    <div class="playlist-dialog-actions">
+      ${load?`<button type="button" class="danger" data-wallpaper-action="playlistDialogDelete"${selected?"":" disabled"} title="${t("删除选中的已保存播放列表","Delete the selected saved playlist")}">${t("删除","Delete")}</button>`:"<span></span>"}
+      <button type="button" class="primary" data-wallpaper-action="playlistDialogConfirm">${t("确认","OK")}</button>
+      <button type="button" data-wallpaper-action="playlistDialogCancel">${t("取消","Cancel")}</button>
+    </div>
+  </div></div>`;
 }
 function wallpaperGrid(state,collection) {
   const {source,items,query,kind,page}=collection;
@@ -218,13 +383,15 @@ function wallpaperGrid(state,collection) {
     return `<div class="empty" role="status">${t("官方目录加载失败，请重试","Could not load the official library. Please try again.")} <button class="wallpaper-retry" data-wallpaper-action="refresh"${disabled(wallpaperBusy(state))}>${t("重试","Retry")}</button></div>`;
   }
   if (!items.length) {
-    empty=query || kind==="image" ? t("没有找到匹配的壁纸","No matching wallpapers found") :
+    empty=kind==="workshop" && !query ? t("未找到创意工坊壁纸，请确认 Steam 已下载项目。","No Workshop wallpapers found. Check your Steam downloads.") :
+      query || kind==="image" ? t("没有找到匹配的壁纸","No matching wallpapers found") :
       source==="local" ? t("尚未添加壁纸，点击添加壁纸开始","No wallpapers yet. Add a wallpaper to get started.") :
       state.wallpaper.catalogStatus==="loading" ? t("正在读取官方壁纸…","Loading official wallpapers…") :
       state.wallpaper.catalogStatus==="failed" ? t("官方目录加载失败，请重试","Could not load the official library. Please try again.") :
       state.wallpaper.catalogStatus==="idle" ? t("正在准备官方壁纸…","Preparing official wallpapers…") : t("暂无官方壁纸","No official wallpapers");
   }
-  return importCard + items.map((item,index)=>wallpaperCard(item,source,index<8)).join("") +
+  return (source==="local"?workshopBar(state,kind):"") +
+    importCard + items.map((item,index)=>wallpaperCard(item,source,index<8,state.wallpaper.playlist?.items||[])).join("") +
     (empty?`<div class="empty${importCard?" wallpaper-library-empty":""}" role="status">${empty}</div>`:"");
 }
 function wallpaperLibraryFooter(state,collection) {
@@ -238,7 +405,7 @@ function wallpaperLibraryFooter(state,collection) {
 export function library(state) {
   const collection=wallpaperCollection(state);
   const dropZone=collection.source==="local" ? ' data-wallpaper-drop-zone="local"' : "";
-  return `<div class="ExperienceRoot wallpaper-library" data-wallpaper-library>${toolbar(state.view,collection.query,collection.kind)}<div class="MarketShell"><section class="WallpaperLibraryLayout"${dropZone}><div class="wallpaper-grid" role="region" aria-label="${collection.source==="official"?t("官方壁纸","Official wallpapers"):t("我的壁纸","My wallpapers")}">${wallpaperGrid(state,collection)}</div><div class="wallpaper-library-footer">${wallpaperLibraryFooter(state,collection)}</div></section></div></div>`;
+  return `<div class="ExperienceRoot wallpaper-library" data-wallpaper-library>${toolbar(state.view,collection.query,collection.kind)}<div class="MarketShell"><section class="WallpaperLibraryLayout"${dropZone}><div class="wallpaper-grid" role="region" aria-label="${collection.source==="official"?t("官方壁纸","Official wallpapers"):t("我的壁纸","My wallpapers")}">${wallpaperGrid(state,collection)}</div><div class="wallpaper-playlist-slot" data-wallpaper-playlist>${collection.source==="local"?playlistBar(state):""}</div><div class="wallpaper-library-footer">${wallpaperLibraryFooter(state,collection)}</div><div class="wallpaper-playlist-dialog-slot" data-wallpaper-playlist-dialog-slot>${playlistDialog(state)}</div></section></div></div>`;
 }
 export function search(state) {
   const local=state.wallpaper.library.map(item=>({...item,source:"local"}));
@@ -249,10 +416,14 @@ export function search(state) {
   const pages=Math.max(1,Math.ceil(result.length/wallpaperPageSize));
   const page=Math.min(state.wallpaperSearchPage,pages);
   const pageItems=result.slice((page-1)*wallpaperPageSize,page*wallpaperPageSize);
-  return `<div class="ExperienceRoot"><div class="MarketShell"><section class="SearchResultsLayout wallpaper-search-results"><div class="SearchResultsHead">${back()}<div class="SearchResultsSearch">${searchBox(state.query)}</div></div><div class="wallpaper-grid">${pageItems.length?pageItems.map(item=>item.source?wallpaperCard(item,item.source):card(item,state,widgets.some(widget=>widget.id===item.id))).join(""):`<div class="empty">${t("没有找到匹配的内容","No matching content found")}</div>`}</div>${wallpaperPagination(page,pages,result.length)}<p class="availability">${t("搜索范围：我的壁纸、已载入的官方目录与桌面美化模块","Search scope: My wallpapers, the loaded official library and desktop styles")}</p></section></div></div>`;
+  return `<div class="ExperienceRoot"><div class="MarketShell"><section class="SearchResultsLayout wallpaper-search-results"><div class="SearchResultsHead">${back()}<div class="SearchResultsSearch">${searchBox(state.query)}</div></div><div class="wallpaper-grid">${pageItems.length?pageItems.map(item=>item.source?wallpaperCard(item,item.source,false,state.wallpaper.playlist?.items||[]):card(item,state,widgets.some(widget=>widget.id===item.id))).join(""):`<div class="empty">${t("没有找到匹配的内容","No matching content found")}</div>`}</div>${wallpaperPagination(page,pages,result.length)}<p class="availability">${t("搜索范围：我的壁纸、已载入的官方目录与桌面美化模块","Search scope: My wallpapers, the loaded official library and desktop styles")}</p></section></div></div>`;
 }
 function wallpaperMetadata(item) {
   const values=[
+    item.workshop && item.workshopType && item.workshopType!=="video" ?
+      ["monitor",t("播放方式","Playback"),item.workshopType==="scene" ?
+        t("场景壁纸 · Wallpaper Engine","Scene wallpaper · Wallpaper Engine") :
+        t("网页壁纸 · Wallpaper Engine","Web wallpaper · Wallpaper Engine")] : null,
     item.width && item.height ? ["resolution",t("分辨率","Resolution"),`${item.width}x${item.height}`] : null,
     item.bytes ? ["size",t("大小","Size"),wallpaperBytes(item.bytes)] : null,
     item.kind==="video" && item.durationSeconds>0 ?
@@ -303,7 +474,9 @@ function wallpaperDetailControls(state) {
   const local=item.libraryItem,busy=wallpaperBusy(state);
   const download=state.wallpaper.download;
   const needsPlayer=item.kind==="video";
-  const canApply=!item.missing && (!needsPlayer || state.wallpaper.playerAvailable) && state.wallpaper.displays.length>0 &&
+  const external=!!(item.workshop && item.workshopType && item.workshopType!=="video");
+  const previewOnly=item.workshop && !external && state.wallpaper.workshop?.enabled===false;
+  const canApply=!previewOnly && !item.missing && (!needsPlayer || external || state.wallpaper.playerAvailable) && state.wallpaper.displays.length>0 &&
     !busy && download.status!=="running" && (!!local || !!item.officialId);
   const engagement=selectedWallpaperEngagement(state,item);
   const liked=engagement?.status==="ready" && !engagement.error && engagement.liked;
@@ -314,9 +487,11 @@ function wallpaperDetailControls(state) {
   const applied=state.wallpaper.displays.some(display=>wallpaperDisplayApplied(display,item));
   const singleDirect=state.wallpaper.displays.length===1 && applied;
   const primary=`<div class="wallpaper-detail-apply-wrap"><button class="wallpaper-apply${applied ? " glass is-cancel" : ""}" ${singleDirect ? `data-wallpaper-action="stop" data-wallpaper-display="${h(state.wallpaper.displays[0].id)}"` : `data-wallpaper-panel="targets" aria-haspopup="menu" aria-expanded="${state.wallpaperPanel==="targets"}" aria-controls="wallpaper-target-menu"`}${disabled(!canApply)}><span>${wallpaperApplyLabel(state,item)}</span></button>${singleDirect ? "" : wallpaperApplyTargets(state,item,canApply)}</div>`;
-  const note=wallpaperNotice(state) || (local?.missing?t("文件已丢失，请重新导入","File missing. Please import it again."):needsPlayer && !state.wallpaper.playerAvailable?t("播放器不可用，请检查安装文件","Player unavailable. Check the installation files."):wallpaperEngagementError(engagement?.error));
-  const preview=item.kind==="video" ? `<button class="wallpaper-preview-button" data-wallpaper-action="preview" aria-label="${t("播放预览","Play preview")}" title="${t("播放预览","Play preview")}" aria-pressed="false"${disabled(item.missing || state.wallpaperStatus==="unavailable")}>${wallpaperIcon("play")}</button>` : "";
-  return `<div class="wallpaper-detail-bar glass"><button class="wallpaper-detail-back" data-action="back" aria-label="${t("返回壁纸列表","Back to wallpapers")}" title="${t("返回壁纸列表","Back to wallpapers")}">${wallpaperIcon("back")}</button><div class="wallpaper-detail-info"><h2 class="wallpaper-detail-title" title="${h(item.title)}">${h(item.title)}</h2><div class="wallpaper-detail-meta">${wallpaperMetadata(item)}</div></div><button class="wallpaper-icon-action download" data-wallpaper-action="download" data-wallpaper-id="${h(item.officialId || item.id)}" aria-label="${t("下载壁纸","Download wallpaper")}" title="${t("下载壁纸","Download wallpaper")}"${disabled(!item.officialId || !!local || busy || download.status==="running")}>${wallpaperIcon("download")}</button><button class="wallpaper-icon-action delete" data-wallpaper-action="remove" data-wallpaper-id="${h(local?.id || "")}" aria-label="${t("从我的壁纸移除","Remove from My wallpapers")}" title="${t("从我的壁纸移除","Remove from My wallpapers")}"${disabled(!local || busy || download.status==="running")}>${wallpaperIcon("trash")}</button><button class="wallpaper-icon-action settings" data-wallpaper-panel="settings" aria-label="${t("壁纸设置","Wallpaper settings")}" title="${t("壁纸设置","Wallpaper settings")}" aria-expanded="${settingsOpen}" aria-controls="wallpaper-info-sidebar">${wallpaperIcon("settings")}</button>${item.officialId?`<div class="wallpaper-detail-engagement"><button class="wallpaper-icon-action" data-wallpaper-action="like" data-wallpaper-id="${h(item.officialId)}" aria-pressed="${!!liked}" aria-label="${liked?t("取消喜欢","Unlike"):t("喜欢","Like")}" title="${likeTitle}"${disabled(!canLikeWallpaper(state,item))}>${wallpaperIcon("heart")}</button></div>`:""}<div class="wallpaper-detail-actions">${primary}</div></div>${wallpaperSettings(state,item)}${preview}<div class="wallpaper-detail-notice" role="status">${h(note)}</div>`;
+  const note=wallpaperNotice(state) || (item.workshop && item.missing?wallpaperError("WALLPAPER_WORKSHOP_MISSING"):
+    external?t("将交给 Wallpaper Engine 播放，应用时会停止该屏幕上的 Lume 视频壁纸","Played by Wallpaper Engine. Applying stops Lume's video wallpaper on that screen."):
+    previewOnly?wallpaperError("WALLPAPER_DISABLED"):local?.missing?t("文件已丢失，请重新导入","File missing. Please import it again."):needsPlayer && !state.wallpaper.playerAvailable?t("播放器不可用，请检查安装文件","Player unavailable. Check the installation files."):wallpaperEngagementError(engagement?.error));
+  const preview=item.kind==="video" && !external ? `<button class="wallpaper-preview-button" data-wallpaper-action="preview" aria-label="${t("播放预览","Play preview")}" title="${t("播放预览","Play preview")}" aria-pressed="false"${disabled(item.missing || state.wallpaperStatus==="unavailable")}>${wallpaperIcon("play")}</button>` : "";
+  return `<div class="wallpaper-detail-bar glass${item.workshop?" workshop-detail":""}"><button class="wallpaper-detail-back" data-action="back" aria-label="${t("返回壁纸列表","Back to wallpapers")}" title="${t("返回壁纸列表","Back to wallpapers")}">${wallpaperIcon("back")}</button><div class="wallpaper-detail-info"><h2 class="wallpaper-detail-title" title="${h(item.title)}">${h(item.title)}</h2><div class="wallpaper-detail-meta">${wallpaperMetadata(item)}</div></div>${item.workshop?"":`<button class="wallpaper-icon-action download" data-wallpaper-action="download" data-wallpaper-id="${h(item.officialId || item.id)}" aria-label="${t("下载壁纸","Download wallpaper")}" title="${t("下载壁纸","Download wallpaper")}"${disabled(!item.officialId || !!local || busy || download.status==="running")}>${wallpaperIcon("download")}</button><button class="wallpaper-icon-action delete" data-wallpaper-action="remove" data-wallpaper-id="${h(local?.id || "")}" aria-label="${t("从我的壁纸移除","Remove from My wallpapers")}" title="${t("从我的壁纸移除","Remove from My wallpapers")}"${disabled(!local || busy || download.status==="running")}>${wallpaperIcon("trash")}</button>`}<button class="wallpaper-icon-action settings" data-wallpaper-panel="settings" aria-label="${t("壁纸设置","Wallpaper settings")}" title="${t("壁纸设置","Wallpaper settings")}" aria-expanded="${settingsOpen}" aria-controls="wallpaper-info-sidebar">${wallpaperIcon("settings")}</button>${item.officialId?`<div class="wallpaper-detail-engagement"><button class="wallpaper-icon-action" data-wallpaper-action="like" data-wallpaper-id="${h(item.officialId)}" aria-pressed="${!!liked}" aria-label="${liked?t("取消喜欢","Unlike"):t("喜欢","Like")}" title="${likeTitle}"${disabled(!canLikeWallpaper(state,item))}>${wallpaperIcon("heart")}</button></div>`:""}<div class="wallpaper-detail-actions">${primary}</div></div>${wallpaperSettings(state,item)}${preview}<div class="wallpaper-detail-notice" role="status">${h(note)}</div>`;
 }
 export function wallpaperDetail(state) {
   const item=selectedWallpaper(state);
@@ -327,7 +502,8 @@ export function wallpaperDetail(state) {
   const underlay=fallback?`<img class="wallpaper-detail-underlay" data-wallpaper-preview data-wallpaper-asset-source="${h(thumbnail)}" src="${h(thumbnail)}" decoding="async" fetchpriority="high" alt="">`:"";
   const placeholder=`<div class="wallpaper-detail-placeholder" data-wallpaper-poster-fallback="true"${image ? " hidden" : ""}>${t("壁纸预览","Wallpaper preview")}</div>`;
   const imageMarkup=image?`<img class="wallpaper-detail-poster" data-wallpaper-preview data-wallpaper-asset-source="${h(imageSource)}" data-wallpaper-fallback-surface="detail" decoding="async" fetchpriority="high" src="${h(image)}"${fallback ? ` data-wallpaper-fallback-src="${h(fallback)}"` : ""} alt="">`:"";
-  return `<div class="HomeRoot wallpaper-detail" data-wallpaper-detail><div class="wallpaper-detail-media">${placeholder}${underlay}${imageMarkup}${item?.kind==="video"?`<video class="wallpaper-preview-video" preload="none" loop playsinline aria-label="${t("壁纸视频预览","Wallpaper video preview")}"></video>`:""}<div class="wallpaper-detail-shade"></div></div><div data-wallpaper-controls>${wallpaperDetailControls(state)}</div></div>`;
+  const previewVideo=item?.kind==="video" && !(item.workshop && item.workshopType && item.workshopType!=="video");
+  return `<div class="HomeRoot wallpaper-detail" data-wallpaper-detail><div class="wallpaper-detail-media">${placeholder}${underlay}${imageMarkup}${previewVideo?`<video class="wallpaper-preview-video" preload="none" loop playsinline aria-label="${t("壁纸视频预览","Wallpaper video preview")}"></video>`:""}<div class="wallpaper-detail-shade"></div></div><div data-wallpaper-controls>${wallpaperDetailControls(state)}</div></div>`;
 }
 
 export function updateWallpaperDetailLayout(root) {
@@ -347,6 +523,8 @@ export function updateWallpaperDetailLayout(root) {
 }
 
 const wallpaperRenderCache=new WeakMap();
+const playlistRenderCache=new WeakMap();
+const dialogRenderCache=new WeakMap();
 // Snapshot updates keep the current preview, search field and scroll position.
 export function syncWallpaperControls(root,state,previewPlaying=false) {
   const detail=root.querySelector("[data-wallpaper-detail]");
@@ -388,6 +566,25 @@ export function syncWallpaperControls(root,state,previewPlaying=false) {
       grid.innerHTML=signature;
       grid.scrollTop=scroll;
       wallpaperRenderCache.set(list,signature);
+    }
+    const playlist=list.querySelector("[data-wallpaper-playlist]");
+    if (playlist) {
+      const playlistSignature=collection.source==="local"?playlistBar(state):"";
+      if (playlistRenderCache.get(list)!==playlistSignature) {
+        const scroll=playlist.querySelector("[data-playlist-strip]")?.scrollLeft||0;
+        playlist.innerHTML=playlistSignature;
+        const strip=playlist.querySelector("[data-playlist-strip]");
+        if(strip)strip.scrollLeft=scroll;
+        playlistRenderCache.set(list,playlistSignature);
+      }
+    }
+    const dialogSlot=list.querySelector("[data-wallpaper-playlist-dialog-slot]");
+    if (dialogSlot) {
+      const dialogSignature=collection.source==="local"?playlistDialog(state):"";
+      if (dialogRenderCache.get(list)!==dialogSignature) {
+        dialogSlot.innerHTML=dialogSignature;
+        dialogRenderCache.set(list,dialogSignature);
+      }
     }
     const focused=root.ownerDocument?.activeElement;
     const jumpValue=focused?.id==="wallpaper-page-jump" ? focused.value : null;

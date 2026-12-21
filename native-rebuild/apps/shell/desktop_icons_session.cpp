@@ -22,16 +22,23 @@ const char* ErrorName(DesktopIconsError error) {
 struct DesktopIconsSession::Impl {
     Impl(HINSTANCE instance, std::string path, Notify notify, settings::IFileStore* files,
          DesktopIconsRuntime::Discover discover)
-        : path(std::move(path)), notify(std::move(notify)), store(files ? *files : localFiles),
-          loaded(store.Load(this->path)), preferences(loaded.value), runtime(std::move(discover)) {
+        : instance(instance), path(std::move(path)), notify(std::move(notify)), store(files ? *files : localFiles),
+          loaded(store.Load(this->path)), preferences(loaded.value), runtime(std::move(discover)) {}
+    bool EnsureReceiver() {
+        if (window) return true;
         WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc); wc.hInstance = instance;
         wc.lpfnWndProc = WindowProc; wc.lpszClassName = L"LumeDesktopIconsSession";
         if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-            error = "runtime"; return;
+            error = "runtime"; return false;
         }
         window = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0,
                                  HWND_MESSAGE, nullptr, instance, this);
         if (!window) error = "runtime";
+        return window != nullptr;
+    }
+    void ReleaseReceiver() {
+        if (window) { DestroyWindow(window); window = nullptr; }
+        posted = false;
     }
     ~Impl() { notify = {}; Shutdown(); }
     DesktopIconsCallbacks Callbacks() {
@@ -66,10 +73,11 @@ struct DesktopIconsSession::Impl {
         return DefWindowProcW(hwnd, message, w, l);
     }
     bool Restore() {
-        if (stopped || !window) return false;
+        if (stopped) return false;
         if (restored) return error.empty();
         restored = true;
         if (!preferences.enabled) return true;
+        if (!EnsureReceiver()) return false;
         applying = true;
         const bool ok = runtime.Start(preferences, Callbacks());
         applying = false;
@@ -149,16 +157,17 @@ struct DesktopIconsSession::Impl {
             }
             default: return {};
         }
-        const bool saved = window && Apply(next);
-        if (!window) error = "runtime";
+        const bool saved = (!next.enabled || EnsureReceiver()) && Apply(next);
+        if (saved && !next.enabled) ReleaseReceiver();
         return State(true, saved);
     }
     bool Shutdown() {
         stopped = true;
         const bool ok = runtime.Stop();
-        if (window) { DestroyWindow(window); window = nullptr; }
+        ReleaseReceiver();
         return ok;
     }
+    HINSTANCE instance;
     std::string path, error;
     Notify notify;
     LocalSettingsFileStore localFiles;

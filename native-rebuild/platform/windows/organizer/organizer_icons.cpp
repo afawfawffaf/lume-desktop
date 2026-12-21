@@ -44,7 +44,7 @@ struct OrganizerIconCache::Impl {
             attempts.erase(oldest->first);cache.erase(oldest);
         }
     }
-    bool SetPaths(const std::vector<std::wstring>& paths,Notify nextNotify,unsigned pixelSize){
+    bool SetPaths(const std::vector<std::wstring>& paths,Notify nextNotify,unsigned pixelSize,bool currentOnly=false){
         if(!pixelSize||pixelSize>256)return false;
         std::set<std::wstring> nextWanted;
         for(const auto& path:paths){
@@ -59,14 +59,15 @@ struct OrganizerIconCache::Impl {
         bool launch=false,reap=false;
         {
             std::lock_guard<std::mutex> lock(mutex);
+            retainRecent=keepRecent&&!currentOnly;
             wanted=std::move(nextWanted);notify=std::move(nextNotify);
             if(pixelSize!=requestedSize){requestedSize=pixelSize;attempts.clear();}
             for(auto it=cache.begin();it!=cache.end();){
-                if(!keepRecent&&!wanted.count(it->first))it=cache.erase(it);
+                if(!retainRecent&&!wanted.count(it->first))it=cache.erase(it);
                 else{if(wanted.count(it->first))it->second.used=++useSerial;++it;}
             }
             for(auto it=attempts.begin();it!=attempts.end();){
-                if(!wanted.count(it->first)&&(!keepRecent||!cache.count(it->first)))it=attempts.erase(it);else ++it;
+                if(!wanted.count(it->first)&&(!retainRecent||!cache.count(it->first)))it=attempts.erase(it);else ++it;
             }
             queue.clear();
             for(const auto& path:paths){
@@ -115,7 +116,7 @@ struct OrganizerIconCache::Impl {
                 loading.clear();loadingSize=0;
                 if(cancelled){accepting=false;break;}
                 const bool active=wanted.count(path)!=0;
-                if((active||keepRecent)&&pixelSize==requestedSize){
+                if((active||retainRecent)&&pixelSize==requestedSize){
                     // A cold Shell lookup may fail once. Retry only inside this
                     // finite batch; a permanent miss must not retain a worker
                     // or restart extraction on every repaint.
@@ -158,7 +159,7 @@ struct OrganizerIconCache::Impl {
         const auto it=cache.find(path);return it==cache.end()?nullptr:it->second.pixels;
     }
     Loader loader;const bool keepRecent;Notify notify;std::thread worker;
-    mutable std::mutex mutex;bool accepting=false;
+    mutable std::mutex mutex;bool accepting=false,retainRecent=false;
     std::atomic_bool cancelled{false};
     std::set<std::wstring> wanted;
     std::map<std::wstring,CachedIcon> cache;
@@ -169,7 +170,7 @@ struct OrganizerIconCache::Impl {
 };
 OrganizerIconCache::OrganizerIconCache(Loader loader,bool keepRecent):impl_(std::make_unique<Impl>(std::move(loader),keepRecent)){}
 OrganizerIconCache::~OrganizerIconCache()=default;
-bool OrganizerIconCache::SetPaths(const std::vector<std::wstring>& paths,Notify notify,unsigned pixelSize){return impl_->SetPaths(paths,std::move(notify),pixelSize);}
+bool OrganizerIconCache::SetPaths(const std::vector<std::wstring>& paths,Notify notify,unsigned pixelSize,bool currentOnly){return impl_->SetPaths(paths,std::move(notify),pixelSize,currentOnly);}
 bool OrganizerIconCache::RetryMissing(){return impl_->RetryMissing();}
 std::shared_ptr<const WidgetBitmap> OrganizerIconCache::Find(const std::wstring& path)const{return impl_->Find(path);}
 std::size_t OrganizerIconCache::CachedPaths()const{std::lock_guard<std::mutex> lock(impl_->mutex);return impl_->cache.size();}

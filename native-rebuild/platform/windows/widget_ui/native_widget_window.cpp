@@ -105,7 +105,7 @@ struct NativeWidgetWindow::State {
         stopping=true;PublishVisibility();moveAnchored=false;ClearSnapGuides();material.Detach();
         if(window){auto old=window;window=nullptr;if(GetCapture()==old)ReleaseCapture();DestroyWindow(old);}
         if(display){RemovePropW(display,lume::window_ids::DesktopCompanionOwnerProp);DestroyWindow(display);display=nullptr;}
-        surface.Release();displaySurface.Release();canvas.reset();bitmap={};hitBitmap={};hover=false;pressed=false;stopping=false;
+        surface.Release();displaySurface.Release();canvas.reset();hover=false;pressed=false;stopping=false;
     }
     // The click-through window that shows a hitShape widget's frames. It is
     // not owned (an owned window would stay above the widget): the desktop
@@ -174,9 +174,8 @@ struct NativeWidgetWindow::State {
         if(edges&widget_snap::Right)canvas->Line(w-1,inset,w-1,h-inset,0x0a84ff,.9f,2);
         if(edges&widget_snap::Top)canvas->Line(inset,1,w-inset,1,0x0a84ff,.9f,2);
         if(edges&widget_snap::Bottom)canvas->Line(inset,h-1,w-inset,h-1,0x0a84ff,.9f,2);
-        if(!canvas->Finish(bitmap))return false;
         if(display)return PaintSplit(w,h);
-        const bool ok=surface.Present(window,bitmap);
+        const bool ok=surface.Present(window,*canvas);
         if(ok)UpdateMaterial();
         return ok;
     }
@@ -185,11 +184,11 @@ struct NativeWidgetWindow::State {
     // redrawn when the layout changes rather than with every frame.
     bool PaintSplit(float w,float h){
         RECT r{};GetWindowRect(window,&r);const POINT at{r.left,r.top};
-        if(!displaySurface.Present(display,bitmap,&at))return false;
+        if(!displaySurface.Present(display,*canvas,&at))return false;
         if(hitDirty){
             if(!canvas->Begin(w,h,dpi))return false;
             for(const auto& rect:ports.hitShape(w,h))canvas->Rounded(rect,0,0xffffff,1.f/255);
-            if(!canvas->Finish(hitBitmap)||!surface.Present(window,hitBitmap))return false;
+            if(!surface.Present(window,*canvas))return false;
             hitDirty=false;
         }
         SyncDisplay();
@@ -421,12 +420,12 @@ struct NativeWidgetWindow::State {
         return DefWindowProcW(hwnd,message,w,l);
     }
     HINSTANCE instance;std::wstring title;widget::Limits limits;WidgetWindowPorts ports;widget::Preferences prefs;
-    HWND window=nullptr;unsigned dpi=96;std::unique_ptr<WidgetCanvas> canvas;WidgetBitmap bitmap;WidgetMaterialRuntime material;
+    HWND window=nullptr;unsigned dpi=96;std::unique_ptr<WidgetCanvas> canvas;WidgetMaterialRuntime material;
     WidgetSnapController snap;unsigned remoteEdges=0;HWND remoteSource=nullptr;
     RECT moveOrigin{};POINT moveCursor{};bool moveAnchored=false;
     LayeredSurface surface;
     // hitShape widgets only: the display window, its surface and the hit mask.
-    HWND display=nullptr;LayeredSurface displaySurface;WidgetBitmap hitBitmap;bool hitDirty=true;
+    HWND display=nullptr;LayeredSurface displaySurface;bool hitDirty=true;
     bool configuring=false,stopping=false,hover=false,closeHover=false,pressed=false,menu=false,resizing=false;
     bool placementFailed=false;
     bool visibilityKnown=false,contentVisible=false;

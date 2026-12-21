@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lume::wallpaper {
@@ -70,6 +71,7 @@ public:
     CatalogCacheStatus Load() noexcept;
     CatalogCacheStatus Save(const CatalogResult& refreshed) noexcept;
     const std::vector<CatalogItem>& Items() const noexcept { return items_; }
+    std::vector<CatalogItem> TakeItems() && noexcept { return std::move(items_); }
     bool HasImageCatalog() const noexcept { return imageCatalogLoaded_; }
     bool HasVideoCatalog() const noexcept { return videoCatalogLoaded_; }
 private:

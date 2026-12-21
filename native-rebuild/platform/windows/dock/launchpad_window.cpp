@@ -29,7 +29,8 @@ constexpr const wchar_t* ClassName = lume::window_ids::LaunchpadClass;
 constexpr const wchar_t* DragGhostClass = L"LumeLaunchpadDragIcon";
 constexpr UINT DesktopChanged = WM_APP + 0x7a1, PresentSearchMessage = WM_APP + 0x7a2, FrameMessage = WM_APP + 0x7a5,
               RewarmMessage = WM_APP + 0x7a6;
-constexpr UINT_PTR CaretTimer = 0x7a3, RefreshTimer = 0x7a4, SearchTimer = 0x7a7;
+constexpr UINT_PTR CaretTimer = 0x7a3, RefreshTimer = 0x7a4, SearchTimer = 0x7a7, IdleTimer = 0x7a8;
+constexpr UINT IdleCacheMs = 30000;
 // The live search field, whose first paint costs about a frame, takes over
 // only once the opened panel has been still for a moment.
 constexpr double SearchSettleSeconds = .12;
@@ -1105,6 +1106,7 @@ struct LaunchpadWindow::Impl {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
         reducedMotion = !animate;
         if(!Geometry(dockBounds))return false;
+        KillTimer(window, IdleTimer);
         lastDock = dockBounds;
         if (!prepareOnly) rewarm = true;
         openingPainted = false;
@@ -1161,7 +1163,8 @@ struct LaunchpadWindow::Impl {
         openingPainted = true;
         if (resume) { BuildTimeline(false, ahead); Compose(); }
         if (prepareOnly) {
-            // Glass attached to a hidden owner idles until the first Show.
+            // Both startup preparation and post-close rewarming own large surfaces.
+            SetTimer(window, IdleTimer, IdleCacheMs, nullptr);
             visible = false;
             presence = {};
             spreadX = {DropletX, 0};
@@ -1240,8 +1243,8 @@ struct LaunchpadWindow::Impl {
         else Animate();
         if (ports.visibility) ports.visibility();
     }
-    // Ends a close: hides the window and releases the glass.
-    void Finish() {
+    // Keep the prepared window briefly for rapid reopen and close reversals.
+    void Finish(bool keepWarm = true) {
         FinishDragDiagnostics("closed");
         FlushDragDiagnostics();
         stage = stageForeground = stageHandoff = false;
@@ -1255,7 +1258,10 @@ struct LaunchpadWindow::Impl {
         presenceMoving = false;
         hover = -1;
         hoverKind = HitKind::None;
-        if (window && std::exchange(rewarm, false)) PostMessageW(window, RewarmMessage, 0, 0);
+        if (window && keepWarm) {
+            SetTimer(window, IdleTimer, IdleCacheMs, nullptr);
+            if (std::exchange(rewarm, false)) PostMessageW(window, RewarmMessage, 0, 0);
+        }
     }
     void Stop() {
         FinishDragDiagnostics("stopped");
@@ -1268,9 +1274,11 @@ struct LaunchpadWindow::Impl {
         renameId.clear();
         dock_sources::StopWatching(watch);
         watch = 0;
+        if (window) KillTimer(window, IdleTimer);
         DestroySearch();
-        Finish();
+        Finish(false);
         material.Detach();
+        lastMaterial = {};
         surface.Release();
         animationSurface.Release();
         hitSurface.Release();
@@ -2215,6 +2223,13 @@ struct LaunchpadWindow::Impl {
             if (!w && self->visible && !self->modal) self->Hide();
             return 0;
         case WM_TIMER:
+            if (w == IdleTimer) {
+                KillTimer(hwnd, IdleTimer);
+                // A timer already in the queue can outlive KillTimer on reopen.
+                if (!self->visible && !self->closing && !self->preparing && !self->modal)
+                    self->Stop();
+                return 0;
+            }
             if (w == SearchTimer) {
                 KillTimer(hwnd, SearchTimer);
                 self->searchTimerPending = false;

@@ -21,21 +21,7 @@ public:
         return Upload(bitmap,bitmap.width,bitmap.height);
     }
     bool Upload(const WidgetBitmap& bitmap,unsigned liveWidth,unsigned liveHeight) {
-        if (!dc_ || width_ != bitmap.width || height_ != bitmap.height) {
-            Release();
-            BITMAPINFO info{};
-            info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-            info.bmiHeader.biWidth = static_cast<LONG>(bitmap.width);
-            info.bmiHeader.biHeight = -static_cast<LONG>(bitmap.height);
-            info.bmiHeader.biPlanes = 1;
-            info.bmiHeader.biBitCount = 32;
-            dc_ = CreateCompatibleDC(nullptr);
-            dib_ = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels_, nullptr, 0);
-            if (!dc_ || !dib_ || !pixels_) { Release(); return false; }
-            original_ = SelectObject(dc_, dib_);
-            width_ = bitmap.width;
-            height_ = bitmap.height;
-        }
+        if (!Prepare(bitmap.width, bitmap.height)) return false;
         liveWidth=std::min(liveWidth,bitmap.width);liveHeight=std::min(liveHeight,bitmap.height);
         if (liveWidth==bitmap.width&&liveHeight==bitmap.height) {
             std::memcpy(pixels_, bitmap.pixels.data(), bitmap.pixels.size() * 4);
@@ -60,7 +46,33 @@ public:
     }
     bool Present(HWND window, const WidgetBitmap& bitmap, const POINT* position = nullptr,
                  BYTE opacity = 255) {
-        if (!Upload(bitmap)) return false;
+        return Upload(bitmap) && PresentUploaded(window, position, opacity);
+    }
+    // Copy WIC pixels directly to this window's DIB, avoiding a third surface.
+    bool Present(HWND window, WidgetCanvas& canvas, const POINT* position = nullptr) {
+        return canvas.Finish(*this) && PresentUploaded(window, position, 255);
+    }
+private:
+    friend class WidgetCanvas;
+    bool Prepare(unsigned width, unsigned height) {
+        if (!dc_ || width_ != width || height_ != height) {
+            Release();
+            BITMAPINFO info{};
+            info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth = static_cast<LONG>(width);
+            info.bmiHeader.biHeight = -static_cast<LONG>(height);
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            dc_ = CreateCompatibleDC(nullptr);
+            dib_ = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &pixels_, nullptr, 0);
+            if (!dc_ || !dib_ || !pixels_) { Release(); return false; }
+            original_ = SelectObject(dc_, dib_);
+            width_ = width;
+            height_ = height;
+        }
+        return true;
+    }
+    bool PresentUploaded(HWND window, const POINT* position, BYTE opacity) {
         SIZE size{static_cast<LONG>(width_), static_cast<LONG>(height_)};
         POINT source{};
         BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
@@ -68,6 +80,7 @@ public:
         return UpdateLayeredWindow(window, nullptr, position ? &destination : nullptr, &size,
                                    dc_, &source, 0, &blend, ULW_ALPHA) != FALSE;
     }
+public:
     unsigned Width() const { return width_; }
     unsigned Height() const { return height_; }
     void Release() {

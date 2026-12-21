@@ -64,12 +64,18 @@ export const initialState = () => ({
   ...initialIslandState(),
   wallpaper:{revision:-1,status:"idle",error:"",loadStatus:"fresh",playerAvailable:false,
     catalogStatus:"idle",catalogError:"",catalog:[],library:[],likedIds:[],displays:[],
-    download:{id:"",status:"idle",received:0,total:0,error:""},pauseFullscreen:false},
+    download:{id:"",status:"idle",received:0,total:0,error:""},pauseFullscreen:false,
+    schedule:{enabled:false,entries:[]},
+    playlist:{enabled:false,delay:60,order:"sorted",name:"",items:[],index:-1},playlistSaved:[]},
   wallpaperStatus:"loading",wallpaperRequestRevision:null,wallpaperCatalogRequested:false,
   wallpaperEngagement:emptyWallpaperEngagement(),
   wallpaperAccount:{revision:-1,status:"signed-out",id:""},
   wallpaperBrowse:{local:{kind:"all",query:"",page:1},official:{kind:"video",query:"",page:1}},
   wallpaperSelection:null,wallpaperDisplay:"",wallpaperSearchPage:1,wallpaperPanel:null,wallpaperApplyTarget:"display",
+  wallpaperScheduleOpen:false,
+  wallpaperPlaylistOpen:false,
+  wallpaperPlaylistSelected:"",
+  wallpaperPlaylistDialog:null,
   status: "loading",
   visible: true,
   fullscreen: false,
@@ -126,6 +132,20 @@ export function reduce(state, event) {
         ? {...state,wallpaperEngagement:{...state.wallpaperEngagement,busy:true}} : state;
     case "wallpaper-panel":
       return [null,"settings","targets"].includes(event.panel) ? {...state,wallpaperPanel:event.panel} : state;
+    case "wallpaper-schedule-panel":
+      return {...state,wallpaperScheduleOpen:!!event.open};
+    case "wallpaper-playlist-panel":
+      return {...state,wallpaperPlaylistOpen:!!event.open};
+    case "wallpaper-playlist-select": {
+      const id=typeof event.id==="string" ? event.id : "";
+      const items=state.wallpaper.playlist?.items || [];
+      return {...state,wallpaperPlaylistSelected:items.includes(id)?id:""};
+    }
+    case "wallpaper-playlist-dialog":
+      return {...state,wallpaperPlaylistDialog:event.dialog || null};
+    case "wallpaper-playlist-dialog-update":
+      return state.wallpaperPlaylistDialog
+        ? {...state,wallpaperPlaylistDialog:{...state.wallpaperPlaylistDialog,...event.fields}} : state;
     case "wallpaper-apply-target":
       return ["display","all"].includes(event.target) ? {...state,wallpaperApplyTarget:event.target} : state;
     case "wallpaper-display":
@@ -134,7 +154,7 @@ export function reduce(state, event) {
     case "wallpaper-filter": {
       const key=state.view === "wallpaperOfficial" ? "official" : "local";
       const current=state.wallpaperBrowse[key];
-      const kind=["all","video","image"].includes(event.kind) ? event.kind : current.kind;
+      const kind=(["all","video","image"].includes(event.kind) || (key==="local" && event.kind==="workshop")) ? event.kind : current.kind;
       const query=typeof event.query === "string" ? event.query : current.query;
       return {...state,wallpaperBrowse:{...state.wallpaperBrowse,[key]:{kind,query,page:1}}};
     }
@@ -145,6 +165,8 @@ export function reduce(state, event) {
       return {...state,wallpaperBrowse:{...state.wallpaperBrowse,[key]:{...state.wallpaperBrowse[key],page:event.page}}};
     }
     case "navigate":
+      if (state.view==="wallpaperLocal" && event.view!==state.view && views.includes(event.view))
+        state={...state,wallpaperPlaylistOpen:false,wallpaperPlaylistDialog:null};
       if (event.view === "music") return enterMusic(state.view==="wallpaperDetail"
         ? {...state,wallpaperEngagement:leavingWallpaperEngagement(state,"music")} : state);
       if (state.view === "music" && event.view !== "applicationSettings") {
@@ -168,6 +190,7 @@ export function reduce(state, event) {
     case "back":
       {
         const view=state.history.at(-1) || "home";
+        if (state.view==="wallpaperLocal")state={...state,wallpaperPlaylistOpen:false,wallpaperPlaylistDialog:null};
         return {
         ...state,
         view,
@@ -260,16 +283,25 @@ export function reduce(state, event) {
         const pending=m.status==="busy" || (state.wallpaperRequestRevision!==null &&
           m.revision<=state.wallpaperRequestRevision && !failed);
         const {version,type,...wallpaper}=m;
+        const playlist=m.playlist ?? state.wallpaper.playlist;
+        const selectedPlaylist=playlist?.items?.includes(state.wallpaperPlaylistSelected)
+          ? state.wallpaperPlaylistSelected : "";
         const selected=m.displays.find(display=>display.id===state.wallpaperDisplay) ||
           m.displays.find(display=>display.primary) || m.displays[0];
         return {...state,wallpaper:{...wallpaper,
-          catalog:m.catalog ? m.catalog.map(item=>({...item})) : state.wallpaper.catalog,
-          library:m.library ? m.library.map(item=>({...item})) : state.wallpaper.library,
+          // WebView supplies fresh, validated JSON. Collections are read-only
+          // in the UI and replaced as a whole when the native state changes.
+          catalog:m.catalog ?? state.wallpaper.catalog,
+          library:m.library ?? state.wallpaper.library,
+          workshop:m.workshop ?? state.wallpaper.workshop,
+          schedule:m.schedule ?? state.wallpaper.schedule,
+          playlist,
           likedIds:m.likedIds ? [...m.likedIds] : state.wallpaper.likedIds,
           displays:m.displays.map(display=>({...display})),download:{...m.download}},
           wallpaperStatus:failed?"error":pending?"saving":"idle",
           wallpaperRequestRevision:pending?state.wallpaperRequestRevision:null,
-          wallpaperDisplay:selected?.id || ""};
+          wallpaperDisplay:selected?.id || "",
+          wallpaperPlaylistSelected:selectedPlaylist};
       }
       if(m.type==="organizer-state") {
         const pending=state.organizerStatus==="saving"&&m.result==="snapshot";

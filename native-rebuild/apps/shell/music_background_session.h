@@ -37,6 +37,7 @@ public:
     MusicBackgroundSession& operator=(const MusicBackgroundSession&) = delete;
 
     bool Restore();
+    bool Restored() const;
     std::wstring HandlePage(const ui::MusicBackgroundCommand&, HWND owner = nullptr);
     std::wstring State() const;
     std::wstring MediaDirectory() const;

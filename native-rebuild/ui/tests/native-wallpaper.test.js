@@ -430,7 +430,10 @@ test("partial wallpaper snapshots retain omitted collections and require complet
   assert.equal(validHostMessage({...partial,library:undefined}),false);
   const start=initialState();
   assert.equal(reduce(start,{type:"host",message:partial}),start);
-  const previous=ready({revision:1});
+  const incoming=message({revision:1});
+  const previous=reduce(start,{type:"host",message:incoming});
+  assert.equal(previous.wallpaper.catalog,incoming.catalog);
+  assert.equal(previous.wallpaper.library,incoming.library);
   let state=reduce(previous,{type:"host",message:partial});
   assert.equal(state.wallpaper.catalog,previous.wallpaper.catalog);
   assert.equal(state.wallpaper.library,previous.wallpaper.library);

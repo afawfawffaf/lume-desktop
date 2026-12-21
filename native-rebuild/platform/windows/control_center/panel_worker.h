@@ -38,7 +38,7 @@ public:
     bool Push(Generation generation,Job job) {
         std::lock_guard lock(mutex_);
         if(generation!=generation_||!notify_)return false;
-        if(job.key=="volume"||job.key=="brightness")
+        if(job.key=="volume"||job.key=="brightness"||job.key.rfind("mix:",0)==0)
             jobs_.erase(std::remove_if(jobs_.begin(),jobs_.end(),[&](const Job& old){return old.key==job.key;}),jobs_.end());
         if(job.key=="refresh"&&std::any_of(jobs_.begin(),jobs_.end(),[&](const Job& old){return old.key==job.key&&old.value==job.value;}))return true;
         if(jobs_.size()>=Capacity)return false;

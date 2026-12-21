@@ -9,6 +9,7 @@
 #include "platform/windows/diagnostics/runtime_log.h"
 #include "platform/windows/wallpaper/download.h"
 #include "platform/windows/wallpaper/media_server.h"
+#include "platform/windows/wallpaper/workshop.h"
 #include "platform/windows/wallpaper/static_image.h"
 #include "platform/windows/wallpaper/system_wallpaper.h"
 #include "vendor/nlohmann/json.hpp"
@@ -23,10 +24,12 @@
 #include <deque>
 #include <filesystem>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <optional>
 #include <map>
 #include <mutex>
+#include <random>
 #include <set>
 #include <thread>
 namespace lume::shell {
@@ -58,10 +61,163 @@ struct ImportPathLess {
             right.data(),static_cast<int>(right.size()),TRUE)==CSTR_LESS_THAN;
     }
 };
+struct ScheduleEntry {
+    std::string time; // "HH:MM" local time, 24-hour clock
+    std::string id;   // workshop project id ("we-<workshop id>")
+};
 using lume::text::Wide;
 using lume::text::Utf8;
 std::string Kind(lume::wallpaper::MediaKind value) {
     return value==lume::wallpaper::MediaKind::Video?"video":"image";
+}
+bool ValidScheduleTime(const std::string& time) {
+    return time.size()==5&&time[2]==':'&&time[0]>='0'&&time[0]<='2'&&time[1]>='0'&&time[1]<='9'&&
+        time[3]>='0'&&time[3]<='5'&&time[4]>='0'&&time[4]<='9'&&(time[0]!='2'||time[1]<='3');
+}
+std::string WorkshopIdFromPath(const fs::path& path) {
+    const auto text=path.generic_u8string();
+    std::size_t position=0;
+    while((position=text.find("431960/",position))!=std::string::npos){
+        const auto start=position+7,end=text.find('/',start);
+        const auto number=text.substr(start,end==std::string::npos?std::string::npos:end-start);
+        if(!number.empty()&&number.size()<=20&&std::all_of(number.begin(),number.end(),
+            [](unsigned char c){return c>='0'&&c<='9';}))return "we-"+number;
+        position=start;
+    }
+    const auto folder=path.parent_path().filename().u8string();
+    if(!folder.empty()&&folder.size()<=20&&std::all_of(folder.begin(),folder.end(),
+        [](unsigned char c){return c>='0'&&c<='9';}))return "we-"+folder;
+    return {};
+}
+std::vector<int> ParsePlaylistKeys(const std::string& text) {
+    std::vector<int> keys;
+    std::size_t position=0;
+    while(position<text.size()&&keys.size()<=4) {
+        const auto comma=text.find(',',position);
+        const auto part=text.substr(position,comma==std::string::npos?std::string::npos:comma-position);
+        if(!part.empty()) {
+            try {
+                const int value=std::stoi(part);
+                if(value>0&&value<256)keys.push_back(value);
+                else return {};
+            }catch(...){return {};}
+        }
+        if(comma==std::string::npos)break;
+        position=comma+1;
+    }
+    return keys.size()<=4?keys:std::vector<int>{};
+}
+// Lume owns these lists and hotkeys, including lists made entirely of Workshop items.
+using PlaylistDurations=std::map<std::string,int>;
+PlaylistDurations ReadDurations(const Json& doc,const std::vector<std::string>& ids) {
+    PlaylistDurations result;
+    const auto values=doc.find("durations");
+    if(values!=doc.end()&&values->is_object())for(const auto& id:ids){
+        const auto value=values->find(id);
+        if(value!=values->end()&&value->is_number_integer()&&*value>=1&&*value<=1440)
+            result[id]=value->get<int>();
+    }
+    return result;
+}
+struct PlaylistSettings {
+    int delay=60;
+    std::string order="sorted",mode="timer",time="08:00";
+    bool autoPlay=true;
+
+    Json Serialize() const {
+        return {{"delay",delay},{"order",order},{"mode",mode},{"time",time},{"autoPlay",autoPlay}};
+    }
+    void Read(const Json& settings) {
+        if(!settings.is_object())return;
+        delay=std::clamp(settings.value("delay",60),1,1440);
+        const auto sequence=settings.value("order",std::string{});
+        if(sequence=="random"||sequence=="shuffle")order=sequence;
+        if(settings.value("mode",std::string{})=="daily")mode="daily";
+        const auto at=settings.value("time",std::string{});
+        if(ui::ValidWallpaperTime(at))time=at;
+        autoPlay=settings.value("autoPlay",true);
+    }
+};
+std::int64_t WallTimeMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+// Rebuild tomorrow's local clock time, even across a daylight saving change.
+std::int64_t NextDailySwitch(const std::string& time) {
+    const auto now=std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local,&now);
+    local.tm_hour=std::stoi(time.substr(0,2));
+    local.tm_min=std::stoi(time.substr(3,2));
+    local.tm_sec=0;
+    local.tm_isdst=-1;
+    auto target=local;
+    auto next=std::mktime(&target);
+    if(next<=now){
+        ++local.tm_mday;
+        next=std::mktime(&local);
+    }
+    return next*1000LL;
+}
+struct SavedPlaylist {
+    PlaylistDurations durations;
+    std::vector<fs::path> items; // Paths from older local saves without IDs.
+    std::vector<std::string> ids;
+    std::string name;
+    PlaylistSettings settings;
+    std::vector<int> keys;
+};
+Json SavedPlaylistJson(const SavedPlaylist& playlist) {
+    Json items=Json::array();
+    for(const auto& item:playlist.items)items.push_back(item.generic_u8string());
+    Json ids=Json::array();
+    for(const auto& id:playlist.ids)ids.push_back(id);
+    Json keys=Json::array();
+    for(const int key:playlist.keys)keys.push_back(key);
+    return {{"items",std::move(items)},{"ids",std::move(ids)},{"durations",playlist.durations},{"name",playlist.name},
+        {"settings",playlist.settings.Serialize()},{"keys",std::move(keys)}};
+}
+SavedPlaylist ParseSavedPlaylist(const Json& item) {
+    SavedPlaylist playlist;
+    if(!item.is_object())return playlist;
+    playlist.name=item.value("name",std::string{});
+    if(item.contains("items")&&item["items"].is_array()) {
+        for(const auto& value:item["items"])if(value.is_string()&&playlist.items.size()<256)
+            playlist.items.push_back(fs::u8path(value.get<std::string>()));
+    }
+    if(item.contains("ids")&&item["ids"].is_array()) {
+        for(const auto& value:item["ids"])if(value.is_string()&&playlist.ids.size()<64) {
+            const auto id=value.get<std::string>();
+            if(ui::ValidWallpaperId(id))playlist.ids.push_back(id);
+        }
+    }
+    playlist.durations=ReadDurations(item,playlist.ids);
+    if(item.contains("settings"))playlist.settings.Read(item["settings"]);
+    if(item.contains("keys")&&item["keys"].is_array()) {
+        for(const auto& key:item["keys"]) {
+            if(key.is_number_integer()) {
+                const int value=key.get<int>();
+                if(value>0&&value<256&&playlist.keys.size()<4)playlist.keys.push_back(value);
+            }
+        }
+    }
+    return playlist;
+}
+bool HotkeyParts(const std::vector<int>& keys,UINT& modifiers,UINT& key) {
+    modifiers=0;key=0;
+    for(const int code:keys) {
+        switch(code) {
+        case 16:modifiers|=MOD_SHIFT;break;
+        case 17:modifiers|=MOD_CONTROL;break;
+        case 18:modifiers|=MOD_ALT;break;
+        case 91:modifiers|=MOD_WIN;break;
+        default:
+            if(key)return false;
+            if((code>=0x30&&code<=0x39)||(code>=0x41&&code<=0x5A)||(code>=0x70&&code<=0x7B))key=static_cast<UINT>(code);
+            else return false;
+        }
+    }
+    return key!=0;
 }
 std::string ChooseMedia(HWND owner) {
     IFileOpenDialog* dialog=nullptr;
@@ -161,12 +317,36 @@ struct WallpaperSession::Impl {
     bool notifyPending=false,fullNotification=false;
     std::unique_ptr<MpvProcessController> controller;
     WallpaperMediaServer media;
+    WallpaperMediaServer workshopCovers{"",lume::wallpaper::kMaxLibraryItems};
+    net::WorkshopIndex workshop;
+    bool workshopScanned=false;
+    std::vector<ScheduleEntry> schedule;
+    bool scheduleEnabled=false;
+    std::string lastScheduleKey;
+    std::vector<std::string> playlist;
+    Json playlistSaved=Json::array();
+    std::vector<SavedPlaylist> savedPlaylists;
+    std::map<int,std::string> playlistHotkeys;
+    std::string playlistName="Lume";
+    int playlistIndex=-1;
+    bool playlistEnabled=false;
+    PlaylistSettings playlistSettings;
+    std::int64_t dailySwitchAt=0;
+    std::set<std::string> playlistPlayed;
+    PlaylistDurations playlistDurations;
+    std::vector<std::string> playlistHistory;
+    ULONGLONG playlistAppliedAt=0,playlistPausedElapsed=0;
     LocalSettingsFileStore files;
     lume::wallpaper::PlaybackPreferencesStore preferencesStore{files};
     lume::wallpaper::PlaybackPreferences preferences;
     lume::wallpaper::Library library;
-    lume::wallpaper::CatalogCache catalogCache;
-    std::vector<lume::wallpaper::CatalogItem> catalog;
+    using Catalog=lume::wallpaper::CatalogResult;
+    // Only the actor replaces the immutable catalog. The account lookup shares
+    // the version associated with the last published page state.
+    std::shared_ptr<const Catalog> catalog=std::make_shared<Catalog>();
+    std::shared_ptr<const Catalog> publishedCatalog=catalog;
+    std::string catalogJson="[]";
+    bool pendingCatalog=false,managerOpen=true;
     std::vector<MpvDisplay> displays;
     std::map<std::uint64_t,std::string> errors;
     std::map<std::uint64_t,unsigned> retries;
@@ -226,7 +406,7 @@ struct WallpaperSession::Impl {
     // the player is reparented into WorkerW at start, which cannot be undone
     // safely while Explorer and other wallpaper tools hold it.
     bool playWallpaper=true;
-    bool imageCatalogKnown=false,videoCatalogKnown=false;
+    bool catalogChecked=false;
     std::vector<std::pair<std::string,std::string>> pendingDownloadRecords;
     struct Admission { std::string id, source; std::uint64_t generation = 0; };
     std::vector<Admission> pendingAdmissions;
@@ -234,7 +414,7 @@ struct WallpaperSession::Impl {
     std::uint64_t revision=0;
     Impl(HINSTANCE instance,WallpaperSessionOptions options,Notify notify)
         :instance(instance),options(std::move(options)),notify(std::move(notify)),
-        library(this->options.root),catalogCache(this->options.root){}
+        library(this->options.root){}
     std::string SettingsPath()const{return (fs::u8path(options.root)/"preferences.json").u8string();}
     static LRESULT CALLBACK WindowProc(HWND window,UINT message,WPARAM w,LPARAM l) {
         auto self=reinterpret_cast<Impl*>(GetWindowLongPtrW(window,GWLP_USERDATA));
@@ -249,9 +429,9 @@ struct WallpaperSession::Impl {
             std::vector<Admission> admissions;
             {
                 std::lock_guard<std::mutex> lock(self->snapshotMutex);
-                update=self->fullNotification?Wide(self->pendingSnapshot.dump()):Wide(Json{{"version",1},{"type","wallpaper-progress"},
+                update=self->fullNotification?self->EncodeSnapshot(self->pendingSnapshot,self->pendingCatalog):Wide(Json{{"version",1},{"type","wallpaper-progress"},
                     {"download",self->latestProgress}}.dump());
-                self->pendingSnapshot=Json::object();
+                self->pendingSnapshot=Json::object();self->pendingCatalog=false;
                 self->notifyPending=false;self->fullNotification=false;
                 records.swap(self->pendingDownloadRecords);
                 admissions.swap(self->pendingAdmissions);
@@ -274,8 +454,8 @@ struct WallpaperSession::Impl {
                                 self->download["error"]=self->cancel ? "WALLPAPER_CANCELLED" : failure;
                                 self->Publish(); return;
                             }
-                            const auto item=std::find_if(self->catalog.begin(),self->catalog.end(),[&](const auto& i){return i.id==id;});
-                            if(item!=self->catalog.end())self->StartDownload(*item,generation);
+                            const auto item=std::find_if(self->catalog->items.begin(),self->catalog->items.end(),[&](const auto& i){return i.id==id;});
+                            if(item!=self->catalog->items.end())self->StartDownload(*item,generation);
                         });
                     });
             }
@@ -404,9 +584,23 @@ struct WallpaperSession::Impl {
         // the bounded, user-controlled page-command queue.
         completions.push_back({++nextJob,std::move(job)});++pendingCommands;SetEvent(wake);
     }
+    // snapshotMutex protects the compact UTF-8 array. Both snapshot objects
+    // omit it, so a queued notification never clones thousands of JSON nodes.
+    std::wstring EncodeSnapshot(const Json& value,bool includeCatalog)const {
+        auto text=value.dump();
+        if(includeCatalog) {
+            // Both callers pass a nonempty object. Each array entry was
+            // escaped by Json::dump on the actor before publication.
+            text.pop_back();
+            text+=",\"catalog\":";
+            text+=catalogJson;
+            text+='}';
+        }
+        return Wide(text);
+    }
     std::wstring Snapshot()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
-        return snapshot.empty()?std::wstring{}:Wide(snapshot.dump());
+        return snapshot.empty()?std::wstring{}:EncodeSnapshot(snapshot,true);
     }
     bool NotificationPending()const {
         std::lock_guard<std::mutex> lock(snapshotMutex);
@@ -422,6 +616,21 @@ struct WallpaperSession::Impl {
             if(!notifyPending){notifyPending=true;post=true;}
         }
         if(post&&window&&!stopping)PostMessageW(window,NotifyMessage,0,0);
+    }
+    void RefreshWorkshop() {
+        if(options.verification)return;
+        auto next=net::ScanWorkshop(net::SteamWorkshopRoots(),stopping);
+        if(stopping)return;
+        workshopCovers.Stop();
+        for(auto& [id,project]:next.projects){
+            if(stopping)return;
+            if(!project.cover.empty())project.thumbnail=workshopCovers.Register(id,project.Source(true));
+        }
+        workshop=std::move(next);
+        workshopScanned=true;
+        libraryDirty=true;
+        diag::Log("wallpaper","workshop projects="+std::to_string(workshop.projects.size())+
+            " skipped="+std::to_string(workshop.skipped));
     }
     std::string Url(const lume::wallpaper::LibraryEntry& entry)const {
         const auto found=mediaUrls.find(entry.item.id);
@@ -478,10 +687,15 @@ struct WallpaperSession::Impl {
     void Publish(bool complete=false) {
         UpdateResourceMonitor();
         if(complete){catalogDirty=true;libraryDirty=true;}
-        Json items=Json::array(),local=Json::array(),screens=Json::array();
+        Json local=Json::array(),screens=Json::array();
+        std::string items;
+        if(catalogDirty) {
+            items.reserve(catalog->items.size()*384+2);
+            items+='[';
+        }
         std::map<std::string,const lume::wallpaper::LibraryEntry*> storedById;
         if(catalogDirty)for(const auto& entry:library.Items())storedById.emplace(entry.item.id,&entry);
-        if(catalogDirty)for(const auto& item:catalog) {
+        if(catalogDirty)for(const auto& item:catalog->items) {
             const auto found=storedById.find(item.id);
             const auto* stored=found==storedById.end()?nullptr:found->second;
             // A video not downloaded yet previews from its short clip when the
@@ -492,8 +706,10 @@ struct WallpaperSession::Impl {
                 {"libraryId",stored?item.id:""}};
             if(!item.heroThumbnailUrl.empty())record["heroThumbnail"]=item.heroThumbnailUrl;
             if(item.homeOrder)record["homeOrder"]=*item.homeOrder;
-            items.push_back(std::move(record));
+            if(items.size()>1)items+=',';
+            items+=record.dump();
         }
+        if(catalogDirty)items+=']';
         if(libraryDirty)for(const auto& entry:library.Items()) {
             std::error_code ec;
             Json record={{"id",entry.item.id},{"title",entry.item.title},{"kind",Kind(entry.item.kind)},
@@ -503,6 +719,14 @@ struct WallpaperSession::Impl {
             if(!entry.item.heroThumbnailUrl.empty())record["heroThumbnail"]=entry.item.heroThumbnailUrl;
             if(entry.item.homeOrder)record["homeOrder"]=*entry.item.homeOrder;
             local.push_back(std::move(record));
+        }
+        if(libraryDirty)for(const auto& [id,project]:workshop.projects) {
+            if(storedById.count(id) || (!catalogDirty && library.Find(id)))continue;
+            const auto preview=mediaUrls.find(id);
+            local.push_back({{"id",id},{"title",project.title},{"kind","video"},{"workshop",true},
+                {"workshopType",project.type},
+                {"thumbnail",project.thumbnail},{"url",preview==mediaUrls.end()?"":preview->second},
+                {"bytes",project.bytes},{"official",false},{"missing",!project.Available()}});
         }
         for(const auto& display:displays) {
             const auto pref=std::find_if(preferences.displays.begin(),preferences.displays.end(),[&](const auto& p){return p.display==display.id;});
@@ -518,23 +742,55 @@ struct WallpaperSession::Impl {
         // A parked, temporarily disconnected or cooling-down display still
         // needs the actor to resume it later, even when no player process exists.
         const bool recoveryPending=!preferences.displays.empty();
-        work=networkBusy||recoveryPending||(controller&&!controller->ActiveDisplays().empty());
+        const bool scheduleActive=scheduleEnabled&&!schedule.empty();
+        const bool playlistActive=playlistEnabled&&!playlist.empty();
+        work=networkBusy||recoveryPending||scheduleActive||playlistActive||(controller&&!controller->ActiveDisplays().empty());
+        Json scheduled=Json::array();
+        for(const auto& entry:schedule)scheduled.push_back({{"time",entry.time},{"id",entry.id}});
+        const auto remaining=PlaylistRemaining(GetTickCount64());
+        const auto epochMs=WallTimeMs();
+        Json playlistItems=Json::array();
+        for(const auto& id:playlist)playlistItems.push_back(id);
         Json update={{"version",1},{"type","wallpaper-state"},{"revision",++revision},
             {"status",networkBusy?"busy":"idle"},{"error",error},{"loadStatus",loadStatus},
             {"playerAvailable",playerAvailable},{"catalogStatus",catalogStatus},{"catalogError",catalogError},
             {"displays",std::move(screens)},{"download",download},
-            {"pauseFullscreen",preferences.pauseFullscreen}};
-        if(catalogDirty){update["catalog"]=std::move(items);catalogDirty=false;}
-        if(libraryDirty){update["library"]=std::move(local);libraryDirty=false;}
+            {"pauseFullscreen",preferences.pauseFullscreen},
+            {"schedule",{{"enabled",scheduleEnabled},{"entries",std::move(scheduled)}}},
+            {"playlist",{{"enabled",playlistEnabled},{"delay",playlistSettings.delay},
+                {"mode",playlistSettings.mode},{"time",playlistSettings.time},{"order",playlistSettings.order},{"name",playlistName},
+                {"durations",playlistDurations},{"remainingMs",remaining},
+                {"switchAt",playlistEnabled&&playlistIndex>=0&&playlist.size()>1?epochMs+remaining:0},
+                {"items",std::move(playlistItems)},{"index",playlistIndex}}},
+            {"playlistSaved",playlistSaved}};
+        if(libraryDirty){
+            update["library"]=std::move(local);libraryDirty=false;
+            if(workshopScanned)update["workshop"]={{"skipped",workshop.skipped},{"enabled",playWallpaper}};
+        }
         if(complete||!snapshot.contains("likedIds"))update["likedIds"]=Json::array();
         bool post=false;
         {
             std::lock_guard<std::mutex> lock(snapshotMutex);
             // Keep a complete snapshot for reopening the page, but only send
             // changed collections across WebView's JSON boundary.
+            if(!managerOpen&&!networkBusy&&catalogChecked) {
+                // Retain identity and source URLs until any admission, transfer
+                // or refresh has finished. Local playback has its own library.
+                catalog=std::make_shared<Catalog>();
+                catalogChecked=false;
+                catalogStatus="idle";catalogError.clear();
+                update["catalogStatus"]=catalogStatus;update["catalogError"]=catalogError;
+                items=std::string("[]");catalogDirty=true;
+            }
+            if(catalogDirty) {
+                pendingCatalog=pendingCatalog||complete||snapshot.empty()||catalogJson!=items;
+                publishedCatalog=catalog;
+                catalogJson=std::move(items);
+                catalogDirty=false;
+            }
             snapshot.update(update);
             if(notifyPending&&fullNotification)pendingSnapshot.update(update);
-            else pendingSnapshot=update;
+            else pendingSnapshot=std::move(update);
             latestProgress=download;
             fullNotification=true;if(!notifyPending){notifyPending=true;post=true;}
         }
@@ -549,12 +805,21 @@ struct WallpaperSession::Impl {
     }
     bool StartPlaybackOnce(const lume::wallpaper::PlaybackPreference& pref) {
         const auto entry=library.Find(pref.wallpaperId);
-        if(!entry){errors[pref.display]="WALLPAPER_LIBRARY_NOT_FOUND";return false;}
-        if(!playerAvailable&&entry->item.kind==lume::wallpaper::MediaKind::Video) {
+        const auto linked=workshop.projects.find(pref.wallpaperId);
+        if(!entry&&linked==workshop.projects.end()){errors[pref.display]="WALLPAPER_LIBRARY_NOT_FOUND";return false;}
+        const bool video=!entry||entry->item.kind==lume::wallpaper::MediaKind::Video;
+        if(!entry&&!linked->second.Video()){errors[pref.display]="WALLPAPER_LIBRARY_NOT_FOUND";return false;}
+        if(!playerAvailable&&video) {
             errors[pref.display]="WALLPAPER_PLAYER_MISSING";return false;
         }
         if(options.verification&&!options.verificationParent){errors[pref.display]="WALLPAPER_SYSTEM_EFFECTS_DISABLED";return false;}
-        auto resolved=library.ResolvePlayablePath(pref.wallpaperId);
+        lume::wallpaper::LibraryResult resolved;
+        if(entry)resolved=library.ResolvePlayablePath(pref.wallpaperId);
+        else {
+            const auto& project=linked->second;
+            if(!project.Available()){errors[pref.display]="WALLPAPER_WORKSHOP_MISSING";return false;}
+            resolved={true,pref.wallpaperId,(project.folder/project.file).u8string(),{}};
+        }
         if(!resolved.ok){errors[pref.display]=resolved.error;return false;}
         if(resolved.path.find("http://127.0.0.1:")==0) {
             const auto slash=resolved.path.rfind('/');
@@ -587,13 +852,387 @@ struct WallpaperSession::Impl {
             lastPlayerRebuildAt[pref.display]=GetTickCount64();
             lastPlayerGpuGeneration[pref.display]=refreshGeneration;
             pendingGpuRefresh.erase(pref.display);
-        }else if(entry->item.kind!=lume::wallpaper::MediaKind::Video)pendingGpuRefresh.erase(pref.display);
+        }else if(!video)pendingGpuRefresh.erase(pref.display);
         if(autoPause&&!pref.paused)automaticPause.insert(pref.display);else automaticPause.erase(pref.display);
         return true;
     }
     bool Save(const lume::wallpaper::PlaybackPreferences& next) {
         if(!writable||!preferencesStore.Save(SettingsPath(),next)){error="WALLPAPER_SAVE_FAILED";return false;}
         preferences=next;loadStatus="loaded";error.clear();return true;
+    }
+    std::string SchedulePath()const{return (fs::u8path(options.root)/"workshop-schedule.json").u8string();}
+    void LoadSchedule() {
+        schedule.clear();scheduleEnabled=false;lastScheduleKey.clear();
+        std::string text;
+        if(!files.ReadBounded(SchedulePath(),65536,text))return;
+        try {
+            const auto doc=Json::parse(text);
+            if(!doc.is_object()||doc.value("version",0)!=1||!doc.contains("enabled")||!doc["enabled"].is_boolean()||
+                !doc.contains("entries")||!doc["entries"].is_array()||doc["entries"].size()>64)return;
+            std::vector<ScheduleEntry> loaded;
+            std::set<std::string> times;
+            for(const auto& value:doc["entries"]) {
+                if(!value.is_object()||!value.contains("time")||!value["time"].is_string()||
+                    !value.contains("id")||!value["id"].is_string())return;
+                const auto time=value["time"].get<std::string>(),id=value["id"].get<std::string>();
+                if(!ValidScheduleTime(time)||!ui::ValidWallpaperId(id)||!times.insert(time).second)return;
+                loaded.push_back({time,id});
+            }
+            std::sort(loaded.begin(),loaded.end(),[](const auto& a,const auto& b){return a.time<b.time;});
+            schedule=std::move(loaded);
+            scheduleEnabled=doc["enabled"].get<bool>();
+        }catch(...){schedule.clear();scheduleEnabled=false;}
+    }
+    bool SaveSchedule() {
+        if(!writable){error="WALLPAPER_SAVE_FAILED";return false;}
+        Json entries=Json::array();
+        for(const auto& entry:schedule)entries.push_back({{"time",entry.time},{"id",entry.id}});
+        const auto text=Json{{"version",1},{"enabled",scheduleEnabled},{"entries",entries}}.dump();
+        const auto path=SchedulePath(),temporary=path+".tmp";
+        if(!files.Write(temporary,text)||!files.Rename(temporary,path)){error="WALLPAPER_SAVE_FAILED";return false;}
+        return true;
+    }
+    void ApplyScheduleEntry(const ScheduleEntry& entry) {
+        const auto linked=workshop.projects.find(entry.id);
+        if(linked==workshop.projects.end()||!linked->second.Available()){
+            diag::Log("wallpaper","schedule missing "+entry.time+" "+entry.id);return;
+        }
+        // A scheduled entry belongs to Wallpaper Engine even when it is a
+        // video: stop Lume's own players and forget their display preferences
+        // so the two wallpaper layers never cover each other.
+        auto updated=preferences;
+        if(!updated.displays.empty()){
+            updated.displays.clear();
+            Save(updated);
+        }
+        for(const auto id:controller->ActiveDisplays())controller->Stop(id);
+        pendingApplyTargets.clear();
+        errors.clear();automaticPause.clear();parked.clear();healthySince.clear();
+        std::string failure;
+        if(!net::OpenInWallpaperEngine(linked->second,failure))error=failure;
+        ReleaseMedia();
+        diag::Log("wallpaper","schedule applied "+entry.time+" "+entry.id+(failure.empty()?"":" failed "+failure));
+    }
+    std::string PlaylistPath()const{return (fs::u8path(options.root)/"workshop-playlist.json").u8string();}
+    std::string SavedPlaylistsPath()const{return (fs::u8path(options.root)/"workshop-playlists.json").u8string();}
+    static bool SamePath(const fs::path& left,const fs::path& right) {
+        std::error_code ec;
+        if(fs::exists(left,ec)&&fs::exists(right,ec)) {
+            ec.clear();
+            if(fs::equivalent(left,right,ec)&&!ec)return true;
+        }
+        const auto normalize=[](fs::path value){
+            auto text=value.lexically_normal().generic_u8string();
+            for(auto& ch:text)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            return text;
+        };
+        return normalize(left)==normalize(right);
+    }
+    bool IsKnownPlaylistId(const std::string& id) const {
+        if(id.empty()||id.size()>96)return false;
+        if(library.Find(id))return true;
+        if(workshop.projects.count(id))return true;
+        return id.rfind("we-",0)==0&&ui::ValidWallpaperId(id);
+    }
+    std::string PlaylistIdFromPath(const fs::path& path) const {
+        const auto text=path.generic_u8string();
+        if(text.rfind("lume:",0)==0) {
+            const auto id=text.substr(5);
+            if(IsKnownPlaylistId(id))return id;
+        }
+        if(const auto workshopId=WorkshopIdFromPath(path);!workshopId.empty())return workshopId;
+        for(const auto& entry:library.Items()) {
+            if(SamePath(fs::u8path(entry.localPath),path))return entry.item.id;
+        }
+        if(IsKnownPlaylistId(text))return text;
+        return {};
+    }
+    std::vector<std::string> PlaylistIds(const SavedPlaylist& loaded) const {
+        std::vector<std::string> ids;
+        if(!loaded.ids.empty()) {
+            for(const auto& id:loaded.ids) {
+                if(ids.size()>=64)break;
+                if(!IsKnownPlaylistId(id))continue;
+                if(std::find(ids.begin(),ids.end(),id)==ids.end())ids.push_back(id);
+            }
+            return ids;
+        }
+        for(const auto& path:loaded.items) {
+            if(ids.size()>=64)break;
+            const auto id=PlaylistIdFromPath(path);
+            if(id.empty())continue;
+            if(std::find(ids.begin(),ids.end(),id)==ids.end())ids.push_back(id);
+        }
+        return ids;
+    }
+    void LoadSavedPlaylists() {
+        savedPlaylists.clear();
+        std::string text;
+        if(!files.ReadBounded(SavedPlaylistsPath(),262144,text))return;
+        try {
+            const auto doc=Json::parse(text);
+            if(!doc.is_array())return;
+            for(const auto& item:doc) {
+                auto saved=ParseSavedPlaylist(item);
+                if(saved.name.empty()||saved.name.size()>128||savedPlaylists.size()>=128)continue;
+                if(std::any_of(savedPlaylists.begin(),savedPlaylists.end(),
+                    [&](const auto& entry){return entry.name==saved.name;}))continue;
+                savedPlaylists.push_back(std::move(saved));
+            }
+        }catch(...){savedPlaylists.clear();}
+    }
+    const SavedPlaylist* FindSavedPlaylist(const std::string& name) const {
+        for(const auto& entry:savedPlaylists)if(entry.name==name)return &entry;
+        return nullptr;
+    }
+    bool CommitSavedPlaylists(std::vector<SavedPlaylist> next) {
+        if(!writable||next.size()>128)return false;
+        Json rows=Json::array();
+        for(const auto& saved:next)rows.push_back(SavedPlaylistJson(saved));
+        const auto path=SavedPlaylistsPath(),temporary=path+".tmp";
+        const auto text=rows.dump();
+        if(text.size()>262144||!files.Write(temporary,text)||!files.Rename(temporary,path))return false;
+        savedPlaylists=std::move(next);
+        RefreshSavedPlaylists();
+        return true;
+    }
+    void UpdatePlaylistHotkeys() {
+        if(options.verification)return;
+        for(const auto& entry:playlistHotkeys)UnregisterHotKey(nullptr,entry.first);
+        playlistHotkeys.clear();
+        int id=0x4C00;
+        for(const auto& saved:savedPlaylists) {
+            UINT modifiers=0,key=0;
+            if(saved.name.empty()||!HotkeyParts(saved.keys,modifiers,key))continue;
+            if(RegisterHotKey(nullptr,id,modifiers|MOD_NOREPEAT,key))playlistHotkeys[id]=saved.name;
+            else diag::Log("wallpaper","playlist hotkey unavailable "+saved.name);
+            if(++id>=0x4CFF)break;
+        }
+    }
+    bool WritePlaylist(const PlaylistSettings& optionsToSave,bool enabled) {
+        if(!writable){error="WALLPAPER_SAVE_FAILED";return false;}
+        Json items=Json::array();
+        for(const auto& id:playlist)items.push_back(id);
+        Json doc={{"items",items},{"durations",playlistDurations},{"name",playlistName},
+            {"settings",optionsToSave.Serialize()},{"enabled",enabled}};
+        // A daily rotation can span many app launches. Keep its place locally,
+        // separate from the saved list shared by explicit loads.
+        if(optionsToSave.mode=="daily"&&!playlist.empty()&&(playlistIndex>=0||enabled)){
+            const auto& current=playlist[playlistIndex<0?0:playlistIndex];
+            doc["current"]=current;
+            if(enabled){
+                const bool retain=playlistEnabled&&playlistIndex>=0&&playlistSettings.mode=="daily"&&
+                    optionsToSave.time==playlistSettings.time&&dailySwitchAt>0;
+                doc["dailySwitchAt"]=retain?dailySwitchAt:NextDailySwitch(optionsToSave.time);
+            }
+            if(optionsToSave.order=="shuffle"&&playlistSettings.order=="shuffle")
+                doc["played"]=playlistPlayed;
+        }
+        const auto text=doc.dump();
+        const auto path=PlaylistPath(),temporary=path+".tmp";
+        if(!files.Write(temporary,text)||!files.Rename(temporary,path)){error="WALLPAPER_SAVE_FAILED";return false;}
+        return true;
+    }
+    bool SavePlaylist() {return WritePlaylist(playlistSettings,playlistEnabled);}
+    void LoadPlaylist() {
+        playlist.clear();playlistName="Lume";playlistSettings={};playlistEnabled=false;
+        playlistIndex=-1;playlistAppliedAt=0;
+        std::string text;
+        if(!files.ReadBounded(PlaylistPath(),131072,text))return;
+        try {
+            const auto doc=Json::parse(text);
+            if(!doc.is_object())return;
+            if(doc.contains("name")&&doc["name"].is_string())playlistName=doc["name"].get<std::string>();
+            if(doc.contains("enabled")&&doc["enabled"].is_boolean())playlistEnabled=doc["enabled"].get<bool>();
+            if(doc.contains("settings"))playlistSettings.Read(doc["settings"]);
+            if(doc.contains("items")&&doc["items"].is_array()){
+                for(const auto& item:doc["items"]){
+                    if(!item.is_string()||playlist.size()>=64)continue;
+                    const auto id=PlaylistIdFromPath(fs::u8path(item.get<std::string>()));
+                    if(!id.empty()&&std::find(playlist.begin(),playlist.end(),id)==playlist.end())playlist.push_back(id);
+                }
+            }
+            playlistDurations=ReadDurations(doc,playlist);
+            if(playlistSettings.mode=="daily"&&doc.contains("current")&&doc["current"].is_string()){
+                const auto found=std::find(playlist.begin(),playlist.end(),doc["current"].get<std::string>());
+                if(found==playlist.end())return;
+                playlistIndex=static_cast<int>(found-playlist.begin());
+                playlistAppliedAt=GetTickCount64();
+                dailySwitchAt=NextDailySwitch(playlistSettings.time);
+                if(doc.contains("dailySwitchAt")&&doc["dailySwitchAt"].is_number_integer()&&
+                    doc["dailySwitchAt"]>0&&doc["dailySwitchAt"]<=WallTimeMs())dailySwitchAt=WallTimeMs();
+                if(playlistSettings.order=="shuffle"){
+                    playlistPlayed.insert(*found);
+                    if(doc.contains("played")&&doc["played"].is_array()){
+                        for(const auto& id:playlist)if(std::find(doc["played"].begin(),doc["played"].end(),id)!=doc["played"].end())
+                            playlistPlayed.insert(id);
+                    }
+                }
+            }
+        }catch(...){playlist.clear();playlistEnabled=false;ResetPlaylistPosition();}
+    }
+    void ApplyPlaylistItem(const std::string& id) {
+        if(const auto local=library.Find(id)) {
+            std::error_code ec;
+            if(!fs::is_regular_file(fs::u8path(local->localPath),ec)) {
+                diag::Log("wallpaper","playlist missing "+id);return;
+            }
+            std::vector<std::uint64_t> targets;
+            for(const auto& display:displays)targets.push_back(display.id);
+            if(targets.empty()) {
+                diag::Log("wallpaper","playlist no display "+id);return;
+            }
+            ApplyOnDisplays(id,targets);
+            diag::Log("wallpaper","playlist applied "+id+(error.empty()?"":" failed "+error));
+            ReleaseMedia();
+            return;
+        }
+        const auto linked=workshop.projects.find(id);
+        if(linked==workshop.projects.end()||!linked->second.Available()){
+            diag::Log("wallpaper","playlist missing "+id);return;
+        }
+        auto updated=preferences;
+        if(!updated.displays.empty()){
+            updated.displays.clear();
+            Save(updated);
+        }
+        for(const auto active:controller->ActiveDisplays())controller->Stop(active);
+        pendingApplyTargets.clear();
+        errors.clear();automaticPause.clear();parked.clear();healthySince.clear();
+        std::string failure;
+        if(!net::OpenInWallpaperEngine(linked->second,failure))error=failure;
+        ReleaseMedia();
+        diag::Log("wallpaper","playlist applied "+id+(failure.empty()?"":" failed "+failure));
+    }
+    ULONGLONG PlaylistRemaining(ULONGLONG now) const {
+        if(playlistIndex<0)return 0;
+        if(playlistSettings.mode=="daily"){
+            if(!playlistEnabled)return 0;
+            return std::clamp<std::int64_t>(dailySwitchAt-WallTimeMs(),0,93600000);
+        }
+        const auto custom=playlistDurations.find(playlist[playlistIndex]);
+        const auto duration=60000ULL*(custom==playlistDurations.end()?playlistSettings.delay:custom->second);
+        const auto elapsed=playlistEnabled?now-playlistAppliedAt:playlistPausedElapsed;
+        return elapsed>=duration?0:duration-elapsed;
+    }
+    void ResetPlaylistPosition() {
+        playlistHistory.clear();playlistPlayed.clear();
+        dailySwitchAt=0;
+        playlistIndex=-1;playlistAppliedAt=0;playlistPausedElapsed=0;
+    }
+    void SelectPlaylist(const SavedPlaylist& saved,std::vector<std::string> ids) {
+        ResetPlaylistPosition();
+        playlist=std::move(ids);
+        playlistName=saved.name;
+        playlistSettings=saved.settings;
+        playlistDurations.clear();
+        for(const auto& id:playlist){
+            const auto entry=saved.durations.find(id);
+            if(entry!=saved.durations.end())playlistDurations.insert(*entry);
+        }
+    }
+    void StepPlaylist(bool previous=false) {
+        const auto count=static_cast<int>(playlist.size());
+        if(!count){error="WALLPAPER_PLAYLIST_EMPTY";return;}
+        if(playlistIndex<0)playlistIndex=previous?count-1:0;
+        else if(previous){
+            int target=(playlistIndex+count-1)%count;
+            while(playlistSettings.order!="sorted"&&!playlistHistory.empty()){
+                const auto found=std::find(playlist.begin(),playlist.end(),playlistHistory.back());
+                playlistHistory.pop_back();
+                if(found!=playlist.end()&&found!=playlist.begin()+playlistIndex){
+                    target=static_cast<int>(found-playlist.begin());break;
+                }
+            }
+            playlistIndex=target;
+        }else if(playlistSettings.order!="sorted"&&count>1){
+            if(playlistHistory.size()>=64)playlistHistory.erase(playlistHistory.begin());
+            playlistHistory.push_back(playlist[playlistIndex]);
+            static std::mt19937 random{static_cast<unsigned>(GetTickCount())};
+            std::vector<int> candidates;
+            for(int i=0;i<count;++i)if(i!=playlistIndex&&!playlistPlayed.count(playlist[i]))candidates.push_back(i);
+            if(candidates.empty()){
+                playlistPlayed.clear();
+                for(int i=0;i<count;++i)if(i!=playlistIndex)candidates.push_back(i);
+            }
+            playlistIndex=candidates[std::uniform_int_distribution<int>(0,static_cast<int>(candidates.size())-1)(random)];
+        }else playlistIndex=(playlistIndex+1)%count;
+        if(playlistSettings.order=="shuffle")playlistPlayed.insert(playlist[playlistIndex]);
+        playlistPausedElapsed=0;
+        playlistAppliedAt=GetTickCount64();
+        if(playlistSettings.mode=="daily")dailySwitchAt=NextDailySwitch(playlistSettings.time);
+        if(!options.verification)ApplyPlaylistItem(playlist[playlistIndex]);
+    }
+    void SetPlaylistEnabled(bool enabled,bool resetTimer=false) {
+        const auto now=GetTickCount64();
+        if(playlistIndex>=0){
+            if(resetTimer){
+                playlistAppliedAt=now;
+                playlistPausedElapsed=0;
+            }else if(enabled!=playlistEnabled){
+                if(enabled)playlistAppliedAt=now-playlistPausedElapsed;
+                else playlistPausedElapsed=now-playlistAppliedAt;
+            }
+            if(enabled&&playlistSettings.mode=="daily"&&(resetTimer||!playlistEnabled))
+                dailySwitchAt=NextDailySwitch(playlistSettings.time);
+        }
+        playlistEnabled=enabled;
+        if(enabled&&playlistIndex<0&&!playlist.empty())StepPlaylist();
+    }
+    void ConfigurePlaylist(const ui::WallpaperPageCommand& command) {
+        if(command.name!=playlistName){error="WALLPAPER_PLAYLIST_CHANGED";return;}
+        const PlaylistSettings settings{command.number,command.order,command.mode,command.time,command.flag};
+        if(!WritePlaylist(settings,command.flag))return;
+        // Update just the named list's settings. Unsaved edits and hotkeys stay separate.
+        if(FindSavedPlaylist(playlistName)){
+            auto next=savedPlaylists;
+            for(auto& entry:next)if(entry.name==playlistName)entry.settings=settings;
+            if(!CommitSavedPlaylists(std::move(next))){
+                SavePlaylist();
+                error="WALLPAPER_SAVE_FAILED";
+                return;
+            }
+        }
+        const bool reset=settings.mode!=playlistSettings.mode||(settings.mode=="daily"
+            ?settings.time!=playlistSettings.time
+            :settings.delay!=playlistSettings.delay&&playlistIndex>=0&&!playlistDurations.count(playlist[playlistIndex]));
+        if(settings.order!=playlistSettings.order){
+            playlistHistory.clear();playlistPlayed.clear();
+            if(playlistIndex>=0&&settings.order=="shuffle")playlistPlayed.insert(playlist[playlistIndex]);
+        }
+        playlistSettings=settings;
+        SetPlaylistEnabled(command.flag,reset);
+    }
+    void ActivatePlaylist(const std::string& name) {
+        const auto* loaded=FindSavedPlaylist(name);
+        if(!loaded){error="WALLPAPER_SAVED_PLAYLIST_MISSING";Publish();return;}
+        auto ids=PlaylistIds(*loaded);
+        if(ids.empty()){error="WALLPAPER_PLAYLIST_EMPTY";Publish();return;}
+        const bool same=playlistName==name&&playlist==ids;
+        const int previous=same?playlistIndex:-1;
+        auto played=std::move(playlistPlayed);
+        auto history=std::move(playlistHistory);
+        SelectPlaylist(*loaded,std::move(ids));
+        playlistIndex=previous;
+        if(same){
+            playlistPlayed=std::move(played);
+            playlistHistory=std::move(history);
+        }
+        playlistEnabled=loaded->settings.autoPlay;
+        StepPlaylist();
+        SavePlaylist();Publish();
+    }
+    void RefreshSavedPlaylists() {
+        Json rows=Json::array();
+        for(const auto& entry:savedPlaylists){
+            Json keys=Json::array();
+            for(const int key:entry.keys)keys.push_back(key);
+            const auto count=entry.ids.empty()?entry.items.size():entry.ids.size();
+            rows.push_back({{"name",entry.name},{"count",count},
+                {"delay",entry.settings.delay},{"order",entry.settings.order},{"keys",std::move(keys)}});
+        }
+        playlistSaved=std::move(rows);
+        UpdatePlaylistHotkeys();
     }
     void Control(const ui::WallpaperPageCommand& command) {
         error.clear();
@@ -615,10 +1254,36 @@ struct WallpaperSession::Impl {
         auto next=preferences;
         auto pref=std::find_if(next.displays.begin(),next.displays.end(),[&](const auto& p){return p.display==command.display;});
         if(command.action==Action::Apply) {
+            // Scene and web projects run on Wallpaper Engine's own renderer.
+            // Hand them over instead of letting Lume's player treat them as video.
+            if(const auto linked=workshop.projects.find(command.id);
+                linked!=workshop.projects.end()&&!linked->second.Video()) {
+                const auto previous=preferences;
+                auto updated=previous;
+                auto own=std::find_if(updated.displays.begin(),updated.displays.end(),
+                    [&](const auto& p){return p.display==command.display;});
+                const bool hadPreference=own!=updated.displays.end();
+                if(hadPreference) {
+                    updated.displays.erase(own);
+                    if(!Save(updated)){Publish();return;}
+                }
+                std::string failure;
+                if(!net::OpenInWallpaperEngine(linked->second,failure)) {
+                    error=failure;
+                    if(hadPreference)Save(previous);
+                    Publish();return;
+                }
+                // Wallpaper Engine now owns the desktop layer on this display.
+                // Release Lume's own player so the two do not cover each other.
+                controller->Stop(command.display);
+                errors.erase(command.display);automaticPause.erase(command.display);
+                parked.erase(command.display);healthySince.erase(command.display);
+                ReleaseMedia();Publish();return;
+            }
             // The feature is off: report it instead of taking the desktop
             // layer from whatever wallpaper tool the user actually runs.
             if(!playWallpaper){error="WALLPAPER_DISABLED";Publish();return;}
-            if(!library.Find(command.id)){error="WALLPAPER_LIBRARY_NOT_FOUND";Publish();return;}
+            if(!workshop.projects.count(command.id)&&!library.Find(command.id)){error="WALLPAPER_LIBRARY_NOT_FOUND";Publish();return;}
             const bool hadPrevious=pref!=next.displays.end();
             const auto previousFailure=errors[command.display];
             if(pref==next.displays.end()){next.displays.push_back({command.display,command.id,false,0,true});pref=next.displays.end()-1;}
@@ -676,17 +1341,31 @@ struct WallpaperSession::Impl {
         if(targets.empty()){error="WALLPAPER_DISPLAY_MISSING";Publish();return;}
         std::error_code fileError;
         const auto stored=library.Find(command.id);
-        if(stored&&fs::is_regular_file(fs::u8path(stored->localPath),fileError)) {
+        if((!stored&&workshop.projects.count(command.id))||(stored&&fs::is_regular_file(fs::u8path(stored->localPath),fileError))) {
             for(const auto display:targets)pendingApplyTargets.erase(std::remove(
                 pendingApplyTargets.begin(),pendingApplyTargets.end(),display),pendingApplyTargets.end());
             ApplyOnDisplays(command.id,targets);
         }else Download(command.id,std::move(targets));
     }
+    bool EnsureCatalog() {
+        if(catalogChecked)return false;
+        catalogChecked=true;
+        lume::wallpaper::CatalogCache cache(options.root);
+        const auto cached=cache.Load();
+        if(!cached.ok){catalogError=cached.error;return false;}
+        if(!cached.found)return false;
+        const bool images=cache.HasImageCatalog(),videos=cache.HasVideoCatalog();
+        catalog=std::make_shared<Catalog>(Catalog{std::move(cache).TakeItems(),{},images,videos});
+        catalogDirty=true;catalogStatus="ready";catalogError="WALLPAPER_CATALOG_CACHED";
+        return true;
+    }
     void AcceptCatalog(lume::wallpaper::CatalogResult result,bool loading=false) {
+        const bool imageCatalogKnown=catalog->imageCatalogLoaded;
+        const bool videoCatalogKnown=catalog->videoCatalogLoaded;
         catalogError=result.error;
         if(result.imageCatalogLoaded||result.videoCatalogLoaded) {
             auto merged=std::move(result.items);
-            for(const auto& previous:catalog) {
+            for(const auto& previous:catalog->items) {
                 const bool replaced=previous.kind==lume::wallpaper::MediaKind::Image?
                     result.imageCatalogLoaded:result.videoCatalogLoaded;
                 if(!replaced)merged.push_back(previous);
@@ -704,13 +1383,11 @@ struct WallpaperSession::Impl {
                 catalogError="WALLPAPER_CATALOG_CONFLICT";
                 catalogStatus=loading?"loading":(imageCatalogKnown||videoCatalogKnown)?"ready":"failed";Publish();return;
             }
-            catalog=std::move(merged);
-            imageCatalogKnown=imageCatalogKnown||result.imageCatalogLoaded;
-            videoCatalogKnown=videoCatalogKnown||result.videoCatalogLoaded;
-            // Persist the latest complete in-memory collections. A failed
-            // collection or disk write must not roll back the other collection.
-            lume::wallpaper::CatalogResult cacheValue{catalog,{},imageCatalogKnown,videoCatalogKnown};
-            const auto saved=catalogCache.Save(cacheValue);
+            catalog=std::make_shared<Catalog>(Catalog{std::move(merged),{},
+                imageCatalogKnown||result.imageCatalogLoaded,videoCatalogKnown||result.videoCatalogLoaded});
+            // The actor already merged both collections. No second long-lived
+            // cache or copy for the save operation is needed.
+            const auto saved=lume::wallpaper::CatalogCache(options.root).Save(*catalog);
             if(!saved.ok)catalogError="WALLPAPER_CATALOG_CACHE_SAVE:"+saved.error;
             catalogDirty=true;catalogStatus=loading?"loading":"ready";
         }else {
@@ -724,7 +1401,11 @@ struct WallpaperSession::Impl {
         if(network.joinable())network.join();
         // A previous first-run image fetch may have been interrupted. Preserve
         // the lightweight path only when that collection is already complete.
-        videoOnly=videoOnly&&imageCatalogKnown;
+        // Idle pages ask for Refresh on their first visit. Present the disk
+        // cache while fetching just videos, as on a warm start. Subsequent
+        // explicit refreshes still request both collections.
+        const bool restored=EnsureCatalog();
+        videoOnly=(videoOnly||restored)&&catalog->imageCatalogLoaded;
         networkBusy=true;cancel=false;catalogStatus="loading";catalogError.clear();Publish();
         network=std::thread([this,videoOnly] {
             net::CatalogFetchOptions fetchOptions;
@@ -742,8 +1423,9 @@ struct WallpaperSession::Impl {
     }
     void Download(const std::string& id,std::vector<std::uint64_t> applyTargets={}) {
         if(networkBusy){error="WALLPAPER_BUSY";Publish();return;}
-        const auto selected=std::find_if(catalog.begin(),catalog.end(),[&](const auto& i){return i.id==id;});
-        if(selected==catalog.end()){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();return;}
+        EnsureCatalog();
+        const auto selected=std::find_if(catalog->items.begin(),catalog->items.end(),[&](const auto& i){return i.id==id;});
+        if(selected==catalog->items.end()){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();return;}
         std::error_code fileError;
         const auto stored=library.Find(id);
         if(stored&&fs::is_regular_file(fs::u8path(stored->localPath),fileError)){Publish();return;}
@@ -859,15 +1541,164 @@ struct WallpaperSession::Impl {
         std::uint64_t requestCancellation) {
         error.clear();
         switch(command.action) {
-        case Action::Snapshot:Publish(true);break;
+        case Action::Snapshot:EnsureCatalog();Publish(true);break;
+        case Action::ScanWorkshop:RefreshWorkshop();Publish();break;
+        case Action::ScheduleAdd: {
+            if(!workshop.projects.count(command.id)){error="WALLPAPER_WORKSHOP_MISSING";Publish();break;}
+            const auto existing=std::find_if(schedule.begin(),schedule.end(),
+                [&](const auto& entry){return entry.time==command.time;});
+            if(existing!=schedule.end())existing->id=command.id;
+            else {
+                if(schedule.size()>=64){error="WALLPAPER_SCHEDULE_LIMIT";Publish();break;}
+                schedule.push_back({command.time,command.id});
+            }
+            std::sort(schedule.begin(),schedule.end(),[](const auto& a,const auto& b){return a.time<b.time;});
+            SaveSchedule();Publish();break;
+        }
+        case Action::ScheduleRemove:
+            schedule.erase(std::remove_if(schedule.begin(),schedule.end(),
+                [&](const auto& entry){return entry.time==command.time;}),schedule.end());
+            SaveSchedule();Publish();break;
+        case Action::ScheduleEnabled:
+            scheduleEnabled=command.flag;lastScheduleKey.clear();
+            SaveSchedule();Publish();break;
+        case Action::PlaylistInsert:
+        case Action::PlaylistAdd: {
+            const auto linked=workshop.projects.find(command.id);
+            const auto local=library.Find(command.id);
+            const bool workshopAvailable=linked!=workshop.projects.end()&&linked->second.Available();
+            std::error_code ec;
+            const bool localAvailable=local&&fs::is_regular_file(fs::u8path(local->localPath),ec);
+            if(!workshopAvailable&&!localAvailable){
+                error=local?"WALLPAPER_FILE_MISSING":
+                    linked!=workshop.projects.end()?"WALLPAPER_WORKSHOP_MISSING":"WALLPAPER_LIBRARY_NOT_FOUND";
+                Publish();break;
+            }
+            if(std::find(playlist.begin(),playlist.end(),command.id)==playlist.end()){
+                if(playlist.size()>=64){error="WALLPAPER_PLAYLIST_LIMIT";Publish();break;}
+                const int count=static_cast<int>(playlist.size());
+                const int pos=command.action==Action::PlaylistInsert?std::clamp(command.index,0,count):count;
+                playlist.insert(playlist.begin()+pos,command.id);
+                if(playlistIndex>=pos)++playlistIndex;
+            }
+            SavePlaylist();Publish();break;
+        }
+        case Action::PlaylistRemove: {
+            const auto found=std::find(playlist.begin(),playlist.end(),command.id);
+            if(found!=playlist.end()){
+                const int pos=static_cast<int>(found-playlist.begin());
+                playlist.erase(found);
+                playlistDurations.erase(command.id);playlistPlayed.erase(command.id);
+                if(pos<playlistIndex)--playlistIndex;
+                else if(pos==playlistIndex){
+                    ResetPlaylistPosition();
+                    if(playlistEnabled&&!playlist.empty()){
+                        playlistIndex=pos%static_cast<int>(playlist.size());
+                        playlistAppliedAt=GetTickCount64();
+                        if(playlistSettings.mode=="daily")dailySwitchAt=NextDailySwitch(playlistSettings.time);
+                        if(playlistSettings.order=="shuffle")playlistPlayed.insert(playlist[playlistIndex]);
+                        if(!options.verification)ApplyPlaylistItem(playlist[playlistIndex]);
+                    }
+                }
+            }
+            SavePlaylist();Publish();break;
+        }
+        case Action::PlaylistMove: {
+            const auto found=std::find(playlist.begin(),playlist.end(),command.id);
+            if(found==playlist.end()){error="WALLPAPER_PLAYLIST_MISSING";Publish();break;}
+            const auto current=playlistIndex>=0?playlist[playlistIndex]:std::string{};
+            playlist.erase(found);
+            const auto position=std::clamp(command.index,0,static_cast<int>(playlist.size()));
+            playlist.insert(playlist.begin()+position,command.id);
+            if(!current.empty())playlistIndex=static_cast<int>(std::find(playlist.begin(),playlist.end(),current)-playlist.begin());
+            SavePlaylist();Publish();break;
+        }
+        case Action::PlaylistClear:
+            playlist.clear();playlistDurations.clear();ResetPlaylistPosition();
+            SavePlaylist();Publish();break;
+        case Action::PlaylistDuration:
+            if(std::find(playlist.begin(),playlist.end(),command.id)==playlist.end()){
+                error="WALLPAPER_PLAYLIST_MISSING";Publish();break;
+            }
+            if(command.number==0)playlistDurations.erase(command.id);
+            else playlistDurations[command.id]=std::clamp(command.number,1,1440);
+            SavePlaylist();Publish();break;
+        case Action::PlaylistPrevious:
+        case Action::PlaylistNext:
+            if(playlist.empty()){error="WALLPAPER_PLAYLIST_EMPTY";Publish();break;}
+            StepPlaylist(command.action==Action::PlaylistPrevious);
+            SavePlaylist();Publish();break;
+        case Action::PlaylistDelay:
+            playlistSettings.delay=std::clamp(command.number,1,1440);
+            SavePlaylist();Publish();break;
+        case Action::PlaylistOrder:
+            playlistSettings.order=command.order;playlistHistory.clear();playlistPlayed.clear();
+            SavePlaylist();Publish();break;
+        case Action::PlaylistConfig:
+            ConfigurePlaylist(command);Publish();break;
+        case Action::PlaylistEnabled:
+            SetPlaylistEnabled(command.flag);
+            SavePlaylist();Publish();break;
+        case Action::PlaylistNew: {
+            if(FindSavedPlaylist(command.name)){error="WALLPAPER_PLAYLIST_EXISTS";Publish();break;}
+            SavedPlaylist created;
+            created.name=command.name;
+            auto next=savedPlaylists;
+            next.push_back(created);
+            if(!CommitSavedPlaylists(std::move(next)))error="WALLPAPER_SAVE_FAILED";
+            else {
+                SelectPlaylist(created,{});
+                playlistEnabled=false;
+                SavePlaylist();
+            }
+            Publish();break;
+        }
+        case Action::PlaylistLoad: {
+            const auto* loaded=FindSavedPlaylist(command.name);
+            if(!loaded){error="WALLPAPER_SAVED_PLAYLIST_MISSING";Publish();break;}
+            SelectPlaylist(*loaded,PlaylistIds(*loaded));
+            playlistEnabled=loaded->settings.autoPlay&&!playlist.empty();
+            SavePlaylist();Publish();break;
+        }
+        case Action::PlaylistSave: {
+            SavedPlaylist outgoing;
+            outgoing.name=command.name;outgoing.settings=playlistSettings;
+            outgoing.keys=ParsePlaylistKeys(command.keys);
+            outgoing.ids=playlist;outgoing.durations=playlistDurations;
+            auto next=savedPlaylists;
+            const auto found=std::find_if(next.begin(),next.end(),
+                [&](const auto& entry){return entry.name==command.name;});
+            if(found==next.end())next.push_back(std::move(outgoing));
+            else *found=std::move(outgoing);
+            if(!CommitSavedPlaylists(std::move(next)))error="WALLPAPER_SAVE_FAILED";
+            else {
+                playlistName=command.name;
+                SavePlaylist();
+            }
+            Publish();break;
+        }
+        case Action::PlaylistSaved:
+            Publish();break;
+        case Action::PlaylistDelete: {
+            auto next=savedPlaylists;
+            const auto found=std::find_if(next.begin(),next.end(),
+                [&](const auto& entry){return entry.name==command.name;});
+            if(found==next.end())error="WALLPAPER_SAVED_PLAYLIST_MISSING";
+            else {
+                next.erase(found);
+                if(!CommitSavedPlaylists(std::move(next)))error="WALLPAPER_SAVE_FAILED";
+            }
+            Publish();break;
+        }
         case Action::Refresh:Refresh();break;
         case Action::RefreshVideos:Refresh(true);break;
         case Action::Download:Download(command.id);break;
         case Action::Apply:case Action::ApplyAll:RequestApply(command);break;
         case Action::Like: {
+            EnsureCatalog();
             const auto stored=library.Find(command.id);
             const bool known=(stored&&!stored->imported)||
-                std::any_of(catalog.begin(),catalog.end(),[&](const auto& item){return item.id==command.id;});
+                std::any_of(catalog->items.begin(),catalog->items.end(),[&](const auto& item){return item.id==command.id;});
             if(!known){error="WALLPAPER_CATALOG_NOT_FOUND";Publish();break;}
             error="WALLPAPER_AUTH_REQUIRED";
             Publish();break;
@@ -883,6 +1714,14 @@ struct WallpaperSession::Impl {
             previewId=command.id;
             if(const auto entry=library.Find(command.id);entry&&entry->protectedMedia) {
                 const auto result=ResolveProtected(*entry);if(!result.ok)error=result.error;
+            }else if(!entry){
+                const auto linked=workshop.projects.find(command.id);
+                if(linked!=workshop.projects.end()&&linked->second.Video()&&!mediaUrls.count(command.id)){
+                    auto url=media.Register(command.id,linked->second.Source(false));
+                    if(url.empty())error=linked->second.Available()?"WALLPAPER_WORKSHOP_PREVIEW":"WALLPAPER_WORKSHOP_MISSING";
+                    else mediaUrls[command.id]=std::move(url);
+                    libraryDirty=true;
+                }
             }
             ReleaseMedia();Publish();break;
         }
@@ -925,8 +1764,10 @@ struct WallpaperSession::Impl {
             auto& pausedSince=systemPausedSince[pref.display];
             if(shouldPause){if(!pausedSince)pausedSince=now;}else pausedSince=0;
             const auto entry=library.Find(pref.wallpaperId);
-            if(shouldPause&&pausedSince&&now-pausedSince>=Interval(ParkAfterMs)&&entry&&
-                entry->item.kind==lume::wallpaper::MediaKind::Video){
+            const auto linked=workshop.projects.find(pref.wallpaperId);
+            const bool video=entry?entry->item.kind==lume::wallpaper::MediaKind::Video:
+                linked!=workshop.projects.end()&&linked->second.Video();
+            if(shouldPause&&pausedSince&&now-pausedSince>=Interval(ParkAfterMs)&&video){
                 // The Windows sign-in still remains in place. Reclaim the GPU,
                 // decoder and process during long display-off/locked periods;
                 // the saved preference is deliberately left untouched.
@@ -947,8 +1788,7 @@ struct WallpaperSession::Impl {
             // exposes the static wallpaper on every return or taskbar switch.
             // Power/display notifications still request fresh GPU resources,
             // and EnsurePlayback below recovers a stalled or failed player.
-            if(pendingGpuRefresh.count(pref.display)&&!shouldPause&&entry&&
-                entry->item.kind==lume::wallpaper::MediaKind::Video&&controller->IsRunning(pref.display)){
+            if(pendingGpuRefresh.count(pref.display)&&!shouldPause&&video&&controller->IsRunning(pref.display)){
                 const auto previous=lastPlayerRebuildAt.find(pref.display);
                 const auto builtGeneration=lastPlayerGpuGeneration.find(pref.display);
                 if(previous!=lastPlayerRebuildAt.end()&&now-previous->second<ResumeCoalesceMs&&
@@ -1027,6 +1867,27 @@ struct WallpaperSession::Impl {
                     changed=true;continue;
                 }
             }
+        }
+        if(!options.verification&&scheduleEnabled&&!schedule.empty()){
+            SYSTEMTIME local{};GetLocalTime(&local);
+            const std::string minute=std::string(1,static_cast<char>('0'+local.wHour/10))+
+                static_cast<char>('0'+local.wHour%10)+":"+static_cast<char>('0'+local.wMinute/10)+
+                static_cast<char>('0'+local.wMinute%10);
+            const ScheduleEntry* active=nullptr;
+            for(const auto& entry:schedule)if(entry.time<=minute)active=&entry;
+            if(!active)active=&schedule.back();
+            const auto key=active->time+"|"+active->id;
+            if(key!=lastScheduleKey){
+                lastScheduleKey=key;
+                ApplyScheduleEntry(*active);
+                changed=true;
+            }
+        }
+        if(!options.verification&&playlistEnabled&&!playlist.empty()&&
+            (playlistIndex<0||(playlist.size()>1&&PlaylistRemaining(now)==0))){
+            StepPlaylist();
+            if(playlistSettings.mode=="daily")SavePlaylist();
+            changed=true;
         }
         UpdateResourceMonitor();
         Heartbeat();
@@ -1163,6 +2024,14 @@ struct WallpaperSession::Impl {
         if(!loaded.ok){error=loaded.error;writable=false;loadStatus="failed";}
         const auto config=preferencesStore.Load(SettingsPath());
         preferences=config.value;writable=writable&&config.writable;
+        LoadSchedule();
+        LoadPlaylist();
+        LoadSavedPlaylists();
+        if(!options.verification) {
+            MSG startupMessage{};
+            PeekMessageW(&startupMessage,nullptr,0,0,PM_NOREMOVE);
+        }
+        RefreshSavedPlaylists();
         loadStatus=writable?(library.Recovered()?"recovered":config.status):"failed";
         // Playback first: the saved wallpaper needs only the local library. The
         // online catalog cache (megabytes of JSON) is for the manager page.
@@ -1174,6 +2043,9 @@ struct WallpaperSession::Impl {
             preferences.displays.clear();
             retryAfter.clear();
         }
+        if((scheduleEnabled&&!schedule.empty())||(playlistEnabled&&!playlist.empty())||
+            (playWallpaper&&std::any_of(preferences.displays.begin(),preferences.displays.end(),
+            [](const auto& pref){return pref.wallpaperId.rfind("we-",0)==0;})))RefreshWorkshop();
         if(playWallpaper) for(const auto& pref:preferences.displays) {
             if(stopping)break;
             if(std::any_of(displays.begin(),displays.end(),[&](const auto& d){return d.id==pref.display;})) {
@@ -1181,18 +2053,25 @@ struct WallpaperSession::Impl {
                 retryAfter[pref.display]=GetTickCount64()+(errors[pref.display]=="MPV_DESKTOP_NOT_READY"?DesktopRetryMs:5000);
             }
         }
-        const auto cached=catalogCache.Load();
-        if(cached.ok&&cached.found) {
-            catalog=catalogCache.Items();catalogStatus="ready";catalogError="WALLPAPER_CATALOG_CACHED";
-            imageCatalogKnown=catalogCache.HasImageCatalog();videoCatalogKnown=catalogCache.HasVideoCatalog();
-        }else if(!cached.ok)catalogError=cached.error;
         Publish();
         initializing=false;
         if(!work&&!NotificationPending())Publish();
         while(!stopping) {
-            const auto wait=preferences.displays.empty()?INFINITE:WaitingForDesktop()?static_cast<DWORD>(DesktopRetryMs):2000;
+            const bool scheduleActive=scheduleEnabled&&!schedule.empty();
+            const bool playlistActive=playlistEnabled&&!playlist.empty();
+            DWORD wait=(scheduleActive||playlistActive)?5000:(preferences.displays.empty()?INFINITE:WaitingForDesktop()?static_cast<DWORD>(DesktopRetryMs):2000);
+            if(!options.verification&&playlistActive&&playlist.size()>1&&playlistIndex>=0)
+                wait=std::min(wait,static_cast<DWORD>(PlaylistRemaining(GetTickCount64())));
             MsgWaitForMultipleObjects(1,&wake,FALSE,wait,QS_ALLINPUT);
-            MSG message{};while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+            MSG message{};
+            while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)) {
+                if(message.message==WM_HOTKEY) {
+                    const auto found=playlistHotkeys.find(static_cast<int>(message.wParam));
+                    if(found!=playlistHotkeys.end())ActivatePlaylist(found->second);
+                    continue;
+                }
+                TranslateMessage(&message);DispatchMessageW(&message);
+            }
             std::deque<Job> pending;
             {
                 std::lock_guard<std::mutex> lock(queueMutex);
@@ -1211,6 +2090,8 @@ struct WallpaperSession::Impl {
             // the final command finishes so Shell can reevaluate keep-alive.
             if(!stopping&&!pending.empty()&&!pendingCommands&&!work&&!NotificationPending())Publish();
         }
+        for(const auto& entry:playlistHotkeys)UnregisterHotKey(nullptr,entry.first);
+        playlistHotkeys.clear();
         cancel=true;if(network.joinable())network.join();
         for(auto id:controller->ActiveDisplays())controller->Stop(id);
         UpdateResourceMonitor();resourceMonitor.reset();
@@ -1285,7 +2166,7 @@ struct WallpaperSession::Impl {
             actor.join();
         }
         if(network.joinable())network.join();
-        media.Stop();work=false;pendingCommands=0;initializing=false;
+        workshopCovers.Stop();media.Stop();work=false;pendingCommands=0;initializing=false;
         if(power){UnregisterPowerSettingNotification(power);power=nullptr;}
         if(window){WTSUnRegisterSessionNotification(window);DestroyWindow(window);window=nullptr;}
         if(wake){CloseHandle(wake);wake=nullptr;}
@@ -1298,6 +2179,13 @@ WallpaperSession::WallpaperSession(HINSTANCE instance,WallpaperSessionOptions op
 WallpaperSession::~WallpaperSession(){Shutdown();}
 bool WallpaperSession::Restore(){return impl_->Restore();}
 bool WallpaperSession::SetBalancedMode(bool enabled){return impl_->SetBalancedMode(enabled);}
+void WallpaperSession::SetManagerOpen(bool open) {
+    {
+        std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
+        impl_->managerOpen=open;
+    }
+    if(!open)impl_->Complete([self=impl_.get()]{if(self->catalogChecked)self->Publish();});
+}
 void WallpaperSession::HandlePage(const ui::WallpaperPageCommand& command,HWND owner) {
     if(impl_->stopping)return;
     if(command.action==Action::Cancel){++impl_->importCancellation;impl_->cancel=true;}
@@ -1325,12 +2213,11 @@ std::wstring WallpaperSession::State()const{return impl_->Snapshot();}
 bool WallpaperSession::IsOfficialId(std::string_view id)const {
     if(!ui::ValidWallpaperId(id)||impl_->stopping)return false;
     std::lock_guard<std::mutex> lock(impl_->snapshotMutex);
-    for(const auto* key:{"catalog","library"}) {
-        const auto records=impl_->snapshot.find(key);
-        if(records==impl_->snapshot.end()||!records->is_array())continue;
-        for(const auto& item:*records)if(item.value("id",std::string{})==id&&
-            (std::string_view(key)=="catalog"||item.value("official",false)))return true;
-    }
+    const auto& items=impl_->publishedCatalog->items;
+    if(std::any_of(items.begin(),items.end(),[&](const auto& item){return item.id==id;}))return true;
+    const auto records=impl_->snapshot.find("library");
+    if(records!=impl_->snapshot.end()&&records->is_array())
+        for(const auto& item:*records)if(item.value("official",false)&&item.value("id",std::string{})==id)return true;
     return false;
 }
 std::wstring WallpaperSession::MediaDirectory()const {

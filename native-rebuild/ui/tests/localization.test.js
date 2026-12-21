@@ -57,13 +57,14 @@ function renderCases(state = initialState()) {
   return cases;
 }
 
-// 中文渲染基线：内页移除重复主开关，音乐卡片接通开关，图标卡片文案与默认值同步当前要求。
+// 中文渲染基线：内页移除重复主开关，音乐卡片接通开关，图标卡片文案与默认值同步当前要求；
+// 我的壁纸新增「创意工坊」筛选、工作坊栏与播放列表条，同步更新 toolbar / library 快照。
 const chineseBaseline = {
-  "home": "6cc6fe7f974db49b809b2d7fc26197a2c80e7900c7dee8ff1b729b49b2686488",
-  "toolbar": "2ae4730a5623e7f3d7db37e22545c304a05fac90a86f0b0be652388a38f8f496",
-  "catalog": "a1417cf25766cd2c5608f9a326fcd70b3abcbf80f0da24f7da83e13b015f42f5",
+  "home": "b8c12cbf65297fd98ca83335ff1215dc7cf503a48d3c0faccde75549603a9dac",
+  "toolbar": "41bfdb892646b633921fe4063ac7f9465e0d0ee72902c675862ff13d45670338",
+  "catalog": "d88de34f2ad6c65d3876623e1112cbedf44634d3a36da55a8f28d6922cf16dc2",
   "widgets": "b8a04903586c0fe748635ae2eed9fa5607fc15fbf44614f2d8849483064b7049",
-  "library": "370bde7cdf8853465370f4ab5d78059f7ecad158d78153d1fb28de9b7a2f2e42",
+  "library": "7257f12e5ff9fcede54d31026f2652f6bcc6e4db26da77d954fba166b4d4d6d7",
   "search": "0f499759efb157a665eb1b4da3e9b3c406dc713c017cd49411e53f85c19a74d6",
   "detail": "e7aa3f2e4af81c04d10a86c0f6465160b9ca2aca8ff37ed277f71aa4da91878b",
   "clock-settings": "d4f9eb23f4ce032ca5fbe183933d246e952489ea5e9745ff5cc4470b0560837e",

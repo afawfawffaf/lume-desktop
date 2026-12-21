@@ -7,6 +7,8 @@
 #include <objbase.h>
 #include <wincodec.h>
 #include <cwchar>
+#include <string>
+#include <appmodel.h>
 #include <string_view>
 
 namespace {
@@ -79,12 +81,42 @@ bool ResourceIcon(IWICImagingFactory* factory,const wchar_t* path,int index,Mess
         SUCCEEDED(factory->CreateBitmapFromHICON(icon.value,source.Put()))&&
         CopyPixels(factory,source.value,message);
 }
+// The EXE may have no resources or return a generic Shell icon. Let AppsFolder
+// select the registered package artwork at the requested size before trying it.
+struct PackageLookup {
+    const wchar_t* path;
+    std::wstring appId;
+};
+BOOL CALLBACK FindPackageWindow(HWND window, LPARAM data) {
+    auto& lookup=*reinterpret_cast<PackageLookup*>(data);
+    DWORD pid=0;
+    GetWindowThreadProcessId(window,&pid);
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if(!process)return TRUE;
+    wchar_t path[MaxPath],id[256];
+    DWORD size=static_cast<DWORD>(MaxPath);
+    UINT32 length=256;
+    const bool match=QueryFullProcessImageNameW(process,0,path,&size)&&
+        !_wcsicmp(path,lookup.path)&&GetApplicationUserModelId(process,&length,id)==ERROR_SUCCESS&&
+        wcschr(id,L'!');
+    CloseHandle(process);
+    if(match)lookup.appId=id;
+    return !match;
+}
 bool Extract(Message& message) {
     Com<IWICImagingFactory> factory;
     if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,
             IID_PPV_ARGS(factory.Put()))))return false;
-    if(ShellImage(factory.value,message.path,message))return true;
+
     const auto* extension=wcsrchr(message.path,L'.');
+    if(extension&&!_wcsicmp(extension,L".exe")&&
+       FindStringOrdinal(FIND_FROMSTART,message.path,-1,L"\\WindowsApps\\",-1,TRUE)>=0) {
+        PackageLookup lookup{message.path,{}};
+        EnumWindows(FindPackageWindow,reinterpret_cast<LPARAM>(&lookup));
+        if(!lookup.appId.empty()&&ShellImage(factory.value,
+            (L"shell:AppsFolder\\"+lookup.appId).c_str(),message))return true;
+    }
+    if(ShellImage(factory.value,message.path,message))return true;
     if(extension&&_wcsicmp(extension,L".lnk")==0) {
         Com<IShellLinkW> shortcut;Com<IPersistFile> file;
         if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,

@@ -7,6 +7,7 @@
 #include <winrt/base.h>
 #include <fstream>
 #include <string>
+#include <thread>
 #include <iostream>
 #include <vector>
 #include <objbase.h>
@@ -25,14 +26,53 @@ void Shot(RECT r,const wchar_t* path){
     DeleteObject(bmp);DeleteDC(dc);ReleaseDC(nullptr,screen);
 }
 int main(int argc,char** argv){
+    if(argc>1&&std::string(argv[1])=="sound"){
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        const auto state=control_center::Read({},false);
+        const auto details=control_center::ReadSoundDetails(state.output);
+        std::wcout<<L"audio="<<state.audioAvailable<<L" devices="<<state.outputs.size()
+                  <<L" sessions="<<details.sessions.size()<<L" spatial="<<details.spatial<<std::endl;
+        return state.audioAvailable&&!state.output.empty()?0:1;
+    }
     if(argc>1&&std::string(argv[1])=="net"){winrt::init_apartment(winrt::apartment_type::multi_threaded);
         std::cout<<"accent="<<std::hex<<control_center::AccentColor()<<std::dec<<std::endl;control_center::ScanNetworks();Sleep(3500);
         for(const auto& n:control_center::Networks())std::wcout<<L"net signal="<<n.signal<<L" secured="<<n.secured<<L" connected="<<n.connected<<L" known="<<n.known<<std::endl;
         for(const auto& d:control_center::PairedDevices())std::wcout<<L"device connected="<<d.connected<<std::endl;return 0;}
-    if(argc>1&&std::string(argv[1])=="tray"){POINT anchor{1400,1200};const bool ok=control_center::OpenTrayOverflow(anchor);Pump(600);
-        HWND o=FindWindowW(L"TopLevelWindowForOverflowXamlIsland",nullptr);RECT r{};GetWindowRect(o,&r);
-        std::cout<<"tray-open="<<ok<<" visible="<<IsWindowVisible(o)<<" rect="<<r.left<<","<<r.top<<","<<r.right<<","<<r.bottom<<" anchor=1400,1200"<<std::endl;
-        Shot({r.left-20,r.top-20,r.right+20,r.bottom+20},L"cc-tray.bmp");keybd_event(VK_ESCAPE,0,0,0);keybd_event(VK_ESCAPE,0,KEYEVENTF_KEYUP,0);return 0;}
+    if(argc>1&&std::string(argv[1])=="tray"){
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const LONG width=GetSystemMetrics(SM_CXSCREEN),height=GetSystemMetrics(SM_CYSCREEN);
+        const POINT anchor{width/2,height-180};
+        const HWND previous=GetForegroundWindow();
+        const auto popup=control_center::OpenTrayOverflow(anchor);
+        if(!popup)return 1;
+        std::thread watcher([=]{control_center::TrackTrayOverflow(popup,anchor);});
+        Pump(350);
+        RECT r{};
+        const auto aligned=[&]{
+            return IsWindowVisible(popup)&&GetWindowRect(popup,&r)&&
+                r.left+(r.right-r.left)/2==anchor.x&&r.bottom==anchor.y;
+        };
+        bool ok=aligned();
+        if(ok&&argc>2&&std::string(argv[2])=="reflow"){
+            const auto start=GetTickCount64();
+            ok=SetWindowPos(popup,nullptr,width-(r.right-r.left),height-(r.bottom-r.top),0,0,
+                            SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOZORDER)!=FALSE;
+            while(!aligned()&&GetTickCount64()-start<1000)Pump(5);
+            std::cout<<"realign-ms="<<GetTickCount64()-start<<std::endl;
+            Pump(200);
+        }
+        ok=aligned()&&ok;
+        std::cout<<"aligned="<<ok<<" rect="<<r.left<<","<<r.top<<","<<r.right<<","<<r.bottom
+                 <<" anchor="<<anchor.x<<","<<anchor.y<<std::endl;
+        if(ok)Shot({r.left-20,r.top-20,r.right+20,r.bottom+20},L"cc-tray.bmp");
+        if(GetForegroundWindow()==popup&&previous)SetForegroundWindow(previous);
+        // Focus restoration can be denied. Don't block the probe or send a
+        // global Escape keystroke to whichever app the user switched to.
+        Pump(150);
+        if(IsWindowVisible(popup))PostThreadMessageW(GetThreadId(watcher.native_handle()),WM_QUIT,0,0);
+        watcher.join();
+        return ok?0:1;
+    }
     const bool frosted=argc>1&&std::string(argv[1])=="frosted",none=argc>1&&std::string(argv[1])=="none";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     ControlCenterWindow::SetEnglish(false);

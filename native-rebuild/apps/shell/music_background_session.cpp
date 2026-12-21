@@ -573,7 +573,6 @@ struct MusicBackgroundSession::Impl {
             if (!restored) return false;
             Collect();
             if (!Activate()) loadResult = Result::Load;
-            if (visible) StartWorker();
             return true;
         } catch (...) { loadResult = Result::Load; return false; }
     }
@@ -581,6 +580,7 @@ struct MusicBackgroundSession::Impl {
     std::wstring HandlePage(const ui::MusicBackgroundCommand& command, HWND owner) {
         if (stopped) return command.action == Action::Catalog ?
             CatalogMessage(command.request, Result::Load) : Message(0, Result::Load);
+        if (!restored) Restore();
         if (command.action == Action::Snapshot) return State();
         if (!restored) return command.action == Action::Catalog ?
             CatalogMessage(command.request, loadResult) : Message(command.request, loadResult);
@@ -597,7 +597,11 @@ struct MusicBackgroundSession::Impl {
             CatalogMessage(command.request, Result::Busy) : Message(command.request, Result::Busy);
         if (command.action != Action::Catalog && command.revision != store_.revision())
             return Message(command.request, Result::Conflict);
-        if (command.action == Action::Clear) return Clear(command);
+        if (command.action == Action::Clear) {
+            // A restored asset needs the outgoing-lease expiry timer on clear.
+            if (!currentId.empty())try { StartWorker(); } catch (...) { return Message(command.request, Result::Load); }
+            return Clear(command);
+        }
         if (command.action != Action::Choose && command.action != Action::Select &&
             command.action != Action::Catalog) return Message(command.request, Result::Invalid);
         std::wstring selected;
@@ -638,6 +642,7 @@ struct MusicBackgroundSession::Impl {
 
     std::wstring MediaDirectory() const { return mediaDirectory.wstring(); }
 
+    bool Restored() const noexcept { return restored && !stopped; }
     bool HasWork() const noexcept { return !stopped && busy; }
 
     std::vector<std::wstring> Drain() {
@@ -747,9 +752,10 @@ struct MusicBackgroundSession::Impl {
                 deadline = Clock::time_point::max();
             }
             condition.notify_all();
-        } else if (restored) {
+        } else if (!restored) {
+            Restore();
+        } else {
             try {
-                StartWorker();
                 loadResult = Activate() ? Result::Ready : Result::Load;
             } catch (...) { loadResult = Result::Load; }
         }
@@ -1225,6 +1231,7 @@ MusicBackgroundSession::MusicBackgroundSession(MusicBackgroundSessionOptions opt
 MusicBackgroundSession::~MusicBackgroundSession() { Shutdown(); }
 
 bool MusicBackgroundSession::Restore() { return impl_->Restore(); }
+bool MusicBackgroundSession::Restored() const { return impl_->Restored(); }
 
 std::wstring MusicBackgroundSession::HandlePage(const ui::MusicBackgroundCommand& command, HWND owner) {
     return impl_->HandlePage(command, owner);

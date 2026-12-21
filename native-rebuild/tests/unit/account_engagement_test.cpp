@@ -186,11 +186,11 @@ int main() {
         "wallpaper stats never lock account login/profile operations");
     Expect(engagement()["canLike"] == true && engagement()["likes"] == 1 && engagement()["downloads"] == 2,
         "sidebar state has public counts and native account eligibility");
-    session.HandleWallpaper({ui::WallpaperAction::Like, "official-a", 0, 0, true});
+    session.HandleWallpaper({ui::WallpaperAction::Like, "official-a", {}, {}, {}, {}, {}, 0, 0, 0, 0, true});
     Until([&] { return engagement()["status"] == "ready" && !engagement()["busy"].get<bool>(); }, "like completes");
     Expect(engagement()["liked"] == true && engagement()["likes"] == 2, "like confirmed by server response");
     const auto queuedLikes = http->likeRequests.load();
-    session.HandleWallpaper({ui::WallpaperAction::Like, "another-wallpaper", 0, 0, true});
+    session.HandleWallpaper({ui::WallpaperAction::Like, "another-wallpaper", {}, {}, {}, {}, {}, 0, 0, 0, 0, true});
     Expect(http->likeRequests == queuedLikes, "like cannot target another selected wallpaper");
     http->holdStats = true; http->ignoreCancellation = true;
     const auto reads = http->statsRequests.load();
@@ -208,7 +208,7 @@ int main() {
             Expect(event["canLike"] == false && event["liked"] == false, "late member response cannot reappear");
     }
     const auto likesBeforeGuest = http->likeRequests.load();
-    session.HandleWallpaper({ui::WallpaperAction::Like, "official-c", 0, 0, true});
+    session.HandleWallpaper({ui::WallpaperAction::Like, "official-c", {}, {}, {}, {}, {}, 0, 0, 0, 0, true});
     Expect(http->likeRequests == likesBeforeGuest, "guest like has no HTTP side effect");
     session.HandleWallpaper({ui::WallpaperAction::EndStats});
     Expect(engagement()["status"] == "idle" && engagement()["id"] == "" && !session.HasWork(),

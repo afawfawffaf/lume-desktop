@@ -7,6 +7,8 @@ include(architecture_tests.cmake)
 include(shell_boundary_tests.cmake)
 lume_add_test(lume-control-center-worker-test control_center_worker_test.cpp
   LIBS lume-platform-windows TIMEOUT 15)
+lume_add_test(lume-tray-overflow-test tray_overflow_test.cpp
+  LIBS lume-control-center user32 TIMEOUT 10)
 lume_add_test(lume-control-center-native-test control_center_native_test.cpp
   LIBS lume-control-center lume-platform-windows TIMEOUT 30
   OUTPUT_DIR "${CMAKE_BINARY_DIR}" RUN_SERIAL)
