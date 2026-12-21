@@ -112,7 +112,16 @@ const std::wstring& DataRootWide() {
         // they stay in that user's own folder, never in the shared install folder.
         const auto chosen = ReadRegistry(DataValue);
         if (!chosen.empty() && Writable(chosen)) return chosen;
-        return LegacyDataRoot().wstring();
+        const auto legacy = LegacyDataRoot();
+        if (!legacy.empty() && Writable(legacy)) return legacy.wstring();
+        // A blocked per-user folder (for example %LOCALAPPDATA%\Lume occupied by a
+        // file) falls back to the program-side data folder instead of failing.
+        const auto module = ModuleFolder();
+        if (!module.empty()) {
+            const auto program = std::filesystem::path(module) / L"Data";
+            if (Writable(program)) return program.wstring();
+        }
+        return legacy.wstring();
     }();
     return root;
 }

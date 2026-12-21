@@ -138,10 +138,10 @@ int main(){
         const int calls=requests;session.HandlePage(PageCommand::WeatherFrostedGlass);Pump(30);
         Expect(session.Snapshot().window.frosted&&requests==calls,"material change retains weather backend and avoids fetch");
         block=true;session.HandlePage(PageCommand::WeatherRefresh);Pump(25);
-        const auto closePoint=MAKELPARAM(rect.right-MulDiv(16,static_cast<int>(dpi),96),MulDiv(14,static_cast<int>(dpi),96));
         const auto beforeClose=requests.load();const auto start=GetTickCount64();
-        SendMessageW(hwnd,WM_MOUSEMOVE,0,closePoint);
-        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,closePoint);SendMessageW(hwnd,WM_LBUTTONUP,0,closePoint);
+        // Desktop cards close from the context menu; WM_CLOSE drives the same
+        // WidgetAction::Close path without the removed header close control.
+        SendMessageW(hwnd,WM_CLOSE,0,0);
         Expect(GetTickCount64()-start<500&&!session.Running()&&!session.Handle()&&live==0&&!session.Reading().snapshot,"close cancels and joins in-flight work");
         Expect(requests==beforeClose,"header close hitbox is separate from refresh");
         Expect(!IsWindow(tip),"close releases tooltip and subclass");

@@ -1032,15 +1032,9 @@ set_tests_properties(lume-application-settings-fields-test PROPERTIES LABELS "ap
 # manually with `ctest --force -R <name>` or by starting its executable.
 # Remove a suite from this list when its underlying cause is fixed.
 set_tests_properties(
-  lume-dock-window-test
   lume-minimize-animation-runtime-test
-  lume-weather-session-test
   lume-calendar-todo-material-test
-  lume-native-calendar-window-test
   lume-native-material-test
   lume-desktop-music-library-test
-  lume-local-settings-file-store-test
-  lume-almanac-session-test
   lume-native-widget-desktop-level-test
-  lume-private-messages-test
   PROPERTIES LABELS "local-environment" DISABLED TRUE)

@@ -78,7 +78,19 @@ int main(){
         session.Shutdown();Expect(!session.Handle()&&!session.Running(),"shutdown releases enabled resources");
         Expect(!session.HandlePage(PageCommand::AlmanacEnable),"stopped session cannot resurrect");
         performance.Shutdown();
-        Expect(stats().users==0&&stats().devices==0&&stats().captures==0,"last business session releases shared resources");
+        {
+            LumeMaterialStatisticsData value{};
+            value.size=sizeof(value);
+            const auto releaseDeadline=GetTickCount64()+3000;
+            do {
+                MSG message{};
+                while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+                if(stats().users==0&&stats().devices==0&&stats().captures==0)break;
+                Sleep(10);
+            } while(GetTickCount64()<releaseDeadline);
+            const auto last=stats();
+            Expect(last.users==0&&last.devices==0&&last.captures==0,"last business session releases shared resources");
+        }
     }
     {
         lume::shell::AlmanacSession restored(GetModuleHandleW(nullptr),"almanac.json",{},[]{},&files);

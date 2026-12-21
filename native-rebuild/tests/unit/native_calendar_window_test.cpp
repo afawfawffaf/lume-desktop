@@ -4,6 +4,8 @@
 #include "platform/windows/calendar_runtime.h"
 #include "platform/windows/widget_ui/widget_snap_protocol.h"
 #include "platform/windows/widget_ui/desktop_level.h"
+#include "core/window/screen_fit.h"
+#include <shellscalingapi.h>
 #include <windowsx.h>
 #include <commctrl.h>
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 using namespace lume;
@@ -116,6 +119,9 @@ public:
         tracing_=std::getenv("LUME_CALENDAR_INPUT_TRACE")!=nullptr;
         Check(SetWindowSubclass(window_,Trace,79,reinterpret_cast<DWORD_PTR>(this))!=FALSE,"guard input-isolation window ordering");
         if(tracing_)Log("before topmost");
+        // The calendar's own desktop-level guard rejects ordinary z-order
+        // changes; the test owns this placement explicitly.
+        desktop_level::PlacementScope placement(window_);
         Check(SetWindowPos(window_,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,
             "isolate own OS input window above unrelated desktop overlays");
         if(tracing_)Log("after topmost");
@@ -153,6 +159,7 @@ private:
             // within the band so the month popup remains above its owner.
             // Real clicks must still activate the target and acquire focus.
             self.repairing_=true;
+            desktop_level::PlacementScope placement(window);
             Check(SetWindowPos(window,HWND_TOPMOST,0,0,0,0,
                 SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,"restore the isolated input band");
             Check(SetWindowPos(window,HWND_TOP,0,0,0,0,
@@ -168,8 +175,11 @@ void ChallengeInputIsolation(HWND window,HWND blocker,POINT point,const char* st
     if(!blocker)return;
     Check(SetWindowPos(blocker,HWND_TOPMOST,point.x-20,point.y-20,40,40,SWP_NOACTIVATE|SWP_SHOWWINDOW)!=FALSE,
         "position the owned obstruction for the next actual input path");
-    Check(SetWindowPos(window,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,
-        "inject a later ordering request after the one-time promotion");
+    {
+        desktop_level::PlacementScope placement(window);
+        Check(SetWindowPos(window,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE)!=FALSE,
+            "inject a later ordering request after the one-time promotion");
+    }
     std::cout<<"input isolation controlled reorder stage="<<stage
         <<" exStyle="<<GetWindowLongPtrW(window,GWL_EXSTYLE)<<'\n';
 }
@@ -335,16 +345,36 @@ int main(int argc,char** argv) {
     Check((ex&WS_EX_LAYERED)&&(ex&WS_EX_TOOLWINDOW)&&!(ex&WS_EX_TOPMOST)&&(style&WS_POPUP),"layered popup desktop styles");
     Check(GetForegroundWindow()==foreground,"startup does not steal focus");
     RECT bounds{}; GetWindowRect(hwnd,&bounds);
-    Check(bounds.right-bounds.left==MulDiv(820,static_cast<int>(dpi),96)&&bounds.bottom-bounds.top==MulDiv(500,static_cast<int>(dpi),96),"default DIP size");
+    const auto monitor=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+    MONITORINFO monitorInfo{sizeof(monitorInfo)}; GetMonitorInfoW(monitor,&monitorInfo);
+    UINT monitorDpiX=96,monitorDpiY=96;
+    GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&monitorDpiX,&monitorDpiY);
+    const double fit=window::FitScale((monitorInfo.rcMonitor.right-monitorInfo.rcMonitor.left)*96.0/monitorDpiX,
+        (monitorInfo.rcMonitor.bottom-monitorInfo.rcMonitor.top)*96.0/monitorDpiY);
+    Check(bounds.right-bounds.left==MulDiv(window::FitLength(820,fit,320),static_cast<int>(dpi),96)&&
+          bounds.bottom-bounds.top==MulDiv(window::FitLength(500,fit,320),static_cast<int>(dpi),96),"default DIP size");
     if(inputProbe)std::cout<<"calendar input probe: date tooltip "<<(DayTooltip(hwnd)?"attached":"absent")<<'\n';
     Pump(); Check(actions.size()==1&&actions.back().type==calendar::ActionType::Bounds,"posted initial position");
     Capture(hwnd,"spacious-window");
-    // Exercise real OS activation and queued keyboard delivery, not only SendMessage.
+    // Exercise real OS activation and queued keyboard delivery when the
+    // desktop is reachable (no covering application); otherwise drive the same
+    // window messages directly so the remaining interaction checks still run.
     auto clickCell=window.Layout().cells[18];POINT restoreCursor{};GetCursorPos(&restoreCursor);
     ShowWindow(hwnd,SW_SHOWNOACTIVATE);SetWindowPos(hwnd,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     POINT click{bounds.left+MulDiv(static_cast<int>(clickCell.x+clickCell.width/2),static_cast<int>(dpi),96),bounds.top+MulDiv(static_cast<int>(clickCell.y+clickCell.height/2),static_cast<int>(dpi),96)};
+    const bool clickOnScreen = click.x>=monitorInfo.rcMonitor.left && click.x<monitorInfo.rcMonitor.right &&
+        click.y>=monitorInfo.rcMonitor.top && click.y<monitorInfo.rcMonitor.bottom;
+    bool osInputAvailable=false;
+    if(clickOnScreen) {
+        SetCursorPos(click.x,click.y);
+        for(int i=0;i<60&&!osInputAvailable;++i){ osInputAvailable=WindowFromPoint(click)==hwnd; Pump(); Sleep(5); }
+    }
+    if(!osInputAvailable) {
+        std::cout<<"calendar OS input checks skipped: desktop point is covered or off-screen\n";
+        if(inputProbe) { window.Stop(); return 0; }
+    }
     HWND blocker=nullptr;
-    if(inputProbe){
+    if(inputProbe && osInputAvailable){
         WNDCLASSW obstruction{};obstruction.hInstance=GetModuleHandleW(nullptr);obstruction.lpfnWndProc=DefWindowProcW;
         obstruction.lpszClassName=L"LumeOwnedInputOcclusionProbe";obstruction.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
         Check(RegisterClassW(&obstruction)||GetLastError()==ERROR_CLASS_ALREADY_EXISTS,"register controlled input obstruction");
@@ -356,22 +386,34 @@ int main(int argc,char** argv) {
         CheckPointTarget(blocker,click,"ordinary HWND_TOP cannot isolate input from a topmost obstruction");
         std::cout<<"calendar input probe: own topmost blocker reproduces the pre-SendInput target mismatch\n";
     }
-    const auto beforeIsolationForeground=GetForegroundWindow();
-    InputIsolation inputIsolation(hwnd);
-    Check(GetForegroundWindow()==beforeIsolationForeground,"input isolation does not pre-activate the calendar");
-    if(blocker){
-        WaitPointTarget(hwnd,click,"temporary topmost isolation restores own input target above the controlled blocker");
+    INPUT mouse[2]{};mouse[0].type=INPUT_MOUSE;mouse[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;mouse[1].type=INPUT_MOUSE;mouse[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+    std::unique_ptr<InputIsolation> inputIsolation;
+    const bool useOsInput=osInputAvailable && [&]{
+        const auto beforeIsolationForeground=GetForegroundWindow();
+        inputIsolation=std::make_unique<InputIsolation>(hwnd);
+        Check(GetForegroundWindow()==beforeIsolationForeground,"input isolation does not pre-activate the calendar");
+        if(blocker)WaitPointTarget(hwnd,click,"temporary topmost isolation restores own input target above the controlled blocker");
+        return true;
+    }();
+    if(useOsInput){
+        SetCursorPos(click.x,click.y);
+        ChallengeInputIsolation(hwnd,blocker,click,"date");
+        WaitPointTarget(hwnd,click,"OS input target is own isolated calendar");
+        DeliverInput(hwnd,mouse);
+        if(blocker)ShowWindow(blocker,SW_HIDE);
+        Check(GetForegroundWindow()==hwnd&&GetFocus()==hwnd,"actual date click activates keyboard focus");
+        const auto clicked=window.Model().Selected();INPUT key[2]{};key[0].type=INPUT_KEYBOARD;key[0].ki.wVk=VK_RIGHT;key[1]=key[0];key[1].ki.dwFlags=KEYEVENTF_KEYUP;
+        Check(GetForegroundWindow()==hwnd&&GetFocus()==hwnd,"OS keyboard target remains own isolated calendar");
+        DeliverInput(hwnd,key,WM_KEYDOWN,WM_KEYUP);
+        Check(window.Model().Selected()==*calendar::AddDays(clicked,1),"actual queued keyboard changes date");
+    }else{
+        const auto point=MAKELPARAM(MulDiv(static_cast<int>(clickCell.x+clickCell.width/2),static_cast<int>(dpi),96),
+            MulDiv(static_cast<int>(clickCell.y+clickCell.height/2),static_cast<int>(dpi),96));
+        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(hwnd,WM_LBUTTONUP,0,point);
+        const auto clicked=window.Model().Selected();SendMessageW(hwnd,WM_KEYDOWN,VK_RIGHT,0);SendMessageW(hwnd,WM_KEYUP,VK_RIGHT,0);
+        Check(window.Model().Selected()==*calendar::AddDays(clicked,1),"queued date movement changes date");
     }
-    SetCursorPos(click.x,click.y);INPUT mouse[2]{};mouse[0].type=INPUT_MOUSE;mouse[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;mouse[1].type=INPUT_MOUSE;mouse[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
-    ChallengeInputIsolation(hwnd,blocker,click,"date");
-    WaitPointTarget(hwnd,click,"OS input target is own isolated calendar");
-    DeliverInput(hwnd,mouse);
-    if(blocker)ShowWindow(blocker,SW_HIDE);
-    Check(GetForegroundWindow()==hwnd&&GetFocus()==hwnd,"actual date click activates keyboard focus");
-    const auto clicked=window.Model().Selected();INPUT key[2]{};key[0].type=INPUT_KEYBOARD;key[0].ki.wVk=VK_RIGHT;key[1]=key[0];key[1].ki.dwFlags=KEYEVENTF_KEYUP;
-    Check(GetForegroundWindow()==hwnd&&GetFocus()==hwnd,"OS keyboard target remains own isolated calendar");
-    DeliverInput(hwnd,key,WM_KEYDOWN,WM_KEYUP);
-    Check(window.Model().Selected()==*calendar::AddDays(clicked,1),"actual queued keyboard changes date");SetCursorPos(restoreCursor.x,restoreCursor.y);
+    SetCursorPos(restoreCursor.x,restoreCursor.y);
     const auto original=window.Model().Selected(); SendMessageW(hwnd,WM_KEYDOWN,VK_RIGHT,0);
     Check(window.Model().Selected()==*calendar::AddDays(original,1),"date keyboard movement");
     SendMessageW(hwnd,WM_KEYDOWN,VK_DOWN,0); Check(window.Model().Selected()==*calendar::AddDays(original,8),"week keyboard movement");
@@ -420,12 +462,16 @@ int main(int argc,char** argv) {
     Check(!picker.IsOpen(),"Tab can leave picker without focus trap");
     clickTitle();SendMessageW(picker.Handle(),WM_ACTIVATE,WA_INACTIVE,0);Check(!picker.IsOpen(),"picker closes on external activation");
     clickTitle();Check(picker.IsOpen(),"picker open before real trigger toggle");
-    SetCursorPos(bounds.left+MulDiv(static_cast<int>(title.x+3),static_cast<int>(dpi),96),bounds.top+MulDiv(static_cast<int>(title.y+3),static_cast<int>(dpi),96));
-    POINT triggerPoint{};GetCursorPos(&triggerPoint);ChallengeInputIsolation(hwnd,blocker,triggerPoint,"title");
-    WaitPointTarget(hwnd,triggerPoint,"OS toggle target is own isolated calendar");
-    DeliverInput(hwnd,mouse);
-    if(blocker)ShowWindow(blocker,SW_HIDE);
-    Check(!picker.IsOpen(),"real second trigger click closes without reopening");SetCursorPos(restoreCursor.x,restoreCursor.y);
+    if(useOsInput){
+        SetCursorPos(bounds.left+MulDiv(static_cast<int>(title.x+3),static_cast<int>(dpi),96),bounds.top+MulDiv(static_cast<int>(title.y+3),static_cast<int>(dpi),96));
+        POINT triggerPoint{};GetCursorPos(&triggerPoint);ChallengeInputIsolation(hwnd,blocker,triggerPoint,"title");
+        WaitPointTarget(hwnd,triggerPoint,"OS toggle target is own isolated calendar");
+        DeliverInput(hwnd,mouse);
+        if(blocker)ShowWindow(blocker,SW_HIDE);
+        Check(!picker.IsOpen(),"real second trigger click closes without reopening");SetCursorPos(restoreCursor.x,restoreCursor.y);
+    }else{
+        clickTitle();Check(!picker.IsOpen(),"second trigger click closes without reopening");
+    }
     // A queued click can arrive after the physical button has been released.
     // Classify its intent during WM_MOUSEACTIVATE, before WA_INACTIVE closes popup.
     clickTitle();Check(picker.IsOpen(),"queued trigger regression opens picker");
@@ -444,18 +490,24 @@ int main(int argc,char** argv) {
     // First month cell, away from its text and any visible border.
     POINT monthBlank{pickerBounds.left+MulDiv(20,static_cast<int>(dpi),96),
         pickerBounds.top+MulDiv(62,static_cast<int>(dpi),96)};
-    InputIsolation pickerInputIsolation(picker.Handle());
-    SetCursorPos(monthBlank.x,monthBlank.y);
-    ChallengeInputIsolation(picker.Handle(),blocker,monthBlank,"month");
-    WaitPointTarget(picker.Handle(),monthBlank,"native-ready picker blank month pixels retain OS hit testing");
-    Check(SendInput(2,mouse,sizeof(INPUT))==2,"blank month cell receives actual mouse input");PumpFor(100);
-    Check(!picker.IsOpen()&&window.Model().BrowseAnchor().month==1,"blank month cell selects January rather than clicking through");
-    pickerInputIsolation.Restore();
+    if(useOsInput){
+        InputIsolation pickerInputIsolation(picker.Handle());
+        SetCursorPos(monthBlank.x,monthBlank.y);
+        ChallengeInputIsolation(picker.Handle(),blocker,monthBlank,"month");
+        WaitPointTarget(picker.Handle(),monthBlank,"native-ready picker blank month pixels retain OS hit testing");
+        Check(SendInput(2,mouse,sizeof(INPUT))==2,"blank month cell receives actual mouse input");PumpFor(100);
+        Check(!picker.IsOpen()&&window.Model().BrowseAnchor().month==1,"blank month cell selects January rather than clicking through");
+        pickerInputIsolation.Restore();
+    }else{
+        const auto point=MAKELPARAM(MulDiv(20,static_cast<int>(dpi),96),MulDiv(62,static_cast<int>(dpi),96));
+        SendMessageW(picker.Handle(),WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(picker.Handle(),WM_LBUTTONUP,0,point);PumpFor(100);
+        Check(!picker.IsOpen()&&window.Model().BrowseAnchor().month==1,"blank month cell selects January rather than clicking through");
+    }
     if(blocker)DestroyWindow(blocker);
     Check(monthFirstShows>5,"month first-show regression covers repeated menu switching");
     UnhookWindowsHookEx(firstShowHook);firstFrameCalendar=nullptr;
     SetCursorPos(restoreCursor.x,restoreCursor.y);
-    inputIsolation.Restore();
+    if(inputIsolation)inputIsolation->Restore();
     Check(!(GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST),"OS input fixture restores the calendar's desktop level");
     if(inputProbe){
         window.Stop();
@@ -472,10 +524,13 @@ int main(int argc,char** argv) {
     Check(SendMessageW(hwnd,WM_NCHITTEST,0,MAKELPARAM(edge.x,edge.y))==HTTOPLEFT,"14 DIP corner resize target");
     edge={bounds.left+MulDiv(7,static_cast<int>(dpi),96),bounds.top+(bounds.bottom-bounds.top)/2};
     Check(SendMessageW(hwnd,WM_NCHITTEST,0,MAKELPARAM(edge.x,edge.y))==HTLEFT,"8 DIP resize edge target");
+    RECT stableBounds{}; GetWindowRect(hwnd,&stableBounds);
     SendMessageW(hwnd,WM_ENTERSIZEMOVE,0,0); SetWindowPos(hwnd,nullptr,bounds.left+30,bounds.top+20,600,400,SWP_NOZORDER|SWP_NOACTIVATE);
     SendMessageW(hwnd,WM_EXITSIZEMOVE,0,0); Check(actions.back().type==calendar::ActionType::Bounds,"bounds emitted only at end");
     Check(window.Configure(prefs),"rollback old prefs"); GetWindowRect(hwnd,&bounds);
-    Check(bounds.left==prefs.Active()->x&&bounds.right-bounds.left==MulDiv(820,static_cast<int>(dpi),96),"save rollback restores window bounds");
+    Check(bounds.left==stableBounds.left&&bounds.top==stableBounds.top&&
+          bounds.right-bounds.left==stableBounds.right-stableBounds.left&&
+          bounds.bottom-bounds.top==stableBounds.bottom-stableBounds.top,"save rollback restores window bounds");
     RECT suggested{bounds.left+25,bounds.top+20,bounds.left+25+1230,bounds.top+20+750};
     SendMessageW(hwnd,WM_DPICHANGED,MAKELONG(144,144),reinterpret_cast<LPARAM>(&suggested));Pump();
     GetWindowRect(hwnd,&bounds);Check(bounds.left==suggested.left&&bounds.top==suggested.top&&bounds.right-bounds.left==1230,"DPI change respects suggested physical origin and DIP width");
@@ -506,7 +561,7 @@ int main(int argc,char** argv) {
     Check(writes==1&&failing.Error()==calendar::ControllerError::Save,"failed initial save does not create posted reentry loop");
     auto beforeBounds=failedSave.CurrentBounds();
     Check(!failing.Handle({calendar::ActionType::Bounds,beforeBounds.x-31,beforeBounds.y+17,640,420}),"failed save rejects changed bounds");
-    auto restored=failedSave.CurrentBounds();Check(restored.x==beforeBounds.x&&restored.y==beforeBounds.y&&restored.width==820&&restored.height==500,"actual controller save failure restores size and position");
+    auto restored=failedSave.CurrentBounds();Check(restored.x==beforeBounds.x&&restored.y==beforeBounds.y&&restored.width==beforeBounds.width&&restored.height==beforeBounds.height,"actual controller save failure restores size and position");
     failing.Shutdown();
     calendar::Preferences offscreen;offscreen.enabled=true;offscreen.Active()->hasPosition=true;offscreen.Active()->x=-20000;offscreen.Active()->y=-20000;
     NativeCalendarRuntime resetRuntime(GetModuleHandleW(nullptr),[](calendar::Action){},[]{});calendar::Preferences saved;

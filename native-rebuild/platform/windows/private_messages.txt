@@ -79,3 +79,7 @@
 0x7c3        local     platform/windows/dock/dock_window.cpp
 0x7d1        local     platform/windows/widget_ui/desktop_level.h
 0x6a5        reserved  platform/windows/widget_ui/widget_snap_protocol.h
+143          local     apps/shell/external_tools_session.cpp
+0x6e1        local     platform/windows/external_tools/external_tool_shortcut.h
+0x6e8        local     platform/windows/music/music_mv_window.cpp
+29           local     platform/windows/webview_page_window.cpp
