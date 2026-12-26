@@ -74,7 +74,7 @@ test('Dock running-area switch uses the real page, acknowledgement and saved sta
           language==='en'?'Show running apps in the Dock':'在 Dock 中显示正在运行的应用');
         const order=await page.locator('[data-settings-scope="dock"] .settings-body').evaluate(body=>
           [...body.children].map(row=>row.querySelector('[data-action]')?.dataset.action).filter(Boolean));
-        assert.deepEqual(order,['dock-reflection','dock-show-running','dock-reset']);
+        assert.deepEqual(order,['dock-reflection','dock-show-running','dock-summon-enabled','dock-summon-clear','dock-reset']);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
         const geometry=await toggle.evaluate(button=>{
           const row=button.closest('.setting-row'),previous=row.previousElementSibling;

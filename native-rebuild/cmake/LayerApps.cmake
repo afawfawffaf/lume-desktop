@@ -103,3 +103,8 @@ add_custom_target(lume-lx-sync-assets ALL
     -DLX_CACHE=${CMAKE_CURRENT_SOURCE_DIR}/../build-artifacts/dependencies/lx-python
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageLxSync.cmake)
 add_dependencies(LumeShell lume-lx-sync-assets)
+
+# Installer and local staging need the shipping binaries, not the test executables.
+add_custom_target(lume-release-products)
+add_dependencies(lume-release-products LumeShell LumeLauncher LumeMusicHost LumeIconHost
+  LumeSetupShutdown lume-mpv-stream lume-minimize-animation-payload)

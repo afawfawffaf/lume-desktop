@@ -73,7 +73,7 @@ test('LX picker repeats, selects lyric-only mode, and reports partial results sa
     assert.equal(await download.locator('h2').innerText(),'下载 LX 歌单音频');
     assert.equal(await download.locator('button[type="submit"]').innerText(),'开始下载音频');
     await download.locator('button[type="submit"]').click();
-    assert.deepEqual(await page.evaluate(()=>commands.at(-1)),{action:'sync-lx-list',id:'default'});
+    assert.deepEqual(await page.evaluate(()=>commands.at(-1)),{action:'sync-lx-list',id:'default',quality:'auto',checkLibrary:true});
     await page.locator('[data-music-action="choose-lx-folder"]').click();
     assert.deepEqual(await page.evaluate(()=>commands.at(-1)),{action:'choose-lx-folder'});
     await page.evaluate(()=>owner.dispose());

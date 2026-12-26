@@ -318,7 +318,7 @@ function trackTable(state, tracks, query='', {queue=false,rail=false,library={},
       const local=!queue&&localTrack(track);
       const liked=musicTrackLiked(library,track.id);
       const locked=online?musicMembershipBlocked(library,track.membershipBadge):'';
-      const versions=local && track.versions;
+      const versions=local && Array.isArray(track.versions) ? track.versions : null;
       const expanded=versions && track.id===openVersions;
       const current=state.current?.id===track.id||versions?.some(item=>item.id===state.current?.id);
       const versionButton=versions?`<button id="toggle-${track.id}" class="MusicVersionCount" type="button"

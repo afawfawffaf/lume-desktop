@@ -665,7 +665,7 @@ struct DockSession::Impl {
         SetTimer(helper, PollTimer, 3000, nullptr);
         return true;
     }
-    void DestroyHelper() {
+    void DestroyHelper(bool keepIcons = false) {
         if (summonHotkeyRegistered && helper) UnregisterHotKey(helper, SummonHotkeyId);
         summonHotkeyRegistered = false;
         EndSummon();
@@ -673,7 +673,11 @@ struct DockSession::Impl {
         pendingEdgeSummon.reset();
         if (hook) { UnhookWinEvent(hook); hook = nullptr; }
         if (minimizeHook) { UnhookWinEvent(minimizeHook); minimizeHook = nullptr; }
-        icons.Stop();
+        // Turning the Dock off must release workers, hooks and windows, but
+        // completed icons remain useful for its next first paint. A full
+        // shutdown still clears the cache.
+        if (keepIcons) icons.Suspend();
+        else icons.Stop();
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
@@ -737,7 +741,7 @@ struct DockSession::Impl {
             launchpad.Stop();
             collectionPopup.Stop();
             dock.Stop();
-            DestroyHelper();
+            DestroyHelper(true);
             items.clear();
             return true;
         }

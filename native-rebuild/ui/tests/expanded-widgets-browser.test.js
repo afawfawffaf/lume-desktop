@@ -54,7 +54,7 @@ test('expanded widgets and static styles preserve ordering, acknowledgements and
         await page.addInitScript(fixture,{language});await page.goto(harness.origin);
         const picker=page.locator('[data-island-expanded-picker]');await picker.waitFor({state:'visible'});
         await page.evaluate(()=>document.fonts.ready);
-        await page.waitForFunction(()=>[...document.querySelectorAll('.island-expanded-icon')].every(image=>image.complete&&image.naturalWidth===256));
+        await page.waitForFunction(()=>[...document.querySelectorAll('.island-expanded-icon')].every(image=>image.complete&&image.naturalWidth===(image.src.endsWith('.svg')?32:256)));
         assert.equal(await page.locator('[data-island-native-preview],[data-island-preview-mode],[data-island-compact-widget]').count(),0);
         assert.deepEqual(await page.locator('.settings-side-nav [data-tab]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tab)),['home','todo','notifications','settings','details']);
         assert.deepEqual(await page.locator('[data-island-style-widget]').evaluateAll(nodes=>nodes.map(node=>node.dataset.islandStyleWidget)),['music','calendar-weather','todos','clock','system']);
@@ -119,14 +119,14 @@ test('expanded widgets and static styles preserve ordering, acknowledgements and
         }),{margin:'24px',padding:'24px',transform:'none'},'cards move upward by reducing positive section spacing');
         const choose=id=>picker.locator(`[data-island-expanded-toggle="${id}"]`);
         const music=choose(0),calendar=choose(1),clock=choose(5),todos=choose(4),performance=choose(3);
-        assert.deepEqual(await picker.locator('[data-island-expanded-chip]').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.islandExpandedChip))),[0,1,4,5,3]);
-        assert.equal(await picker.locator('[role="switch"]').count(),5);
+        assert.deepEqual(await picker.locator('[data-island-expanded-chip]').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.islandExpandedChip))),[0,1,4,5,3,6]);
+        assert.equal(await picker.locator('[role="switch"]').count(),6);
         const toggle=async(widget,failed=false)=>{await widget.locator('.island-widget-enable').click();await page.evaluate(failed=>window.expandedFixture.reply(failed),failed);};
         await toggle(calendar,true);assert.equal(await calendar.getAttribute('aria-checked'),'false');await toggle(calendar);
         const moveEarlier=picker.locator('[data-island-expanded-move="1"][data-direction="-1"]');
         await moveEarlier.focus();await moveEarlier.press('Enter');await page.evaluate(()=>window.expandedFixture.reply());
         assert.equal(await page.evaluate(()=>window.expandedFixture.current()),encodeExpandedLayout([1,0]));
-        await clock.locator('.island-widget-enable').click();assert.equal(await picker.locator('[role="switch"][aria-disabled="true"]').count(),5);
+        await clock.locator('.island-widget-enable').click();assert.equal(await picker.locator('[role="switch"][aria-disabled="true"]').count(),6);
         const pendingLayouts=await page.evaluate(()=>window.expandedFixture.commands.length);await clock.click({force:true});
         assert.equal(await page.evaluate(()=>window.expandedFixture.commands.length),pendingLayouts);
         await page.evaluate(()=>window.expandedFixture.reply());
@@ -155,7 +155,7 @@ test('expanded widgets and static styles preserve ordering, acknowledgements and
         await page.screenshot({path:path.join(output,`${width}-${language}-reminder-icons.png`)});
         await page.locator('[data-tab="home"]').click();assert.equal(await progress.getAttribute('aria-pressed'),'true');
         assert.equal(await picker.locator('[role="switch"][aria-checked="true"]').count(),5);
-        assert.deepEqual(await picker.locator('[data-island-expanded-chip]').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.islandExpandedChip))),[1,5,4,0,3]);
+        assert.deepEqual(await picker.locator('[data-island-expanded-chip]').evaluateAll(nodes=>nodes.map(node=>Number(node.dataset.islandExpandedChip))),[1,5,4,0,3,6]);
         await waitImages();await page.evaluate(()=>document.activeElement.blur());await page.waitForTimeout(230);
         await page.screenshot({path:path.join(output,`${width}-${language}-clock-styles.png`),animations:'disabled'});
         await page.locator('[data-island-styles]').screenshot({path:path.join(output,`${width}-${language}-clock-cards.png`),animations:'disabled'});

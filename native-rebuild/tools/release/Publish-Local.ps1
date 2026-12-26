@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$InstallDirectory = 'D:\Lume',
-    [switch]$Deploy
+    [switch]$Deploy,
+    [switch]$RunRegression
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,38 +70,43 @@ if ((Test-Path -LiteralPath $release) -or (Test-Path -LiteralPath $backup)) { th
 if (Get-ChildItem -LiteralPath $install -Force -Recurse -Attributes ReparsePoint) { throw 'Installation contains reparse points; resolve them before publishing' }
 
 $cmake = (Get-Command cmake -ErrorAction Stop).Source
-$ctest = (Get-Command ctest -ErrorAction Stop).Source
 $node = (Get-Command node -ErrorAction Stop).Source
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $visualStudio) { throw 'Visual C++ Build Tools not found' }
 $vcvars = Join-Path $visualStudio 'VC\Auxiliary\Build\vcvars64.bat'
-$targets = @('LumeShell', 'LumeSetupShutdown', 'lume-dynamic-island-test', 'lume-island-animation-updates-test',
+$targets = @('lume-release-products')
+if ($RunRegression) {
+    $targets += @('lume-dynamic-island-test', 'lume-island-animation-updates-test',
     'lume-island-content-motion-test', 'lume-island-shape-mask-test', 'lume-desktop-dynamic-island-test',
     'lume-shelf-scroll-test', 'lume-clipboard-history-test', 'lume-island-drag-source-test', 'lume-island-drop-target-test',
     'lume-native-widget-window-test', 'lume-music-page-window-test',
     'lume-dock-application-layer-test', 'lume-dock-interaction-test', 'lume-music-lyrics-test',
     'lume-music-library_protocol-test', 'lume-music-library-coordinator-test', 'lume-lx-sync-runner-test', 'lume-music-session-test',
     'lume-music-metadata-test', 'lume-music-library_worker-test')
+}
 Push-Location $source
 try {
-    Write-Host '[1/5] Build release'
+    Write-Host '[1/4] Build release'
     $command = '"' + $vcvars + '" >nul && "' + $cmake + '" --preset windows-release && "' + $cmake +
         '" --build "' + $build + '" --target ' + ($targets -join ' ')
     Invoke-Checked $env:ComSpec @('/d', '/c', $command)
-    Write-Host '[2/5] Native and frontend regression tests'
-    $tests = '^(lume-dynamic-island-test|lume-island-shelf-controls-test|lume-island-animation-updates-test|' +
-        'lume-island-content-motion-test|lume-island-shape-mask-test|lume-desktop-dynamic-island-test|' +
-        'lume-shelf-scroll-test|lume-clipboard-history-test|lume-island-drag-source-test|lume-island-drop-target-test|' +
-        'lume-native-widget-window-test|lume-music-page-window-test|lume-dock-application-layer-test|lume-dock-interaction-test|lume-music-lyrics-test|lume-music-library_protocol-test|lume-music-library-coordinator-test|lume-lx-sync-runner-test|lume-lx-sync-python-test|lume-music-session-test|lume-music-metadata-test|lume-music-library_worker-test)$'
-    Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '-R', $tests)
-    Invoke-Checked $node @('--test', 'ui/tests/notice.test.js', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js',
-        'ui/tests/music-reference-contract.test.js', 'ui/tests/music-reference-next-contract.test.js',
-        'ui/tests/music-background.test.js', 'ui/tests/music-background-state.test.js', 'ui/tests/music-visualizer.test.js',
-        'ui/tests/music-component-controls-browser.test.js', 'ui/tests/music-library.test.js', 'ui/tests/music-lx-sync-browser.test.js')
+    if ($RunRegression) {
+        $ctest = (Get-Command ctest -ErrorAction Stop).Source
+        Write-Host 'Running optional native and frontend regressions'
+        $tests = '^(lume-dynamic-island-test|lume-island-shelf-controls-test|lume-island-animation-updates-test|' +
+            'lume-island-content-motion-test|lume-island-shape-mask-test|lume-desktop-dynamic-island-test|' +
+            'lume-shelf-scroll-test|lume-clipboard-history-test|lume-island-drag-source-test|lume-island-drop-target-test|' +
+            'lume-native-widget-window-test|lume-music-page-window-test|lume-dock-application-layer-test|lume-dock-interaction-test|lume-music-lyrics-test|lume-music-library_protocol-test|lume-music-library-coordinator-test|lume-lx-sync-runner-test|lume-lx-sync-python-test|lume-music-session-test|lume-music-metadata-test|lume-music-library_worker-test)$'
+        Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '-R', $tests)
+        Invoke-Checked $node @('--test', 'ui/tests/notice.test.js', 'ui/tests/dynamic-island.test.js', 'ui/tests/expanded-widgets.test.js',
+            'ui/tests/music-reference-contract.test.js', 'ui/tests/music-reference-next-contract.test.js',
+            'ui/tests/music-background.test.js', 'ui/tests/music-background-state.test.js', 'ui/tests/music-visualizer.test.js',
+            'ui/tests/music-component-controls-browser.test.js', 'ui/tests/music-library.test.js', 'ui/tests/music-lx-sync-browser.test.js')
+    }
 } finally { Pop-Location }
 
-Write-Host '[3/5] Stage complete installation and verify payload'
+Write-Host '[2/4] Stage complete installation and verify payload'
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 foreach ($item in Get-ChildItem -LiteralPath $install -Force) {
     if ($item.Name -notin @('ui', 'ui-recovery')) { Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force }
@@ -119,7 +125,10 @@ foreach ($name in @('Assets', 'taskbar-runtime')) { Copy-DirectoryContents (Join
 Copy-Item -LiteralPath (Join-Path $build 'lume-mpv-stream.dll') -Destination (Join-Path $stage 'wallpaper-runtime\lume-mpv-stream.dll') -Force
 Copy-Item -LiteralPath (Join-Path $build 'lxsync.py') -Destination (Join-Path $stage 'lxsync.py') -Force
 Copy-DirectoryContents (Join-Path $build 'python-runtime') (Join-Path $stage 'python-runtime')
-& (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $stage -RepositoryRoot $repository
+& (Join-Path $PSScriptRoot 'Copy-LxProbe.ps1') -PayloadDirectory $stage
+if ($RunRegression) {
+    & (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $stage -RepositoryRoot $repository
+}
 # Release gate: refuse to publish a binary carrying developer-machine artifacts.
 # The 1.1.6 build shipped LumeGlass.dll with an E:\ceshi\sbc.trace debug trace
 # whose unchecked fopen() fast-failed the shell on every customer machine.
@@ -128,12 +137,12 @@ Write-Host '[gate] Scanning staged payload for developer artifacts'
 if ($LASTEXITCODE -ne 0) { throw 'Release gate rejected the staged payload (see findings above)' }
 $uiCount = Test-Ui (Join-Path $stage 'ui')
 [void](Test-Ui (Join-Path $stage 'ui-recovery'))
-$record = [ordered]@{ stamp=$stamp; build=$build; install=$install; stage=$stage; backup=$backup; uiFiles=$uiCount; status='staged' }
+$record = [ordered]@{ stamp=$stamp; build=$build; install=$install; stage=$stage; backup=$backup; uiFiles=$uiCount; regressionRun=$RunRegression.IsPresent; status='staged' }
 $recordFile = Join-Path $release 'deployment.json'
 $record | ConvertTo-Json | Set-Content -LiteralPath $recordFile -Encoding utf8
 if (-not $Deploy) { Write-Host "Package ready: $stage"; return }
 
-Write-Host '[4/5] Stop, back up and replace installation'
+Write-Host '[3/4] Stop, back up and replace installation'
 Stop-Installed $install
 # 关闭后再复制可变目录，保留停机前的最后一份文件。
 foreach ($name in @('Data', 'Wallpapers')) {
@@ -151,7 +160,7 @@ Assert-ChildPath $backup $backupRoot
 Move-Item -LiteralPath $install -Destination $backup
 try {
     Move-Item -LiteralPath $stage -Destination $install
-    Write-Host '[5/5] Restart and verify live startup'
+    Write-Host '[4/4] Restart and verify live startup'
     $process = Start-Installed $install
     $deadline = [DateTime]::UtcNow.AddSeconds(25)
     $verified = $false

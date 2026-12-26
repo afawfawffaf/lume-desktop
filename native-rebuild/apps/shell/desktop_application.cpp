@@ -899,7 +899,7 @@ struct DesktopApplication::State {
         // the only frame it would ever have needed.
         {
             auto mvState=musicMv.State();
-            mvState.floating=musicPage.IsOpen() || musicMvWindow.IsOpen();
+            mvState.floating=musicPage.Floating() || musicMvWindow.IsOpen();
             StampTransport(mvState);
             const auto mvMessage=ui::EncodeMusicMvState(mvState);
             Post(mvMessage);
@@ -1586,7 +1586,7 @@ struct DesktopApplication::State {
             PushMusicMv();
         }
         else if(mvCommand.floatOff) {
-            if(musicPage.IsOpen())ToggleMusicPage();
+            if(musicPage.Floating())ToggleMusicPage();
             else if(musicMvWindow.IsOpen())SetMusicMvWindow(false);
             PushMusicMv();
         }
@@ -1660,7 +1660,7 @@ struct DesktopApplication::State {
         auto state=musicMv.State();
         // The floating window's existence is a shell fact; the pages only mirror
         // it, so it is stamped on here rather than living in the MV session.
-        state.floating=musicPage.IsOpen() || musicMvWindow.IsOpen();
+        state.floating=musicPage.Floating() || musicMvWindow.IsOpen();
         StampTransport(state);
         const auto message=ui::EncodeMusicMvState(state);
         if(message==musicMvSent)return;

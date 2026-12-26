@@ -531,8 +531,13 @@ void TestExistingFileIsNotAPlayer() {
     VerificationWindow window;
     Controller controller(files.executable.wstring(), window.handle);
     const auto display = Display();
-    Expect(!controller.Start(display, files.media.u8string()),
-           "an existing non-executable file must not report successful playback");
+    // Fail CreateProcess before Windows tries the legacy 16-bit loader and opens a modal dialog.
+    const HANDLE lock = CreateFileW(files.executable.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Expect(lock != INVALID_HANDLE_VALUE, "lock the non-player fixture exclusively");
+    const bool started = controller.Start(display, files.media.u8string());
+    CloseHandle(lock);
+    Expect(!started, "an existing non-executable file must not report successful playback");
     Expect(controller.LastError() == "MPV_PROCESS_START_FAILED", "invalid executable fails at process creation");
     Expect(!controller.Command(display, MpvCommand::Pause),
            "a failed startup must not leave a commandable player");

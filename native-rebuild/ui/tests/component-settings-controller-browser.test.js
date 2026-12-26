@@ -41,8 +41,8 @@ test('real app routes registered component pages, native feedback and repeated D
         assert.equal(await page.locator('#notice').evaluate(element=>element.hidden),false,
           'the same host error reaches the global surface after leaving settings');
         await page.clock.fastForward(10000);
-        assert.equal(await page.locator('#notice').evaluate(element=>element.hidden),false,
-          'error feedback is not auto dismissed');
+        assert.equal(await page.locator('#notice').evaluate(element=>element.hidden),true,
+          'global error feedback expires like other notices');
         await checkCardNotices(fixture,{scope:'weather'});
         assert.deepEqual(fixture.report.errors,[]);
         assert.deepEqual(fixture.report.consoleErrors,[]);

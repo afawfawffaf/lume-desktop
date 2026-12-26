@@ -33,7 +33,7 @@ test("local tracks remain playable in the signed-out view", () => {
   }
 });
 
-test("local sorting covers the whole library before paging", () => {
+test("local sorting covers the whole library without paging", () => {
   const tracks=Array.from({length:121},(_,index)=>({
     id:`local-${index}`,title:`歌曲 ${String(120-index).padStart(3,'0')}`,
     artist:`歌手 ${String(index%7).padStart(2,'0')}`,album:'',source:'',artwork:'',
@@ -44,9 +44,10 @@ test("local sorting covers the whole library before paging", () => {
   const first=musicPage(initialMusicState(),{view:{nav:'local',localSort:'title',localPage:0},library});
   const second=musicPage(initialMusicState(),{view:{nav:'local',localSort:'title',localPage:1},library});
   assert.match(first,/歌曲 000/);
-  assert.doesNotMatch(first,/歌曲 120/);
+  assert.ok(first.indexOf("歌曲 120")>first.indexOf("歌曲 000"));
   assert.match(second,/歌曲 120/);
-  assert.match(second,/第 2 \/ 2 页 · 共 121 首/);
+  assert.match(second,/<span>121<\/span> 首歌曲/);
+  assert.equal(second,first,"obsolete page index does not hide tracks");
   assert.equal(sortedLocalTracks(tracks,{localSort:'duration',localDesc:true})[0].duration,121);
   const custom=tracks.map(track=>track.id).reverse();
   assert.deepEqual(sortedLocalTracks(tracks,{localSort:'custom',localOrder:custom}).map(track=>track.id),custom);
@@ -59,7 +60,8 @@ test("local page is clamped when filtered results become shorter", () => {
     library:{signedIn:false,localTracks:tracks,localTotal:1,localLimit:4096,localOffset:0,
       localLoading:false,localError:'',localMore:false}});
   assert.match(html,/唯一匹配/);
-  assert.match(html,/第 1 \/ 1 页 · 共 1 首/);
+  assert.match(html,/<span>1<\/span> 首歌曲/);
+  assert.doesNotMatch(html,/普通歌曲/);
 });
 
 test("local music files use WebView additional objects and the music dropzone command", () => {

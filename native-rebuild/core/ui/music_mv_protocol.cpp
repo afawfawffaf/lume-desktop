@@ -1,5 +1,6 @@
 #include "core/ui/music_mv_protocol.h"
 
+#include "vendor/nlohmann/json.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
@@ -94,7 +95,7 @@ std::string ToUtf8(std::wstring_view text) {
     return out;
 }
 
-std::wstring EncodeMusicMvState(const shell::MusicMvState& state) {
+std::wstring EncodeMusicMvState(const music::MusicMvState& state) {
     Json json;
     json["version"] = 1;
     json["type"] = "music-mv-state";

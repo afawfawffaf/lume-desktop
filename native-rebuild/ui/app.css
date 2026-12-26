@@ -394,7 +394,7 @@ svg {
   .CardGrid {
     align-items: stretch;
     gap: clamp(14px, 1.65vw, 32px);
-    margin: -5px;
+    margin-block: -5px;
     padding: 5px;
   }
   .Card {

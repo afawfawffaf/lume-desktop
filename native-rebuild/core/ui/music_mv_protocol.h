@@ -3,7 +3,7 @@
 // Wire format for the MV layer. Kept beside the other page protocols so the page
 // has one place to look for the shape of every message it receives.
 
-#include "apps/shell/music_mv_session.h"
+#include "core/music/music_mv_state.h"
 
 #include <string>
 #include <string_view>
@@ -12,7 +12,7 @@ namespace lume::ui {
 
 // Builds the `music-mv-state` frame. `url` is a loopback lease; it is never a
 // CDN URL, so it is safe to hand to the page.
-std::wstring EncodeMusicMvState(const shell::MusicMvState&);
+std::wstring EncodeMusicMvState(const music::MusicMvState&);
 
 // Parses a `music-mv` command from the page. Returns false for anything that is
 // not exactly one of the known actions with a valid value.

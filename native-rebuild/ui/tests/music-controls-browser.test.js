@@ -63,6 +63,7 @@ test('music home controls preserve editors, select collections and expose full-r
           send:(action,fields)=>{commands.push({action,...fields});return true;}});
         online.setVisible(true);
       });
+      await page.locator('[data-music-nav="recommendations"]').click();
       await page.locator('.MusicRecommendationCard').click();
       assert.equal(await page.locator('.MusicSectionHeader h1').textContent(),'Daily');
       const search=page.locator('[data-music-search]');

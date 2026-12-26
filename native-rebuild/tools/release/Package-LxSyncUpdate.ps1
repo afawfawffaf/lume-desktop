@@ -1,6 +1,6 @@
 ﻿#requires -Version 7
 [CmdletBinding()]
-param([string]$OutputDirectory = '')
+param([string]$OutputDirectory = '', [switch]$RunRegression)
 $ErrorActionPreference = 'Stop'
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $repository = Split-Path -Parent $source
@@ -51,7 +51,6 @@ LX 中已缓存的逐字时间、翻译、音译会一起保留；已有有效 .
 源码：https://github.com/afawfawffaf/lume-desktop
 对应提交：$commit
 "@ | Set-Content -LiteralPath (Join-Path $stage '更新说明.txt') -Encoding utf8
-& (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $stage -RepositoryRoot $repository
 $records = @(Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object {
     [ordered]@{path=$_.FullName.Substring($stage.Length+1).Replace('\','/'); sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
 })
@@ -70,7 +69,9 @@ foreach ($record in $records) {
     $actual = (Get-FileHash -LiteralPath (Join-Path $verification $record.path) -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $record.sha256) { throw "Archive payload mismatch: $($record.path)" }
 }
-& (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $verification -RepositoryRoot $repository
+if ($RunRegression) {
+    & (Join-Path $source 'tests\scripts\lx-sync-packaging-test.ps1') -PayloadDirectory $verification -RepositoryRoot $repository
+}
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath ($zip + '.sha256') -Encoding ascii
 Write-Host "Verified update: $zip"

@@ -25,7 +25,7 @@ export const components=[
   {scope:'minimize',controls:['minimize-durationMs','minimize-restore','minimize-launch',
     'minimize-multiMonitor','minimize-unhideTaskbar','minimize-unhideDurationMs','minimize-engine']},
 ];
-const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css','island-notifications.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css'];
+const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css','island-notifications.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css','settings-choice.css','external-tools.css'];
 const ui=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;
@@ -373,15 +373,17 @@ async function checkErrorReplacement(fixture,scope,delay) {
   assertVisible(error);
   assert.match(error.text,/失败/);
   assert.notEqual(error.text,before.text,'错误替换旧成功提示');
+  // All global notices expire. The replaced notice must not own the new deadline.
   await page.clock.fastForward(2680-delay);
-  await page.clock.fastForward(10000);
-  await sleep(220);
   const retained=await readNotice(fixture,scope,`error-retained-${delay}`);
   assertVisible(retained);
   assert.equal(retained.text,error.text,'旧成功提示的定时器不能关闭新错误');
-  assert.equal(retained.opacity,1,'错误提示恢复不透明且持续保留');
   await measureLayout(fixture,`${scope}-error-${delay}`);
   if(delay===2500)await screenshot(fixture,`${scope}-error-retained`);
+  await page.clock.fastForward(2500-(2680-delay));
+  assertVisible(await readNotice(fixture,scope,'error-fading'),true);
+  await page.clock.fastForward(180);
+  assertHidden(await readNotice(fixture,scope,'error-expired'));
 }
 
 export async function checkCardNotices(fixture,{scope}) {
@@ -424,7 +426,7 @@ export async function checkCardNotices(fixture,{scope}) {
   await checkErrorReplacement(fixture,scope,1000);
   await clickAndReply(fixture,scope,true,true);
   await page.clock.fastForward(10000);
-  assertVisible(await readNotice(fixture,scope,'failed-reply-retained'));
+  assertHidden(await readNotice(fixture,scope,'failed-reply-expired'));
   await clickAndReply(fixture,scope,true);
   await checkErrorReplacement(fixture,scope,2500);
 

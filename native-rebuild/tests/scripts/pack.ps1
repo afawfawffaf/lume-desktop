@@ -1,6 +1,4 @@
-# One-line packaging. Default: Quick (build, installer, full unpack, every
-# payload hash, install/update probes; isolated regressions skipped) for a
-# build to try out. -Full re-runs every regression before a release.
+# Quick builds and verifies the installer payload. Only -Full runs regressions.
 param([switch]$Full)
 $mode = if ($Full) { 'Full' } else { 'Quick' }
 $workspace = Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent

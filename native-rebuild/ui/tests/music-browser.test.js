@@ -68,18 +68,18 @@ test('music reference geometry, materials and overflow in home, list and guest s
       });
       measurements.push({width,height,home});
       assert.equal(home.player, null, 'home has no fixed player bar');
-      assert.equal(home.search.height, 42, 'historical search height');
+      assert.equal(home.search.height, 38, 'compact search height');
       assert.equal(home.searchRadius, '50px');
       assert.equal(home.pageOverflow, false);
       if (width >= 640) assert.equal(home.sidebar.width, 208, 'reference w-52 sidebar');
-      if (width >= 768) assert.equal(home.search.x, 248, '208px sidebar + 40px content inset');
+      if (width >= 768) assert.ok(Math.abs(home.search.x-208-Math.min(44,Math.max(20,width*0.03)))<1, 'sidebar plus responsive inset');
       for (const card of home.cards) assert.ok(Math.abs(card.width-card.height) <= 1, 'supply artwork remains square');
       await page.screenshot({path:path.join(evidence, `home-${width}.png`)});
       await page.evaluate(() => window.draw({nav:'local'}));
       const table = page.locator('[data-music-home-track-list]');
       const material = await table.evaluate(e => ({background:getComputedStyle(e).backgroundColor,blur:getComputedStyle(e).backdropFilter,
         rowHeight:e.querySelector('.MusicTrackRow').getBoundingClientRect().height, width:e.clientWidth,scroll:e.scrollWidth}));
-      assert.equal(material.background,'rgba(0, 0, 0, 0.2)');
+      assert.equal(material.background,'rgba(5, 21, 24, 0.67)');
       assert.equal(material.blur,'blur(24px)');
       assert.ok(material.rowHeight >= 60 && material.rowHeight <= 65);
       assert.equal(material.width,material.scroll, 'long titles must not expand the table');

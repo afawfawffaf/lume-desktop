@@ -44,7 +44,7 @@ test('真实 Edge 验证播放器右侧面板的 tab、关闭焦点、iframe 连
         postMessageWithAdditionalObjects:message=>harness.commands.push(message),
       }};
     });
-    await page.addInitScript(installMusicPreferencesHarness);
+    await page.addInitScript(installMusicPreferencesHarness,'classic');
     await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);
     await page.waitForFunction(()=>harness.commands.includes('v1|ready'));
     await page.evaluate(async()=>{

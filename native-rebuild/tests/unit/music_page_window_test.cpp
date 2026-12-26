@@ -78,6 +78,14 @@ void Run() {
     Check(EqualRect(&restored,&before)!=FALSE,"restore exact original card bounds");
     Check(!GetPropW(window.Handle(),lume::window_ids::DesktopBottomProp),"restore ordinary widget band");
     Check(!GetPropW(window.Handle(),lume::window_ids::DesktopLyricsProp),"card leaves normal Dock behavior unchanged");
+    window.SetFloating(true);
+    Check(window.Floating() && (GetWindowLongPtrW(window.Handle(),GWL_EXSTYLE)&WS_EX_TOPMOST),"floating card stays on top without MV");
+    Check(window.SetDesktopFullscreen(true),"float to desktop lyrics");
+    Check(!(GetWindowLongPtrW(window.Handle(),GWL_EXSTYLE)&WS_EX_TOPMOST),"fullscreen cannot cover applications");
+    Check(window.SetDesktopFullscreen(false),"restore floating card");
+    Check(window.Floating() && (GetWindowLongPtrW(window.Handle(),GWL_EXSTYLE)&WS_EX_TOPMOST),"restoring the card restores topmost");
+    window.SetFloating(false);
+    Check(!window.Floating() && !(GetWindowLongPtrW(window.Handle(),GWL_EXSTYLE)&WS_EX_TOPMOST),"return to desktop band");
     Check(window.SetDesktopFullscreen(true),"enter fullscreen again");
     SendMessageW(window.Handle(),WM_CLOSE,0,0);
     Check(persisted.width==original.width&&persisted.height==original.height,"closing fullscreen saves the card size");

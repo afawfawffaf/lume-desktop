@@ -355,7 +355,16 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
         const auto dpi = static_cast<float>(GetDpiForWindow(hwnd));
         ConfigureRoundedWindow(hwnd, desktopFullscreen ? 0.f : kCornerRadius*dpi/96.f, true);
         snap.Clear(); moveAnchored=false;
-        UpdateDock(); DesktopLevel(hwnd); Layout(); UpdateMaterial();
+        UpdateDock();
+        if (floating && !desktopFullscreen) {
+            RemovePropW(hwnd, lume::window_ids::DesktopWidgetProp);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        } else {
+            SetPropW(hwnd, lume::window_ids::DesktopWidgetProp, reinterpret_cast<HANDLE>(1));
+            DesktopLevel(hwnd);
+        }
+        Layout(); UpdateMaterial();
         dockExclusion={};UpdateDockExclusion();
         if(desktopFullscreen)SetTimer(hwnd,kDockExclusionTimer,200,nullptr);
         PostWindowState();
@@ -711,16 +720,16 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
         if (message == desktop_level::Message()) {
             // The card rests on the desktop: Explorer's own z-order passes must
             // not lift it above the manager or the dock.
-            if (!self->floating && GetForegroundWindow() != hwnd && IsWindowVisible(hwnd))
+            if ((!self->floating || self->desktopFullscreen) && GetForegroundWindow() != hwnd && IsWindowVisible(hwnd))
                 desktop_level::Place(hwnd, false);
             return 0;
         }
         switch (message) {
         case WM_MOUSEACTIVATE:
-            if (!self->floating) desktop_level::Select(hwnd);
+            if (!self->floating || self->desktopFullscreen) desktop_level::Select(hwnd);
             return MA_ACTIVATE;
         case WM_WINDOWPOSCHANGING:
-            if (!self->floating) desktop_level::Changing(lparam);
+            if (!self->floating || self->desktopFullscreen) desktop_level::Changing(lparam);
             return 0;
         case WM_NCHITTEST: {
             if (self->desktopFullscreen) return HTCLIENT;
@@ -1008,6 +1017,7 @@ bool MusicPageWindow::Open(HINSTANCE instance, MessageHandler onMessage, std::fu
 
 void MusicPageWindow::SetFloating(bool floating) {
     if (!state_ || !state_->hwnd || state_->floating == floating) return;
+    if (state_->desktopFullscreen && floating && !state_->SetDesktopFullscreen(false)) return;
     state_->floating = floating;
     const auto hwnd = state_->hwnd;
     if (floating) {

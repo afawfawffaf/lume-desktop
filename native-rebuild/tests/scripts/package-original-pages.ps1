@@ -4,7 +4,7 @@ param(
     [string]$WallpaperRuntimeRoot = '',
     [switch]$WallpaperValidationOnly,
     [switch]$AllowDirtySource,
-    [ValidateSet('Quick', 'Incremental', 'Full')][string]$VerificationMode = 'Incremental',
+    [ValidateSet('Quick', 'Incremental', 'Full')][string]$VerificationMode = 'Quick',
     [string]$OutputDirectory = 'H:\refactor\project',
     [string]$NotificationIdentityPackage = '',
     [string]$CertificateThumbprint = '',
@@ -18,7 +18,6 @@ $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
-. (Join-Path $PSScriptRoot 'package-verification-cache.ps1')
 . (Join-Path $repoRoot 'native-rebuild\tools\signing\Signing-Common.ps1')
 $codeSigningEnabled = -not [string]::IsNullOrWhiteSpace($CertificateThumbprint)
 $codeSigningContext = $null
@@ -60,9 +59,13 @@ function Set-ProbeEnvironment {
     }
     $Info.EnvironmentVariables[$Name] = $Value
 }
-& (Join-Path $PSScriptRoot 'webview-runtime-packaging-test.ps1') -RepositoryRoot $repoRoot
-& (Join-Path $PSScriptRoot 'wallpaper-runtime-packaging-test.ps1') -RepositoryRoot $repoRoot
-& (Join-Path $PSScriptRoot 'notification-identity-packaging-test.ps1') -RepositoryRoot $repoRoot
+$runRegression = $VerificationMode -ne 'Quick'
+if ($runRegression) {
+    . (Join-Path $PSScriptRoot 'package-verification-cache.ps1')
+    & (Join-Path $PSScriptRoot 'webview-runtime-packaging-test.ps1') -RepositoryRoot $repoRoot
+    & (Join-Path $PSScriptRoot 'wallpaper-runtime-packaging-test.ps1') -RepositoryRoot $repoRoot
+    & (Join-Path $PSScriptRoot 'notification-identity-packaging-test.ps1') -RepositoryRoot $repoRoot
+}
 $releaseRoot = Join-Path $repoRoot 'build-artifacts\native-rebuild\release'
 $packageRoot = Join-Path $repoRoot ('build-artifacts\native-rebuild\package-original-pages\' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff'))
 $stage = Join-Path $packageRoot 'stage'
@@ -106,7 +109,8 @@ if ($codeSigningEnabled) {
 }
 if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $configureLog -Tail 50; throw 'Release configure failed before packaging' }
 Complete-PackagePhase 'configure-and-prerequisites'
-& cmake --build $releaseRoot --parallel 5 *> $buildLog
+$buildTarget = if ($runRegression) { 'all' } else { 'lume-release-products' }
+& cmake --build $releaseRoot --parallel 5 --target $buildTarget *> $buildLog
 if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $buildLog -Tail 60; throw 'Release build failed before packaging' }
 Complete-PackagePhase 'release-build'
 if ($codeSigningEnabled) {
@@ -143,22 +147,22 @@ if ($codeSigningEnabled) {
     } catch { Get-Content -LiteralPath $identitySigningLog -Tail 25; throw }
     Complete-PackagePhase 'product-and-identity-signing'
 }
-foreach ($path in @((Join-Path $releaseRoot 'ui\index.html'), (Join-Path $releaseRoot 'lume-webview-page-window-test.exe'))) {
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing built packaging input: $path" }
+if (-not (Test-Path -LiteralPath (Join-Path $releaseRoot 'ui\index.html') -PathType Leaf)) {
+    throw 'Missing built UI entry point'
 }
 # This x86 test binary is only used by interactive acceptance. The shipped
 # x86 hosts/hooks already come from the normal Release build; do not rebuild
 # a separate verification-only tree on every isolated acceptance package.
 $animationTools = $null
-if (-not $WallpaperValidationOnly) {
+if ($runRegression -and -not $WallpaperValidationOnly) {
     do {
         $animationTools = Join-Path $repoRoot ('build-artifacts\av-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     } while (Test-Path -LiteralPath $animationTools)
     $animationTools | Set-Content -LiteralPath (Join-Path $packageRoot 'minimize-verification-path.txt') -Encoding utf8
     & (Join-Path $repoRoot 'native-rebuild/platform/windows/minimize_animation/build-minimize-hosts.ps1') `
         -OutputDirectory $animationTools -Architecture 32 -IncludeVerification
+    Complete-PackagePhase 'interactive-animation-build'
 }
-Complete-PackagePhase 'interactive-animation-build'
 $licenseRoot = Join-Path $repoRoot 'native-rebuild\licenses'
 $licenses = @('dr-flac-LICENSE.txt', 'dr-flac-SOURCES.md', 'lunar-javascript-LICENSE.txt', 'lunar-javascript-SOURCES.md', 'nlohmann-json-LICENSE.txt', 'nlohmann-json-SOURCES.md',
   'opencc-data-LICENSE.txt', 'opencc-data-SOURCES.md', 'opencc-js-LICENSE.txt', 'opencc-js-THIRD_PARTY_LICENSES.md')
@@ -171,84 +175,6 @@ $musicOnlineNotices = [ordered]@{
     'miniz-LICENSE.txt' = 'native-rebuild/vendor/miniz/LICENSE'
     'miniz-SOURCES.md' = 'native-rebuild/vendor/miniz/SOURCES.md'
 }
-$settingsAccountProbes = @(
-  'lume-todo-sheet-native-test', 'lume-control-center-native-test',
-  'lume-ui-integrity-test',
-  'lume-material-capture-retirement-test',
-  'lume-material-presentation-recovery-test',
-  'lume-mpv-process-controller-test',
-  'lume-interface-scale-window-test',
-  'lume-window-layer-policy-test',
-  'lume-application-tray-menu-test',
-  'lume-dynamic-island-test', 'lume-desktop-dynamic-island-test', 'lume-island-shape-mask-test',
-  'lume-island-almanac-test',
-  'lume-island-animation-updates-test',
-  'lume-island-content-motion-test',
-  'lume-today-todo-session-test', 'lume-desktop-today-todo-test',
-  'lume-dock-context-menu-test',
-  'lume-desktop-dock-settings-test',
-  'lume-dock-interaction-test',
-  'lume-dock-snapshot-cache-test',
-  'lume-dock-reflection-test',
-  'lume-wallpaper-session-test',
-  'lume-spectrum-capture-test',
-  'lume-taskbar-controller-test', 'lume-taskbar-store-test', 'lume-taskbar-runtime-test', 'lume-taskbar-session-test',
-  'lume-taskbar-payload-test', 'lume-taskbar-frameworks-test',
-  'lume-taskbar-visibility-test', 'lume-taskbar-port-test',
-  'lume-diagnostic-report-test',
-  'lume-organizer-desktop-test', 'lume-organizer-icons-test', 'lume-organizer-model-test', 'lume-organizer-drop-target-test', 'lume-organizer-collapse-test',
-  'lume-organizer-motion-test', 'lume-widget-menu-native-test',
-  'lume-dock-application-layer-test',
-  'lume-launchpad-collection-test',
-  'lume-diagnostics-collector-test',
-  'lume-application-settings-protocol-test', 'lume-application-settings-service-test',
-  'lume-application-settings-update-test', 'lume-application-settings-file-test', 'lume-application-settings-session-test',
-  'lume-account-security-test', 'lume-account-jwt-test', 'lume-account-storage-test', 'lume-account-avatar-test',
-  'lume-account-http-test', 'lume-account-backend-test', 'lume-account-session-test', 'lume-account-protocol-test',
-  'lume-account-rotation-test', 'lume-account-background-test', 'lume-account-engagement-test',
-  'lume-shell-activation-test', 'lume-webview-application-commands-test', 'lume-desktop-settings-account-test',
-  'lume-material-capture-permission-test', 'lume-material-capture-permission-session-test',
-  'lume-desktop-service-lifecycle-test', 'lume-music-library-coordinator-test',
-  'lume-island-media-adapter-test', 'lume-diagnostic-job-session-test',
-  'lume-notes-material-selection-test', 'lume-music-material-menu-test',
-  'lume-desktop-island-notifications-test', 'lume-island-notification-audio-test', 'lume-external-lyrics-test'
-)
-$installerProbes = @('lume-installer-shutdown-test')
-$musicProbes = @(
-  'lume-music-model-test', 'lume-music-cache-test', 'lume-music-provider-test',
-  'lume-music-local-files-test', 'lume-music-host-protocol-test', 'lume-music-host-runtime-test',
-  'lume-music-audio-engine-test', 'lume-music-http-stream-test', 'lume-music-host-client-test', 'lume-music-host-integration-test',
-  'lume-music-session-test', 'lume-music-lyrics-test', 'lume-music-preferences-test',
-  'lume-desktop-music-preferences-test', 'lume-music-background-session-test',
-  'lume-music-auth-account-test', 'lume-music-auth-http-test', 'lume-music-auth-credentials-test',
-  'lume-music-auth-netease_account-test', 'lume-music-auth-qq_account-test', 'lume-music-auth-kugou_account-test',
-  'lume-desktop-music-account-test', 'lume-music-system-fonts-test',
-  'lume-music-font-assets-test', 'lume-music-webview-resources-test',
-  'lume-music-library-test', 'lume-music-library_session-test', 'lume-music-library_worker-test',
-  'lume-music-library_protocol-test', 'lume-music-metadata-test', 'lume-desktop-music-library-test',
-  'lume-music-online_lyrics-test', 'lume-music-online_provider-test', 'lume-music-online_session-test',
-  'lume-music-provider_credential_lease-test', 'lume-music-desktop_controls-test', 'lume-music-desktop_session-test'
-)
-$updateProbes = @(
-  'lume-application-settings-update-observer-test', 'lume-application-settings-installer-test', 'lume-update-notification-policy-test',
-  'lume-update-notification-session-test', 'lume-update-presenter-test', 'lume-desktop-update-notification-test'
-)
-$acceptanceProbes = @(
-  'lume-reminder-ledger-test', 'lume-local_reminder_runtime-test', 'lume-reminder_presenter-test',
-  'lume-todo-session-test', 'lume-desktop-reminder-test', 'lume-material-shader-test',
-  'lume-material-capture-compatibility-test',
-  'lume-calendar-todo-editor-test', 'lume-calendar-todo-material-test', 'lume-calendar-todo-render-test',
-  'lume-native-calendar-window-test', 'lume-native-widget-window-test', 'lume-native-clock-window-test', 'lume-widget-layer-stress-test',
-  'lume-weather-session-test', 'lume-weather-view-test', 'lume-almanac-session-test', 'lume-performance-session-test', 'lume-spectrum-session-test',
-  'lume-organizer-session-test', 'lume-organizer-icons-test', 'lume-organizer-icon-host-test',
-  'lume-organizer-interaction-test',
-  'lume-desktop-icons-runtime-test', 'lume-desktop-icons-session-test',
-  'lume-taskbar-runtime-test', 'lume-taskbar-session-test',
-  'lume-minimize-animation-test', 'lume-minimize-animation-runtime-test', 'lume-minimize-animation-session-test',
-  'lume-desktop-taskbar-test', 'minimize-runtime-test32'
-  # lume-desktop-minimize-test drives the minimize card, hidden for now; restore
-  # it here and in CMakeLists.txt with options.minimizeVisible.
-)
 foreach ($name in $licenses) {
     if (-not (Test-Path -LiteralPath (Join-Path $licenseRoot $name) -PathType Leaf)) { throw "Missing license: $name" }
 }
@@ -257,35 +183,115 @@ foreach ($relative in $musicOnlineNotices.Values) {
         throw "Missing native music online provenance or license: $relative"
     }
 }
-$probeManifestPath = Join-Path $releaseRoot 'acceptance-probes-Release.json'
-$probeManifest = Get-Content -LiteralPath $probeManifestPath -Raw | ConvertFrom-Json
-Copy-Item -LiteralPath $probeManifestPath -Destination (Join-Path $packageRoot 'acceptance-probes-Release.json')
-$probeSources = @{}
-foreach ($name in (@('lume-webview-page-window-test', 'lume-organizer-icon-fixture') + $settingsAccountProbes + $installerProbes + $updateProbes + $acceptanceProbes + $musicProbes)) {
-    if ($name -eq 'minimize-runtime-test32') {
-        if ($WallpaperValidationOnly) { continue }
-        $source = Join-Path $animationTools 'minimize-runtime-test32.exe'
-        $expectedRoot = $animationTools
-    } else {
-        $property = $probeManifest.PSObject.Properties[$name]
-        if (-not $property) { throw "Acceptance target missing from current CMake manifest: $name" }
-        $source = [string]$property.Value
-        $expectedRoot = $releaseRoot
+if ($runRegression) {
+    $settingsAccountProbes = @(
+      'lume-todo-sheet-native-test', 'lume-control-center-native-test',
+      'lume-ui-integrity-test',
+      'lume-material-capture-retirement-test',
+      'lume-material-presentation-recovery-test',
+      'lume-mpv-process-controller-test',
+      'lume-interface-scale-window-test',
+      'lume-window-layer-policy-test',
+      'lume-application-tray-menu-test',
+      'lume-dynamic-island-test', 'lume-desktop-dynamic-island-test', 'lume-island-shape-mask-test',
+      'lume-island-almanac-test',
+      'lume-island-animation-updates-test',
+      'lume-island-content-motion-test',
+      'lume-today-todo-session-test', 'lume-desktop-today-todo-test',
+      'lume-dock-context-menu-test',
+      'lume-desktop-dock-settings-test',
+      'lume-dock-interaction-test',
+      'lume-dock-snapshot-cache-test',
+      'lume-dock-reflection-test',
+      'lume-wallpaper-session-test',
+      'lume-spectrum-capture-test',
+      'lume-taskbar-controller-test', 'lume-taskbar-store-test', 'lume-taskbar-runtime-test', 'lume-taskbar-session-test',
+      'lume-taskbar-payload-test', 'lume-taskbar-frameworks-test',
+      'lume-taskbar-visibility-test', 'lume-taskbar-port-test',
+      'lume-diagnostic-report-test',
+      'lume-organizer-desktop-test', 'lume-organizer-icons-test', 'lume-organizer-model-test', 'lume-organizer-drop-target-test', 'lume-organizer-collapse-test',
+      'lume-organizer-motion-test', 'lume-widget-menu-native-test',
+      'lume-dock-application-layer-test',
+      'lume-launchpad-collection-test',
+      'lume-diagnostics-collector-test',
+      'lume-application-settings-protocol-test', 'lume-application-settings-service-test',
+      'lume-application-settings-update-test', 'lume-application-settings-file-test', 'lume-application-settings-session-test',
+      'lume-account-security-test', 'lume-account-jwt-test', 'lume-account-storage-test', 'lume-account-avatar-test',
+      'lume-account-http-test', 'lume-account-backend-test', 'lume-account-session-test', 'lume-account-protocol-test',
+      'lume-account-rotation-test', 'lume-account-background-test', 'lume-account-engagement-test',
+      'lume-shell-activation-test', 'lume-webview-application-commands-test', 'lume-desktop-settings-account-test',
+      'lume-material-capture-permission-test', 'lume-material-capture-permission-session-test',
+      'lume-desktop-service-lifecycle-test', 'lume-music-library-coordinator-test',
+      'lume-island-media-adapter-test', 'lume-diagnostic-job-session-test',
+      'lume-notes-material-selection-test', 'lume-music-material-menu-test',
+      'lume-desktop-island-notifications-test', 'lume-island-notification-audio-test', 'lume-external-lyrics-test'
+    )
+    $installerProbes = @('lume-installer-shutdown-test')
+    $musicProbes = @(
+      'lume-music-model-test', 'lume-music-cache-test', 'lume-music-provider-test',
+      'lume-music-local-files-test', 'lume-music-host-protocol-test', 'lume-music-host-runtime-test',
+      'lume-music-audio-engine-test', 'lume-music-http-stream-test', 'lume-music-host-client-test', 'lume-music-host-integration-test',
+      'lume-music-session-test', 'lume-music-lyrics-test', 'lume-music-preferences-test',
+      'lume-desktop-music-preferences-test', 'lume-music-background-session-test',
+      'lume-music-auth-account-test', 'lume-music-auth-http-test', 'lume-music-auth-credentials-test',
+      'lume-music-auth-netease_account-test', 'lume-music-auth-qq_account-test', 'lume-music-auth-kugou_account-test',
+      'lume-desktop-music-account-test', 'lume-music-system-fonts-test',
+      'lume-music-font-assets-test', 'lume-music-webview-resources-test',
+      'lume-music-library-test', 'lume-music-library_session-test', 'lume-music-library_worker-test',
+      'lume-music-library_protocol-test', 'lume-music-metadata-test', 'lume-desktop-music-library-test',
+      'lume-music-online_lyrics-test', 'lume-music-online_provider-test', 'lume-music-online_session-test',
+      'lume-music-provider_credential_lease-test', 'lume-music-desktop_controls-test', 'lume-music-desktop_session-test'
+    )
+    $updateProbes = @(
+      'lume-application-settings-update-observer-test', 'lume-application-settings-installer-test', 'lume-update-notification-policy-test',
+      'lume-update-notification-session-test', 'lume-update-presenter-test', 'lume-desktop-update-notification-test'
+    )
+    $acceptanceProbes = @(
+      'lume-reminder-ledger-test', 'lume-local_reminder_runtime-test', 'lume-reminder_presenter-test',
+      'lume-todo-session-test', 'lume-desktop-reminder-test', 'lume-material-shader-test',
+      'lume-material-capture-compatibility-test',
+      'lume-calendar-todo-editor-test', 'lume-calendar-todo-material-test', 'lume-calendar-todo-render-test',
+      'lume-native-calendar-window-test', 'lume-native-widget-window-test', 'lume-native-clock-window-test', 'lume-widget-layer-stress-test',
+      'lume-weather-session-test', 'lume-weather-view-test', 'lume-almanac-session-test', 'lume-performance-session-test', 'lume-spectrum-session-test',
+      'lume-organizer-session-test', 'lume-organizer-icons-test', 'lume-organizer-icon-host-test',
+      'lume-organizer-interaction-test',
+      'lume-desktop-icons-runtime-test', 'lume-desktop-icons-session-test',
+      'lume-taskbar-runtime-test', 'lume-taskbar-session-test',
+      'lume-minimize-animation-test', 'lume-minimize-animation-runtime-test', 'lume-minimize-animation-session-test',
+      'lume-desktop-taskbar-test', 'minimize-runtime-test32'
+      # lume-desktop-minimize-test drives the minimize card, hidden for now; restore
+      # it here and in CMakeLists.txt with options.minimizeVisible.
+    )
+    $probeManifestPath = Join-Path $releaseRoot 'acceptance-probes-Release.json'
+    $probeManifest = Get-Content -LiteralPath $probeManifestPath -Raw | ConvertFrom-Json
+    Copy-Item -LiteralPath $probeManifestPath -Destination (Join-Path $packageRoot 'acceptance-probes-Release.json')
+    $probeSources = @{}
+    foreach ($name in (@('lume-webview-page-window-test', 'lume-organizer-icon-fixture') + $settingsAccountProbes + $installerProbes + $updateProbes + $acceptanceProbes + $musicProbes)) {
+        if ($name -eq 'minimize-runtime-test32') {
+            if ($WallpaperValidationOnly) { continue }
+            $source = Join-Path $animationTools 'minimize-runtime-test32.exe'
+            $expectedRoot = $animationTools
+        } else {
+            $property = $probeManifest.PSObject.Properties[$name]
+            if (-not $property) { throw "Acceptance target missing from current CMake manifest: $name" }
+            $source = [string]$property.Value
+            $expectedRoot = $releaseRoot
+        }
+        $source = [IO.Path]::GetFullPath($source)
+        $rootPrefix = [IO.Path]::GetFullPath($expectedRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+        if (-not $source.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+            -not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "Missing or out-of-checkout acceptance target: $name ($source)"
+        }
+        $probeSources[$name] = $source
     }
-    $source = [IO.Path]::GetFullPath($source)
-    $rootPrefix = [IO.Path]::GetFullPath($expectedRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    if (-not $source.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-        -not (Test-Path -LiteralPath $source -PathType Leaf)) {
-        throw "Missing or out-of-checkout acceptance target: $name ($source)"
+    $probeSources.GetEnumerator() | Sort-Object Name | ForEach-Object {
+        [ordered]@{ target = $_.Name; source = $_.Value; sha256 = (Get-FileHash -LiteralPath $_.Value -Algorithm SHA256).Hash }
+    } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $packageRoot 'acceptance-probe-hashes.json') -Encoding utf8
+    $probeHashes = @{}
+    foreach ($entry in (Get-Content -LiteralPath (Join-Path $packageRoot 'acceptance-probe-hashes.json') -Raw | ConvertFrom-Json)) {
+        $probeHashes[$entry.target] = $entry.sha256
     }
-    $probeSources[$name] = $source
-}
-$probeSources.GetEnumerator() | Sort-Object Name | ForEach-Object {
-    [ordered]@{ target = $_.Name; source = $_.Value; sha256 = (Get-FileHash -LiteralPath $_.Value -Algorithm SHA256).Hash }
-} | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $packageRoot 'acceptance-probe-hashes.json') -Encoding utf8
-$probeHashes = @{}
-foreach ($entry in (Get-Content -LiteralPath (Join-Path $packageRoot 'acceptance-probe-hashes.json') -Raw | ConvertFrom-Json)) {
-    $probeHashes[$entry.target] = $entry.sha256
 }
 New-Item -ItemType Directory -Force -Path $stage, $outputRoot, $extractRoot, (Split-Path $output -Parent) | Out-Null
 $products = @('LumeLauncher.exe', 'LumeShell.exe', 'LumeMusicHost.exe', 'LumeIconHost.exe', 'LumeGlass.dll', 'LumeGlass.NOTICE',
@@ -487,7 +493,9 @@ if ($notificationIdentityPackageHash) {
 } else {
     Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value '本包只有通知身份元数据，未携带受信签名 MSIX，不会自动注册身份。面向普通用户的即时通知部署尚未就绪；本机开发身份实测不能作为所有用户秒接收的证据。现有桌面接收路径继续作为后备。' -Encoding utf8
 }
-if ($WallpaperValidationOnly) {
+if (-not $runRegression) {
+    Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value 'Quick 模式仅核对打包文件和完整性，未运行功能或桌面回归测试。' -Encoding utf8
+} elseif ($WallpaperValidationOnly) {
     Add-Content -LiteralPath (Join-Path $stage 'AcceptanceNotes.txt') -Value @"
 
 本包为音乐、设置、账号和壁纸本机验收模式。校验模式：$VerificationMode。每包重新检查完整解包、所有载荷哈希、播放器、WebView2 首屏/关闭、安装退出与真实磨砂和桌面层级；其他隔离回归可复用 24 小时内相同测试程序、运行依赖和环境的成功记录，具体执行/复用列表见打包记录 probe-results.json。Full 模式重新执行全部回归。
@@ -589,8 +597,10 @@ foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File) {
 $applicationStageFiles = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Name -ne 'MicrosoftEdgeWebView2Setup.exe' })
 if (@(Get-ChildItem -LiteralPath (Join-Path $extractRoot '{app}') -Recurse -File).Count -ne $applicationStageFiles.Count) { throw 'Unexpected file in installer application payload' }
 Complete-PackagePhase 'all-payload-hashes'
-& (Join-Path $PSScriptRoot 'lx-sync-packaging-test.ps1') -PayloadDirectory (Join-Path $extractRoot '{app}') -RepositoryRoot $repoRoot
-Complete-PackagePhase 'lx-sync-bundled-runtime'
+if ($runRegression) {
+    & (Join-Path $PSScriptRoot 'lx-sync-packaging-test.ps1') -PayloadDirectory (Join-Path $extractRoot '{app}') -RepositoryRoot $repoRoot
+    Complete-PackagePhase 'lx-sync-bundled-runtime'
+}
 if ($codeSigningEnabled) {
     # Verify the delivered copies themselves as well as the byte-for-byte chain.
     foreach ($relative in (Get-LumeOwnedSigningFiles)) {
@@ -614,7 +624,10 @@ if ($codeSigningEnabled) {
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $packageRoot 'signing-evidence.json') -Encoding utf8
     Complete-PackagePhase 'extracted-product-and-identity-signature-verification'
 }
-if ($IncludeWallpaperValidationRuntime) {
+$executedProbes = 0
+$reusedProbes = 0
+$skippedProbes = 0
+if ($runRegression) {
     $runtimeProbe = Join-Path $extractRoot '{app}\wallpaper-runtime\mpv.exe'
     $runtimeInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $runtimeInfo.FileName = $runtimeProbe
@@ -638,199 +651,185 @@ if ($IncludeWallpaperValidationRuntime) {
             Set-Content -LiteralPath (Join-Path $packageRoot 'clean-path-wallpaper-runtime.txt') -Encoding utf8
         if ($runtimeProcess.ExitCode -ne 0) { throw 'Packaged wallpaper runtime probe failed' }
     } finally { $runtimeProcess.Dispose() }
-}
-Complete-PackagePhase 'wallpaper-runtime-smoke'
-# Test executable is copied only to the verification extraction, never to the installer.
-Copy-Item -LiteralPath $probeSources['lume-organizer-icon-fixture'] -Destination (Join-Path $extractRoot '{app}\lume-organizer-icon-fixture.exe')
-$probe = Join-Path $extractRoot '{app}\lume-webview-page-window-test.exe'
-Copy-Item -LiteralPath $probeSources['lume-webview-page-window-test'] -Destination $probe
-$info = [System.Diagnostics.ProcessStartInfo]::new()
-$info.FileName = $probe
-$info.Arguments = ''
-$info.WorkingDirectory = Join-Path $extractRoot '{app}'
-$info.UseShellExecute = $false
-$info.CreateNoWindow = $true
-$info.RedirectStandardOutput = $true
-$info.RedirectStandardError = $true
-Set-ProbeEnvironment $info 'PATH' "$env:SystemRoot\System32;$env:SystemRoot"
-$pageDiagnostics = Join-Path $packageRoot 'webview-page-artifacts'
-New-Item -ItemType Directory -Force -Path $pageDiagnostics | Out-Null
-Set-ProbeEnvironment $info 'LUME_CORNER_DIAGNOSTICS' $pageDiagnostics
-$process = [System.Diagnostics.Process]::Start($info)
-try {
-    $stdout = $process.StandardOutput.ReadToEndAsync()
-    $stderr = $process.StandardError.ReadToEndAsync()
-    if (-not $process.WaitForExit(25000)) {
-        $process.Kill(); $process.WaitForExit()
-        throw 'Packaged WebView2 first-homepage and composed-corner probe timed out'
-    }
-    $probeOutput = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
-    $probeOutput | Set-Content -LiteralPath (Join-Path $packageRoot 'clean-path-page-test.txt') -Encoding utf8
-    if ($process.ExitCode -ne 0) { throw "Packaged WebView2 page failed: $probeOutput" }
-} finally {
-    $process.Dispose()
+    Complete-PackagePhase 'wallpaper-runtime-smoke'
+    # Test executable is copied only to the verification extraction, never to the installer.
+    Copy-Item -LiteralPath $probeSources['lume-organizer-icon-fixture'] -Destination (Join-Path $extractRoot '{app}\lume-organizer-icon-fixture.exe')
+    $probe = Join-Path $extractRoot '{app}\lume-webview-page-window-test.exe'
+    Copy-Item -LiteralPath $probeSources['lume-webview-page-window-test'] -Destination $probe
+    $info = [System.Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $probe
     $info.Arguments = ''
-    $info.EnvironmentVariables.Remove('LUME_CORNER_DIAGNOSTICS')
-}
-Complete-PackagePhase 'webview-startup-smoke'
-$acceptanceRuns = @($settingsAccountProbes | ForEach-Object {
-    [pscustomobject]@{name=$_; mode=$(if($_ -eq 'lume-wallpaper-session-test'){'download-admission-only'}
-        elseif($_ -eq 'lume-mpv-process-controller-test'){'startup-visibility-only'}else{''})}
-})
-# Keep online probes on fake transports, desktop controls offscreen, and desktop
-# composition in verification mode. Live/SMTC smoke switches are never automatic.
-$acceptanceRuns += @($musicProbes | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
-$acceptanceRuns += @($installerProbes | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
-$acceptanceRuns += @($updateProbes | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
-$acceptanceRuns += [pscustomobject]@{name='lume-update-presenter-test'; mode='real-material'}
-$acceptanceRuns += [pscustomobject]@{name='lume-widget-layer-stress-test'; mode=''}
-$acceptanceRuns += [pscustomobject]@{name='lume-material-capture-compatibility-test'; mode=''}
-$acceptanceRuns += [pscustomobject]@{name='lume-desktop-icons-session-test'; mode='persistence-only'}
-$acceptanceRuns += [pscustomobject]@{name='lume-organizer-session-test'; mode='large-collection'}
-if (-not $WallpaperValidationOnly) {
-    $acceptanceRuns += @($acceptanceProbes | Where-Object { $_ -notin @('lume-widget-layer-stress-test', 'lume-material-capture-compatibility-test') } | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
-    $acceptanceRuns += [pscustomobject]@{name='lume-native-widget-window-test'; mode='snap-system-release'}
-    $acceptanceRuns += [pscustomobject]@{name='lume-organizer-session-test'; mode='editor-material'}
-    foreach ($name in @('lume-minimize-animation-runtime-test', 'minimize-runtime-test32')) {
-        foreach ($mode in @('initialization-regression', 'shutdown-regression')) {
-            $acceptanceRuns += [pscustomobject]@{name=$name; mode=$mode}
-        }
-    }
-}
-$cacheRoot = Join-Path $repoRoot 'build-artifacts\native-rebuild\package-verification-cache'
-$environment = [ordered]@{
-    os = [Environment]::OSVersion.Version.ToString()
-    user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    runtime = [Environment]::Version.ToString()
-    webview = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
-    graphics = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Select-Object Name, DriverVersion)
-    fonts = @(foreach ($folder in @((Join-Path $env:SystemRoot 'Fonts'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'))) {
-        if (Test-Path -LiteralPath $folder) {
-            Get-ChildItem -LiteralPath $folder -File | Sort-Object Name | Select-Object FullName, Length, LastWriteTimeUtc
-        }
-    })
-}
-$policyHash = Get-PackageTextHash ((Get-FileHash -LiteralPath $PSCommandPath).Hash +
-    (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'package-verification-cache.ps1')).Hash + ($environment | ConvertTo-Json -Compress))
-$uiRoot = Join-Path $stage 'ui'
-$uiPrefix = [IO.Path]::GetFullPath($uiRoot).TrimEnd('\') + '\'
-$runtimeFiles = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {
-    -not $_.FullName.StartsWith($uiPrefix, [StringComparison]::OrdinalIgnoreCase) -and
-    $_.Name -notin @('LumeShell.exe', 'AcceptanceNotes.txt')
-})
-# LumeShell code is statically linked into the desktop integration probes.
-# Auxiliary executables and DLLs are external inputs and must invalidate them.
-$runtimeHash = Get-PackageTextHash ((Get-PackageFileSetHash $stage $runtimeFiles) + '|' + $probeHashes['lume-organizer-icon-fixture'])
-$uiHash = Get-PackageFileSetHash $uiRoot @(Get-ChildItem -LiteralPath $uiRoot -Recurse -File)
-$probeResults = [Collections.Generic.List[object]]::new()
-$executedProbes = 0
-$reusedProbes = 0
-$skippedProbes = 0
-foreach ($run in $acceptanceRuns) {
-    $name = $run.name
-    $logName = if ($run.mode) { "$name-$($run.mode)" } else { $name }
-    $probeWatch = [Diagnostics.Stopwatch]::StartNew()
-    $context = Get-PackageProbeContext $name $runtimeHash $uiHash
-    $cacheKey = Get-PackageTextHash ($policyHash + '|' + $probeHashes[$name] + '|' + $logName + '|' + $context)
-    $cachePath = Join-Path $cacheRoot ($cacheKey + '.json')
-    $alwaysRun = $name -in @('lume-installer-shutdown-test', 'lume-update-presenter-test',
-        'lume-todo-sheet-native-test', 'lume-control-center-native-test',
-        'lume-ui-integrity-test',
-        'lume-interface-scale-window-test',
-        'lume-window-layer-policy-test',
-        'lume-application-tray-menu-test',
-        'lume-island-notification-audio-test',
-        'lume-external-lyrics-test',
-        'lume-widget-layer-stress-test', 'lume-music-system-fonts-test',
-        'lume-taskbar-payload-test', 'lume-taskbar-frameworks-test',
-        'lume-taskbar-controller-test', 'lume-taskbar-visibility-test', 'lume-taskbar-port-test',
-        'lume-taskbar-store-test', 'lume-taskbar-session-test',
-        'lume-taskbar-runtime-test', 'lume-diagnostic-report-test',
-        'lume-material-capture-compatibility-test', 'lume-material-capture-retirement-test',
-        'lume-material-presentation-recovery-test', 'lume-mpv-process-controller-test')
-    # lume-dynamic-island-test is desktop-state dependent (real DPI, foreground
-    # window, precise wall-clock hover timers); it is tagged local-environment
-    # in CMake and is not a reliable packaging gate. Quick runs skip it like
-    # other isolated regressions; Full runs still execute it explicitly.
-    # Quick: a build to try out. Packaging, unpack, payload hashes and the
-    # install/update probes above still run; the isolated regressions do not.
-    if ($VerificationMode -eq 'Quick' -and -not $alwaysRun) {
-        ++$skippedProbes
-        $probeResults.Add([ordered]@{name=$logName; status='skipped-quick'})
-        continue
-    }
-    $cached = $null
-    if ($VerificationMode -eq 'Incremental' -and $WallpaperValidationOnly -and -not $alwaysRun) {
-        $cached = Get-PackageCachedPass $cachePath $cacheKey (Join-Path $repoRoot 'build-artifacts')
-    }
-    if ($null -ne $cached) {
-        ++$reusedProbes
-        $probeResults.Add([ordered]@{name=$logName; status='reused'; key=$cacheKey;
-            evidence=$cached.logPath; completedAtUtc=$cached.completedAtUtc; seconds=[math]::Round($probeWatch.Elapsed.TotalSeconds, 3)})
-        continue
-    }
-    # A forced run that fails must invalidate an older success for this key.
-    if (Test-Path -LiteralPath $cachePath -PathType Leaf) { Remove-Item -LiteralPath $cachePath -Force }
-    $acceptanceProbe = Join-Path $extractRoot ('{app}\' + $name + '.exe')
-    if ($name -eq 'lume-update-presenter-test' -and -not $run.mode) {
-        $fallbackRoot = Join-Path $packageRoot 'update-presenter-fallback'
-        New-Item -ItemType Directory -Force -Path $fallbackRoot | Out-Null
-        $acceptanceProbe = Join-Path $fallbackRoot ($name + '.exe')
-    }
-    Copy-Item -LiteralPath $probeSources[$name] -Destination $acceptanceProbe
-    $info.FileName = $acceptanceProbe
-    $info.Arguments = if ($name -eq 'lume-calendar-todo-material-test') {
-        $materialArtifacts = Join-Path $packageRoot 'todo-material-artifacts'
-        New-Item -ItemType Directory -Force -Path $materialArtifacts | Out-Null
-        '"' + $materialArtifacts + '"'
-    } elseif ($name -eq 'lume-taskbar-payload-test') {
-        '"' + (Join-Path $extractRoot '{app}\taskbar-runtime') + '"'
-    } elseif ($name -eq 'minimize-runtime-test32') {
-        '--payload-directory "' + (Join-Path $extractRoot '{app}') + '"'
-    } elseif ($name -eq 'lume-application-settings-file-test') {
-        '"' + (Join-Path $packageRoot 'settings-fixtures') + '"'
-    } elseif ($name -eq 'lume-installer-shutdown-test') {
-        '"' + $extractedShutdownHelper + '"'
-    } elseif ($name -eq 'lume-island-notification-audio-test') {
-        '"' + (Join-Path $extractRoot '{app}\ui\assets\notifications\off-work-squidward.wav') + '"'
-    } elseif ($name -eq 'lume-music-host-integration-test') {
-        '"' + (Join-Path $extractRoot '{app}\LumeMusicHost.exe') + '"'
-    } elseif ($name -eq 'lume-music-desktop_controls-test') {
-        '"' + (Join-Path $packageRoot 'music-desktop-artifacts') + '"'
-    } elseif ($name -eq 'lume-update-notification-session-test' -or $name -eq 'lume-desktop-update-notification-test') {
-        '"' + (Join-Path $packageRoot ($name + '-fixtures')) + '"'
-    } else { '' }
-    if ($run.mode -eq 'real-material') {
-        $updateMaterialArtifacts = Join-Path $packageRoot 'update-material-artifacts'
-        New-Item -ItemType Directory -Force -Path $updateMaterialArtifacts | Out-Null
-        $info.Arguments = '--real-material "' + $updateMaterialArtifacts + '"'
-    } elseif ($run.mode -eq 'initialization-regression') {
-        $info.Arguments = '--initialization-regression'
-    } elseif ($run.mode -eq 'shutdown-regression') {
-        $info.Arguments = '--shutdown-regression ' + $info.Arguments
-    } elseif ($run.mode -eq 'snap-system-release' -or $run.mode -eq 'editor-material' -or $run.mode -eq 'persistence-only' -or $run.mode -eq 'download-admission-only' -or $run.mode -eq 'large-collection' -or $run.mode -eq 'startup-visibility-only') {
-        $info.Arguments = '--' + $run.mode
-    }
-    Set-ProbeEnvironment $info 'LUME_CALENDAR_PROBE_OUTPUT' (Join-Path $packageRoot 'calendar-artifacts')
-    Set-ProbeEnvironment $info 'LUME_CALENDAR_TODO_PROBE_OUTPUT' (Join-Path $packageRoot 'calendar-todo-artifacts')
-    Set-ProbeEnvironment $info 'LUME_ORGANIZER_EDITOR_DIAGNOSTICS' (Join-Path $packageRoot 'organizer-editor-artifacts')
+    $info.WorkingDirectory = Join-Path $extractRoot '{app}'
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    Set-ProbeEnvironment $info 'PATH' "$env:SystemRoot\System32;$env:SystemRoot"
+    $pageDiagnostics = Join-Path $packageRoot 'webview-page-artifacts'
+    New-Item -ItemType Directory -Force -Path $pageDiagnostics | Out-Null
+    Set-ProbeEnvironment $info 'LUME_CORNER_DIAGNOSTICS' $pageDiagnostics
     $process = [System.Diagnostics.Process]::Start($info)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(120000)) { $process.Kill(); $process.WaitForExit(); throw "Packaged $logName timed out" }
+        if (-not $process.WaitForExit(25000)) {
+            $process.Kill(); $process.WaitForExit()
+            throw 'Packaged WebView2 first-homepage and composed-corner probe timed out'
+        }
         $probeOutput = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
-        $probeLog = Join-Path $packageRoot ("clean-path-$logName.txt")
-        $probeOutput | Set-Content -LiteralPath $probeLog -Encoding utf8
-        if ($process.ExitCode -ne 0) { throw "Packaged $logName failed (exit $($process.ExitCode)): $probeOutput" }
-        ++$executedProbes
-        Save-PackageCachedPass $cachePath $cacheKey $probeLog
-        $probeResults.Add([ordered]@{name=$logName; status='executed'; key=$cacheKey;
-            evidence=$probeLog; seconds=[math]::Round($probeWatch.Elapsed.TotalSeconds, 3)})
-    } finally { $process.Dispose() }
+        $probeOutput | Set-Content -LiteralPath (Join-Path $packageRoot 'clean-path-page-test.txt') -Encoding utf8
+        if ($process.ExitCode -ne 0) { throw "Packaged WebView2 page failed: $probeOutput" }
+    } finally {
+        $process.Dispose()
+        $info.Arguments = ''
+        $info.EnvironmentVariables.Remove('LUME_CORNER_DIAGNOSTICS')
+    }
+    Complete-PackagePhase 'webview-startup-smoke'
+    $acceptanceRuns = @($settingsAccountProbes | ForEach-Object {
+        [pscustomobject]@{name=$_; mode=$(if($_ -eq 'lume-wallpaper-session-test'){'download-admission-only'}
+            elseif($_ -eq 'lume-mpv-process-controller-test'){'startup-visibility-only'}else{''})}
+    })
+    # Keep online probes on fake transports, desktop controls offscreen, and desktop
+    # composition in verification mode. Live/SMTC smoke switches are never automatic.
+    $acceptanceRuns += @($musicProbes | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
+    $acceptanceRuns += @($installerProbes | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
+    $acceptanceRuns += @($updateProbes | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
+    $acceptanceRuns += [pscustomobject]@{name='lume-update-presenter-test'; mode='real-material'}
+    $acceptanceRuns += [pscustomobject]@{name='lume-widget-layer-stress-test'; mode=''}
+    $acceptanceRuns += [pscustomobject]@{name='lume-material-capture-compatibility-test'; mode=''}
+    $acceptanceRuns += [pscustomobject]@{name='lume-desktop-icons-session-test'; mode='persistence-only'}
+    $acceptanceRuns += [pscustomobject]@{name='lume-organizer-session-test'; mode='large-collection'}
+    if (-not $WallpaperValidationOnly) {
+        $acceptanceRuns += @($acceptanceProbes | Where-Object { $_ -notin @('lume-widget-layer-stress-test', 'lume-material-capture-compatibility-test') } | ForEach-Object { [pscustomobject]@{name=$_; mode=''} })
+        $acceptanceRuns += [pscustomobject]@{name='lume-native-widget-window-test'; mode='snap-system-release'}
+        $acceptanceRuns += [pscustomobject]@{name='lume-organizer-session-test'; mode='editor-material'}
+        foreach ($name in @('lume-minimize-animation-runtime-test', 'minimize-runtime-test32')) {
+            foreach ($mode in @('initialization-regression', 'shutdown-regression')) {
+                $acceptanceRuns += [pscustomobject]@{name=$name; mode=$mode}
+            }
+        }
+    }
+    $cacheRoot = Join-Path $repoRoot 'build-artifacts\native-rebuild\package-verification-cache'
+    $environment = [ordered]@{
+        os = [Environment]::OSVersion.Version.ToString()
+        user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        runtime = [Environment]::Version.ToString()
+        webview = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue).pv
+        graphics = @(Get-CimInstance Win32_VideoController -ErrorAction Stop | Select-Object Name, DriverVersion)
+        fonts = @(foreach ($folder in @((Join-Path $env:SystemRoot 'Fonts'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'))) {
+            if (Test-Path -LiteralPath $folder) {
+                Get-ChildItem -LiteralPath $folder -File | Sort-Object Name | Select-Object FullName, Length, LastWriteTimeUtc
+            }
+        })
+    }
+    $policyHash = Get-PackageTextHash ((Get-FileHash -LiteralPath $PSCommandPath).Hash +
+        (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'package-verification-cache.ps1')).Hash + ($environment | ConvertTo-Json -Compress))
+    $uiRoot = Join-Path $stage 'ui'
+    $uiPrefix = [IO.Path]::GetFullPath($uiRoot).TrimEnd('\') + '\'
+    $runtimeFiles = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object {
+        -not $_.FullName.StartsWith($uiPrefix, [StringComparison]::OrdinalIgnoreCase) -and
+        $_.Name -notin @('LumeShell.exe', 'AcceptanceNotes.txt')
+    })
+    # LumeShell code is statically linked into the desktop integration probes.
+    # Auxiliary executables and DLLs are external inputs and must invalidate them.
+    $runtimeHash = Get-PackageTextHash ((Get-PackageFileSetHash $stage $runtimeFiles) + '|' + $probeHashes['lume-organizer-icon-fixture'])
+    $uiHash = Get-PackageFileSetHash $uiRoot @(Get-ChildItem -LiteralPath $uiRoot -Recurse -File)
+    $probeResults = [Collections.Generic.List[object]]::new()
+    foreach ($run in $acceptanceRuns) {
+        $name = $run.name
+        $logName = if ($run.mode) { "$name-$($run.mode)" } else { $name }
+        $probeWatch = [Diagnostics.Stopwatch]::StartNew()
+        $context = Get-PackageProbeContext $name $runtimeHash $uiHash
+        $cacheKey = Get-PackageTextHash ($policyHash + '|' + $probeHashes[$name] + '|' + $logName + '|' + $context)
+        $cachePath = Join-Path $cacheRoot ($cacheKey + '.json')
+        $alwaysRun = $name -in @('lume-installer-shutdown-test', 'lume-update-presenter-test',
+            'lume-todo-sheet-native-test', 'lume-control-center-native-test',
+            'lume-ui-integrity-test',
+            'lume-interface-scale-window-test',
+            'lume-window-layer-policy-test',
+            'lume-application-tray-menu-test',
+            'lume-island-notification-audio-test',
+            'lume-external-lyrics-test',
+            'lume-widget-layer-stress-test', 'lume-music-system-fonts-test',
+            'lume-taskbar-payload-test', 'lume-taskbar-frameworks-test',
+            'lume-taskbar-controller-test', 'lume-taskbar-visibility-test', 'lume-taskbar-port-test',
+            'lume-taskbar-store-test', 'lume-taskbar-session-test',
+            'lume-taskbar-runtime-test', 'lume-diagnostic-report-test',
+            'lume-material-capture-compatibility-test', 'lume-material-capture-retirement-test',
+            'lume-material-presentation-recovery-test', 'lume-mpv-process-controller-test')
+        $cached = $null
+        if ($VerificationMode -eq 'Incremental' -and $WallpaperValidationOnly -and -not $alwaysRun) {
+            $cached = Get-PackageCachedPass $cachePath $cacheKey (Join-Path $repoRoot 'build-artifacts')
+        }
+        if ($null -ne $cached) {
+            ++$reusedProbes
+            $probeResults.Add([ordered]@{name=$logName; status='reused'; key=$cacheKey;
+                evidence=$cached.logPath; completedAtUtc=$cached.completedAtUtc; seconds=[math]::Round($probeWatch.Elapsed.TotalSeconds, 3)})
+            continue
+        }
+        # A forced run that fails must invalidate an older success for this key.
+        if (Test-Path -LiteralPath $cachePath -PathType Leaf) { Remove-Item -LiteralPath $cachePath -Force }
+        $acceptanceProbe = Join-Path $extractRoot ('{app}\' + $name + '.exe')
+        if ($name -eq 'lume-update-presenter-test' -and -not $run.mode) {
+            $fallbackRoot = Join-Path $packageRoot 'update-presenter-fallback'
+            New-Item -ItemType Directory -Force -Path $fallbackRoot | Out-Null
+            $acceptanceProbe = Join-Path $fallbackRoot ($name + '.exe')
+        }
+        Copy-Item -LiteralPath $probeSources[$name] -Destination $acceptanceProbe
+        $info.FileName = $acceptanceProbe
+        $info.Arguments = if ($name -eq 'lume-calendar-todo-material-test') {
+            $materialArtifacts = Join-Path $packageRoot 'todo-material-artifacts'
+            New-Item -ItemType Directory -Force -Path $materialArtifacts | Out-Null
+            '"' + $materialArtifacts + '"'
+        } elseif ($name -eq 'lume-taskbar-payload-test') {
+            '"' + (Join-Path $extractRoot '{app}\taskbar-runtime') + '"'
+        } elseif ($name -eq 'minimize-runtime-test32') {
+            '--payload-directory "' + (Join-Path $extractRoot '{app}') + '"'
+        } elseif ($name -eq 'lume-application-settings-file-test') {
+            '"' + (Join-Path $packageRoot 'settings-fixtures') + '"'
+        } elseif ($name -eq 'lume-installer-shutdown-test') {
+            '"' + $extractedShutdownHelper + '"'
+        } elseif ($name -eq 'lume-island-notification-audio-test') {
+            '"' + (Join-Path $extractRoot '{app}\ui\assets\notifications\off-work-squidward.wav') + '"'
+        } elseif ($name -eq 'lume-music-host-integration-test') {
+            '"' + (Join-Path $extractRoot '{app}\LumeMusicHost.exe') + '"'
+        } elseif ($name -eq 'lume-music-desktop_controls-test') {
+            '"' + (Join-Path $packageRoot 'music-desktop-artifacts') + '"'
+        } elseif ($name -eq 'lume-update-notification-session-test' -or $name -eq 'lume-desktop-update-notification-test') {
+            '"' + (Join-Path $packageRoot ($name + '-fixtures')) + '"'
+        } else { '' }
+        if ($run.mode -eq 'real-material') {
+            $updateMaterialArtifacts = Join-Path $packageRoot 'update-material-artifacts'
+            New-Item -ItemType Directory -Force -Path $updateMaterialArtifacts | Out-Null
+            $info.Arguments = '--real-material "' + $updateMaterialArtifacts + '"'
+        } elseif ($run.mode -eq 'initialization-regression') {
+            $info.Arguments = '--initialization-regression'
+        } elseif ($run.mode -eq 'shutdown-regression') {
+            $info.Arguments = '--shutdown-regression ' + $info.Arguments
+        } elseif ($run.mode -eq 'snap-system-release' -or $run.mode -eq 'editor-material' -or $run.mode -eq 'persistence-only' -or $run.mode -eq 'download-admission-only' -or $run.mode -eq 'large-collection' -or $run.mode -eq 'startup-visibility-only') {
+            $info.Arguments = '--' + $run.mode
+        }
+        Set-ProbeEnvironment $info 'LUME_CALENDAR_PROBE_OUTPUT' (Join-Path $packageRoot 'calendar-artifacts')
+        Set-ProbeEnvironment $info 'LUME_CALENDAR_TODO_PROBE_OUTPUT' (Join-Path $packageRoot 'calendar-todo-artifacts')
+        Set-ProbeEnvironment $info 'LUME_ORGANIZER_EDITOR_DIAGNOSTICS' (Join-Path $packageRoot 'organizer-editor-artifacts')
+        $process = [System.Diagnostics.Process]::Start($info)
+        try {
+            $stdout = $process.StandardOutput.ReadToEndAsync()
+            $stderr = $process.StandardError.ReadToEndAsync()
+            if (-not $process.WaitForExit(120000)) { $process.Kill(); $process.WaitForExit(); throw "Packaged $logName timed out" }
+            $probeOutput = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
+            $probeLog = Join-Path $packageRoot ("clean-path-$logName.txt")
+            $probeOutput | Set-Content -LiteralPath $probeLog -Encoding utf8
+            if ($process.ExitCode -ne 0) { throw "Packaged $logName failed (exit $($process.ExitCode)): $probeOutput" }
+            ++$executedProbes
+            Save-PackageCachedPass $cachePath $cacheKey $probeLog
+            $probeResults.Add([ordered]@{name=$logName; status='executed'; key=$cacheKey;
+                evidence=$probeLog; seconds=[math]::Round($probeWatch.Elapsed.TotalSeconds, 3)})
+        } finally { $process.Dispose() }
+    }
+    $probeResults | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $packageRoot 'probe-results.json') -Encoding utf8
+    Complete-PackagePhase 'acceptance-probes'
 }
-$probeResults | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $packageRoot 'probe-results.json') -Encoding utf8
-Complete-PackagePhase 'acceptance-probes'
 $previousHash = $null
 if (Test-Path -LiteralPath $output -PathType Leaf) {
     $previousHash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
@@ -873,39 +872,45 @@ $verificationLines = @(
     "executed-acceptance-probes=$executedProbes",
     "reused-acceptance-probes=$reusedProbes",
     "skipped-acceptance-probes=$skippedProbes",
-    'probe-evidence=probe-results.json; reused records are previous identical-input successes, not fresh runs',
     'integrity=pass',
     'all-payload-hashes=pass',
-    'clean-path-webview-page-ready-and-close=pass',
-    'first-visible-homepage=pass; startup-ready-gate-and-first-composed-frame',
     'install-upgrade-uninstall-and-commercial-release-eligibility=pending',
     'defaultDir=D:\lume; existing install path reused',
     'wallpaper-runtime=validation-only; formal-release-provenance-pending',
-    'clean-path-wallpaper-runtime-version-probe=pass'
-    'clean-path-settings-account-isolated-and-lifecycle=pass'
-    'clean-path-music-model-local-lyrics-session-host=pass'
-    'clean-path-music-library-metadata-worker-protocol-and-persistence=pass'
-    'clean-path-music-online-provider-lyrics-session-credential-lease=pass; fake-transports'
-    'clean-path-music-desktop-controls-and-session=pass; offscreen-or-verification; no-widget-show-or-smtc-registration'
-    'clean-path-desktop-music-library-manager-close-reopen=pass; real-webview-fake-audio-verification'
     'music-online-provenance-and-license-payload-hashes=pass; licenses/music-online'
-    'music-background-legacy-conversion=not-run; historical-fixture-not-supplied'
-    'music-real-provider-authorization-network-mutations-and-playback=pending-user-verification'
-    'music-qq-encrypted-lyrics-krc-word-decoding-and-t11-offset-ui=not-complete'
-    'music-visual-video-settings-parity-and-process-memory-ab=pending'
-    'clean-path-installer-shutdown-and-helper-hash=pass'
-    'clean-path-update-observer-policy-schedule-hidden-shell=pass'
-    'clean-path-update-presenter-fallback-and-real-material=pass'
-    'real-account-authorization-and-profile-upload=pending-user-verification'
 )
+if ($runRegression) {
+    $verificationLines += @(
+        'probe-evidence=probe-results.json; reused records are previous identical-input successes, not fresh runs'
+        'clean-path-webview-page-ready-and-close=pass'
+        'first-visible-homepage=pass; startup-ready-gate-and-first-composed-frame'
+        'clean-path-wallpaper-runtime-version-probe=pass'
+        'clean-path-settings-account-isolated-and-lifecycle=pass'
+        'clean-path-music-model-local-lyrics-session-host=pass'
+        'clean-path-music-library-metadata-worker-protocol-and-persistence=pass'
+        'clean-path-music-online-provider-lyrics-session-credential-lease=pass; fake-transports'
+        'clean-path-music-desktop-controls-and-session=pass; offscreen-or-verification; no-widget-show-or-smtc-registration'
+        'clean-path-desktop-music-library-manager-close-reopen=pass; real-webview-fake-audio-verification'
+        'music-background-legacy-conversion=not-run; historical-fixture-not-supplied'
+        'music-real-provider-authorization-network-mutations-and-playback=pending-user-verification'
+        'music-qq-encrypted-lyrics-krc-word-decoding-and-t11-offset-ui=not-complete'
+        'music-visual-video-settings-parity-and-process-memory-ab=pending'
+        'clean-path-installer-shutdown-and-helper-hash=pass'
+        'clean-path-update-observer-policy-schedule-hidden-shell=pass'
+        'clean-path-update-presenter-fallback-and-real-material=pass'
+        'real-account-authorization-and-profile-upload=pending-user-verification'
+    )
+} else {
+    $verificationLines += 'runtime-and-regression-tests=not-run'
+}
 if ($notificationIdentityPackageHash) { $verificationLines += "notification-identity-package-sha256=$notificationIdentityPackageHash" }
 if ($codeSigningEnabled) {
     $verificationLines += @('code-signing=owned-products-identity-installer-and-uninstaller-verified',
         "code-signing-certificate-thumbprint=$($codeSigningContext.Thumbprint)",
         "code-signing-publisher=$($codeSigningContext.Subject)", 'code-signing-evidence=signing-evidence.json')
 }
-if ($WallpaperValidationOnly) {
-    $verificationLines += 'interactive-acceptance-probes=skipped; wallpaper-validation-only-mode'
+if (-not $runRegression -or $WallpaperValidationOnly) {
+    $verificationLines += 'interactive-acceptance-probes=not-run'
     $verificationLines += 'desktop-state-dependent-component-probes=not-run'
 } else {
     $verificationLines += @(

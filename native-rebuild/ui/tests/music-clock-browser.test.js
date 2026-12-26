@@ -108,7 +108,7 @@ test('production Edge music clock retains display-only anchors and accepts nativ
         return route.continue();
       });
       await page.addInitScript({content:`(${installClockProbe.toString()})();
-        if(window===window.top)(${installMusicPreferencesHarness.toString()})();`});
+        if(window===window.top)(${installMusicPreferencesHarness.toString()})('classic');`});
       const screenshot=async name=>{
         const file=`${result.name}-${name}.png`;
         await page.screenshot({path:path.join(evidence,file)});
