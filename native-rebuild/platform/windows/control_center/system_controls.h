@@ -42,6 +42,9 @@ struct State {
     bool batteryAvailable = false, charging = false;
     int battery = 0;
     bool trayAvailable = false;   // the taskbar notification overflow can be opened
+    // A connected WLAN is behind a captive portal: Windows reports constrained
+    // Internet access until the user completes the web sign-in.
+    bool captivePortal = false;
 };
 // display: selected display (empty picks the first adjustable one).
 // readBrightness=false keeps the cached value (DDC/CI reads are slow).

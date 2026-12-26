@@ -143,7 +143,10 @@ ConnectResult Connect(const std::wstring& ssid, const std::wstring& password) {
         else if (found->auth == DOT11_AUTH_ALGO_RSNA_PSK) authentication = L"WPA2PSK";
         else if (found->auth == DOT11_AUTH_ALGO_WPA_PSK) authentication = L"WPAPSK";
         else if (found->auth == static_cast<DOT11_AUTH_ALGORITHM>(9) /* WPA3 SAE */) authentication = L"WPA3SAE";
-        else return ConnectResult::Unsupported;  // enterprise, WEP, OWE: Windows Settings
+        else if (found->auth == DOT11_AUTH_ALGO_WPA || found->auth == DOT11_AUTH_ALGO_RSNA ||
+                 found->auth == DOT11_AUTH_ALGO_WPA3 || found->auth == DOT11_AUTH_ALGO_WPA3_ENT)
+            return ConnectResult::Enterprise;  // 802.1X campus / company networks
+        else return ConnectResult::Unsupported;  // WEP, OWE and other legacy types
         if (encryption.empty()) encryption = found->cipher == DOT11_CIPHER_ALGO_TKIP ? L"TKIP" : L"AES";
         if (found->network.secured && (password.size() < 8 || password.size() > 63)) return ConnectResult::NeedsPassword;
         std::wstring xml = L"<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>" + Xml(ssid) +

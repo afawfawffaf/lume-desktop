@@ -538,6 +538,13 @@ State Read(const std::wstring& display, bool readBrightness) {
         try { state.hotspotOn = manager->TetheringOperationalState() == Operators::TetheringOperationalState::On; } catch (...) { diag::Log("control-center", "caught: hotspot state read"); }
     }
     ReadAudio(state);
+    // Campus, hotel and cafe Wi-Fi often report constrained Internet access
+    // while Windows waits for the browser sign-in. Only a WLAN profile counts.
+    try {
+        const auto profile = Connectivity::NetworkInformation::GetInternetConnectionProfile();
+        state.captivePortal = profile && profile.IsWlanConnectionProfile() &&
+            profile.GetNetworkConnectivityLevel() == Connectivity::NetworkConnectivityLevel::ConstrainedInternetAccess;
+    } catch (...) {}
     if (readBrightness) ReadBrightness();
     for (const auto& item : adjustable) state.displays.push_back({item.device, item.name});
     if (!adjustable.empty()) {

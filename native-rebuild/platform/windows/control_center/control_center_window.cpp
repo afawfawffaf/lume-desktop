@@ -49,7 +49,7 @@ nlohmann::json Encode(const cc::State& s) {
             {"brightness", {{"available", s.brightnessAvailable}, {"level", s.brightness}, {"display", Utf8(s.display)},
                             {"displays", Choices(s.displays)}}},
             {"battery", {{"available", s.batteryAvailable}, {"percent", s.battery}, {"charging", s.charging}}},
-            {"tray", s.trayAvailable}};
+            {"tray", s.trayAvailable}, {"captivePortal", s.captivePortal}};
 }
 // Windows settings pages the panel may open; anything else is refused.
 const wchar_t* SettingsUri(const std::string& page) {
@@ -104,7 +104,8 @@ struct Worker {
                 const auto password = v.contains("password") && v["password"].is_string() ? Wide(v["password"].get<std::string>()) : std::wstring{};
                 const auto result = cc::Connect(joining, password);
                 joinStatus = result == cc::ConnectResult::Started ? "started" : result == cc::ConnectResult::NeedsPassword ? "needs-password" :
-                             result == cc::ConnectResult::Unsupported ? "unsupported" : "failed";
+                             result == cc::ConnectResult::Unsupported ? "unsupported" :
+                             result == cc::ConnectResult::Enterprise ? "enterprise" : "failed";
                 joinDeadline = GetTickCount64() + 15000;
             }
             else return {};
@@ -348,7 +349,8 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto wifi=Group("wifi");Panel({115,17,145,30},15,.08f);Text(state.value("ethernet",false)?T(L"以太网",L"Ethernet"):Wide(wifi.value("ssid",std::string{})),{124,16,127,32},12,.8f);
         const auto battery=Group("battery");if(battery.value("available",false))Text(std::to_wstring(battery.value("percent",0))+L"%",{269,16,50,32},12,.75f);
         const auto sub=[&](const char* key){return !Available(key)?T(L"不可用",L"Unavailable"):On(key)?T(L"已开启",L"On"):T(L"已关闭",L"Off");};
-        Tile(16,60,"wifi",L"Wi-Fi",wifi.value("ssid",std::string{}).empty()?sub("wifi"):Wide(wifi["ssid"].get<std::string>()),true);
+        const bool portal=On("wifi")&&state.value("captivePortal",false);
+        Tile(16,60,"wifi",L"Wi-Fi",portal?T(L"需网页认证",L"Sign in"):wifi.value("ssid",std::string{}).empty()?sub("wifi"):Wide(wifi["ssid"].get<std::string>()),true);
         Tile(191,60,"bluetooth",T(L"蓝牙",L"Bluetooth"),sub("bluetooth"),true);
         const auto reason=Group("hotspot").value("reason",std::string{});
         const auto hotSub=Available("hotspot")?sub("hotspot"):reason=="no-network"?T(L"未连接网络",L"No network"):
@@ -453,16 +455,25 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         Button({16,374,340,34},wifi?T(L"更多 Wi-Fi 设置",L"More Wi-Fi settings"):T(L"更多蓝牙设置",L"More Bluetooth settings"),"settings",wifi?"wifi-more":"bluetooth");
         if(wifi)Button({270,330,86,30},T(L"刷新",L"Refresh"),"scan",{},Available("wifi"));
         const auto rows=state.value(wifi?"networks":"devices",Json::array());
-        const int total=static_cast<int>(rows.size()),visible=4;scroll=std::clamp(scroll,0,std::max(0,total-visible));
+        const bool portal=wifi&&on&&state.value("captivePortal",false);
+        const float top=portal?104.f:60.f;
+        if(portal){
+            canvas->Rounded({16,56,340,40},13,Accent(),.95f);
+            Text(T(L"需要登录网络",L"Sign in to network"),{30,56,180,40},12.5f,1,true);
+            Text(T(L"打开登录页",L"Open sign-in page"),{206,56,116,40},12,1,false,WidgetTextAlign::Right);
+            Glyph("right",326,66,1);
+            Hit({16,56,340,40},"portal");
+        }
+        const int total=static_cast<int>(rows.size()),visible=portal?3:4;scroll=std::clamp(scroll,0,std::max(0,total-visible));
         if(!on){Text(wifi?T(L"Wi-Fi 已关闭",L"Wi-Fi is off"):T(L"蓝牙已关闭",L"Bluetooth is off"),{16,130,340,80},13,.65f,false,WidgetTextAlign::Center);return;}
         if(rows.empty()){Text(wifi?T(L"附近没有找到网络",L"No networks found nearby"):T(L"没有已配对的设备",L"No paired devices"),{16,130,340,80},13,.65f,false,WidgetTextAlign::Center);return;}
-        for(int i=0;i<visible&&i+scroll<total;++i){const auto& row=rows[static_cast<std::size_t>(i+scroll)];const float y=60+i*65.f;
+        for(int i=0;i<visible&&i+scroll<total;++i){const auto& row=rows[static_cast<std::size_t>(i+scroll)];const float y=top+i*65.f;
             const bool connected=row.value("connected",false);Panel({16,y,340,57},14,connected?.12f:.06f);
             const int signal=row.value("signal",0);Glyph(wifi?"wifi":"bluetooth",28,y+18,1,signal>=75?4:signal>=50?3:signal>=25?2:1);const auto name=row.value(wifi?"ssid":"name",std::string{});
             Text(Wide(name),{62,y+7,196,24},13,1,true);
-            std::wstring subtitle=connected?T(L"已连接",L"Connected"):wifi?(row.value("secured",false)?T(L"安全",L"Secured"):T(L"开放",L"Open network")):T(L"未连接",L"Not connected");
+            std::wstring subtitle=connected?(portal?T(L"已连接 · 需要登录",L"Connected · sign in"):T(L"已连接",L"Connected")):wifi?(row.value("secured",false)?T(L"安全",L"Secured"):T(L"开放",L"Open network")):T(L"未连接",L"Not connected");
             const auto join=state.value("join",Json::object());if(wifi&&join.value("ssid",std::string{})==name){const auto status=join.value("status",std::string{});
-                if(status=="started")subtitle=T(L"正在连接…",L"Connecting…");else if(status=="failed"||status=="needs-password")subtitle=T(L"连接失败，请重试",L"Could not connect. Try again.");else if(status=="unsupported")subtitle=T(L"请在 Windows 设置中连接",L"Use Windows settings");}
+                if(status=="started")subtitle=T(L"正在连接…",L"Connecting…");else if(status=="failed"||status=="needs-password")subtitle=T(L"连接失败，请重试",L"Could not connect. Try again.");else if(status=="unsupported")subtitle=T(L"请在 Windows 设置中连接",L"Connect from Windows Settings");else if(status=="enterprise")subtitle=T(L"校园网/企业网请在设置认证",L"Enterprise network: use Windows Settings");}
             Text(subtitle,{62,y+31,202,19},11.5f,.65f);
             if(wifi)Button({270,y+12,76,34},connected?T(L"断开",L"Disconnect"):T(L"连接",L"Connect"),connected?"disconnect":"network",row,Available("wifi"));
         }
@@ -561,6 +572,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto& key=hit.key;
         if(key=="page"){page=hit.value.get<std::string>();picker.clear();scroll=0;focus=-1;Push("view",page);}
         else if(key=="back"){page.clear();picker.clear();scroll=0;focus=-1;Push("view","");}
+        else if(key=="portal"){
+            // NCSI's redirect URL sends the default browser to the sign-in page
+            // intercepted by the captive portal, without anything stored by Lume.
+            ShellExecuteW(nullptr,L"open",L"http://www.msftconnecttest.com/redirect",nullptr,nullptr,SW_SHOWNORMAL);Close();return;
+        }
         else if(key.rfind("slider:",0)==0)return;
         else if(key=="spatial"){
             const auto endpoint=Wide(hit.value.get<std::string>());

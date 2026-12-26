@@ -14,7 +14,8 @@ struct Network {
 std::vector<Network> Networks();
 // Asks the adapter for a fresh scan; Networks() reflects it a few seconds later.
 void ScanNetworks();
-enum class ConnectResult { Started, NeedsPassword, Unsupported, Failed };
+// Enterprise: 802.1X (campus / company) profiles must be created in Windows Settings.
+enum class ConnectResult { Started, NeedsPassword, Unsupported, Enterprise, Failed };
 // Saved networks connect with their profile; open networks and secured ones
 // with a password get a new per-user profile (WPA2/WPA3 personal).
 ConnectResult Connect(const std::wstring& ssid, const std::wstring& password);
