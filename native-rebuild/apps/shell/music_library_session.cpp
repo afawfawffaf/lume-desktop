@@ -3,6 +3,7 @@
 
 #include "platform/windows/music_local_files.h"
 #include "platform/windows/music_metadata.h"
+#include "platform/windows/music_recordings.h"
 #include "vendor/nlohmann/json.hpp"
 
 #include <windows.h>
@@ -23,20 +24,10 @@ using Json = nlohmann::json;
 constexpr std::size_t kMaxImportPaths = 256;
 constexpr std::size_t kMaxScanFiles = 1024;
 
-// 本 fork：搜索用的折叠与匹配。只折叠 ASCII 大小写，与页面侧的行为一致。
-std::string Folded(std::string_view value) {
-    std::string out;
-    out.reserve(value.size());
-    for (const char c : value) {
-        out.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
-    }
-    return out;
-}
-
-bool Matches(const music::Track& track, std::string_view needle) {
-    return Folded(track.title).find(needle) != std::string::npos ||
-        Folded(track.artist).find(needle) != std::string::npos ||
-        Folded(track.album).find(needle) != std::string::npos;
+bool Matches(const music::Track& track, const std::wstring& needle) {
+    return music::RecordingKey(track.title).find(needle) != std::wstring::npos ||
+        music::RecordingKey(track.artist).find(needle) != std::wstring::npos ||
+        music::RecordingKey(track.album).find(needle) != std::wstring::npos;
 }
 constexpr std::size_t kMaxScanEntries = 16384;
 constexpr std::size_t kMaxArtworkFiles = 256;
@@ -419,11 +410,15 @@ struct MusicLibrarySession::Impl {
         limit = std::min<std::size_t>(limit, 4096);
         // 本 fork：一页只是窗口，匹配在整库上做，所以查询能找到当前页之外的曲目。
         std::vector<const music::LibraryEntry*> matched;
-        const auto needle = Folded(query);
-        matched.reserve(entries.size());
-        for (const auto& entry : entries) {
-            if (needle.empty() || Matches(entry.track, needle)) matched.push_back(&entry);
+        const auto needle = music::RecordingKey(query);
+        std::set<std::string> hits;
+        if (!needle.empty()) {
+            for (const auto& entry : entries)
+                if (Matches(entry.track, needle)) hits.insert(Preferred(entry.track.id));
         }
+        matched.reserve(entries.size());
+        for (const auto& entry : entries)
+            if (needle.empty() || hits.count(Preferred(entry.track.id))) matched.push_back(&entry);
         const auto begin = std::min(offset, matched.size()), end = begin + std::min(limit, matched.size() - begin);
         for (auto i = begin; i < end; ++i) {
             const auto& entry = *matched[i];
@@ -432,12 +427,24 @@ struct MusicLibrarySession::Impl {
                 {"album", track.album}, {"source", ""}, {"artwork", track.artwork},
                 {"duration", track.duration}, {"available", entry.unavailable.empty()},
                 {"error", entry.unavailable}});
+            const auto version = recordings.find(track.id);
+            if (version != recordings.end() && entry.unavailable.empty()) {
+                tracks.back()["recordingId"] = version->second.preferred;
+                tracks.back()["versionLabel"] = version->second.label;
+            }
         }
         return Wide(Json{{"version", 1}, {"scope", "musicLibrary"}, {"type", "state"}, {"loaded", loaded},
             {"error", error}, {"total", matched.size()}, {"offset", begin}, {"limit", limit},
             {"tracks", std::move(tracks)}}.dump());
     }
 
+    std::string Preferred(const std::string& id) const {
+        const auto it = recordings.find(id);
+        return it == recordings.end() ? id : it->second.preferred;
+    }
+
+    music::RecordingGroups recordings;
+    bool recordingsReady = false;
     MusicLibrarySessionOptions options;
     music::MusicLibrary library;
     std::unique_ptr<Directories> directories;
@@ -461,7 +468,21 @@ MusicLibraryImportResult MusicLibrarySession::Import(const std::vector<std::wstr
 std::vector<music::Track> MusicLibrarySession::Tracks() {
     if (!Restore()) return {};
     impl_->Revalidate();
+    impl_->recordings.clear();
+    impl_->recordingsReady = false;
     return impl_->library.Tracks();
+}
+void MusicLibrarySession::RefreshRecordings() {
+    if (!impl_->loaded || impl_->recordingsReady) return;
+    try {
+        impl_->recordings = music::FindRecordings(impl_->library.Entries(), impl_->options.cancelled);
+    } catch (...) {
+        impl_->recordings.clear(); // Never hide tracks when comparison fails.
+    }
+    impl_->recordingsReady = true;
+}
+std::string MusicLibrarySession::PreferredRecording(const std::string& id) const {
+    return impl_->Preferred(id);
 }
 std::optional<music::Track> MusicLibrarySession::Resolve(std::string_view id) {
     if (!Restore()) return {};

@@ -133,6 +133,10 @@ MusicMvSessionOptions MusicMvOptions(const DesktopApplicationOptions& options, s
     MusicMvSessionOptions mv;
     mv.verification = options.verification;
     mv.wake = std::move(wake);
+    if (!options.musicPreferencesPath.empty()) {
+        mv.pinsPath = (std::filesystem::u8path(options.musicPreferencesPath).parent_path() /
+            L"music-mv-pins.json").u8string();
+    }
     // Verification runs never touch the network; tests inject their own transport.
     return mv;
 }
@@ -855,9 +859,15 @@ struct DesktopApplication::State {
     // ---- 桌面歌词大卡片（本 fork 新增）-------------------------------------
     // 卡片开在桌面层，像组件一样记住自己的矩形。打开不阻塞壳层：页面先空着，
     // 脚本就绪后再要快照。
-    void ToggleMusicPage(){
+    void ToggleMusicPage(bool floating = false){
         if(exiting)return;
         if(musicPage.IsOpen()){
+            if(floating && !musicPage.Floating()) {
+                musicPage.SetFloating(true);
+                musicMvSent.clear();
+                PushMusicMv();
+                return;
+            }
             // 卡片在时背景表面归它所有；下次主窗口打开时再重新决定。
             musicPage.Close();
             musicBackground.SetVisible(false);
@@ -872,7 +882,7 @@ struct DesktopApplication::State {
         bilibiliCardSent.clear();        // 卡片自己画背景，所以在任何 choose/select 到达前就要标记为可见，
         // 否则会话会拒绝它自己的操作。
         musicBackground.SetVisible(true);
-        if(musicPage.Open()){
+        if(musicPage.Open(floating)){
             musicPage.ConfigureMusicFonts(musicFonts.AssetDirectory().wstring(),
                 [this](std::wstring_view filename){return musicFonts.AssetSize(filename);});
             PushMusicPage();
@@ -888,7 +898,10 @@ struct DesktopApplication::State {
         // created asynchronously, and a cached "already sent" flag once swallowed
         // the only frame it would ever have needed.
         {
-            const auto mvMessage=ui::EncodeMusicMvState(musicMv.State());
+            auto mvState=musicMv.State();
+            mvState.floating=musicPage.IsOpen() || musicMvWindow.IsOpen();
+            StampTransport(mvState);
+            const auto mvMessage=ui::EncodeMusicMvState(mvState);
             Post(mvMessage);
             if(musicPage.IsOpen()&&musicPage.Ready())musicPage.Post(mvMessage);
         }
@@ -1094,7 +1107,7 @@ struct DesktopApplication::State {
         return true;
     }
     // 本 fork：按指定歌单同步；id 为空时用脚本自己的默认选择。
-    void StartLxSync(const std::string& listId, bool lyricsOnly=false) {
+    void StartLxSync(const std::string& listId, bool lyricsOnly=false, const std::string& quality="auto", bool checkLibrary=true) {
         ResolveLxSyncPaths();
         if(lxSync.Running()){musicLibraryCoordinator.Failure("busy");return;}
         if(!EnsureLxDatabase())return;
@@ -1110,7 +1123,13 @@ struct DesktopApplication::State {
         std::wstring extra=L" --db \""+lxSyncDatabase+L"\"";
         const auto config=LxSyncConfigPath();
         if(!config.empty())extra+=L" --config \""+config.wstring()+L"\"";
+        if(!lyricsOnly && checkLibrary && !options.musicLibrary.root.empty())
+            extra+=L" --library \""+(options.musicLibrary.root/L"library.json").wstring()+L"\"";
         if(lyricsOnly)extra+=L" --lyrics-only";
+        else if(quality=="flac")extra+=L" --quality flac";
+        else if(quality=="320k")extra+=L" --quality 320k";
+        else if(quality=="128k")extra+=L" --quality 128k";
+        else extra+=L" --quality auto";
         if(!listId.empty()) {
             if(listId.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) {
                 lxSyncActive=false;
@@ -1191,6 +1210,7 @@ struct DesktopApplication::State {
             lxSyncState=nlohmann::json{{"active",true},
                 {"stage",event.stage.empty()?std::string("download"):event.stage},
                 {"done",event.done},{"total",event.total}};
+            if(!event.activity.empty())lxSyncState["activity"]=event.activity;
             PublishSyncProgress();
         }
     }
@@ -1560,12 +1580,21 @@ struct DesktopApplication::State {
     // 汇到这里执行；卡片的独立 WebView 没有主窗口那条消息通道。
     void HandleMusicMv(const ui::MusicMvCommand& mvCommand){
         if(exiting)return;
-        if(mvCommand.floatOn)SetMusicMvWindow(true);
-        else if(mvCommand.floatOff)SetMusicMvWindow(false);
+        if(mvCommand.floatOn) {
+            if(!musicPage.IsOpen())ToggleMusicPage(true);
+            else if(!musicPage.Floating())ToggleMusicPage(true);
+            PushMusicMv();
+        }
+        else if(mvCommand.floatOff) {
+            if(musicPage.IsOpen())ToggleMusicPage();
+            else if(musicMvWindow.IsOpen())SetMusicMvWindow(false);
+            PushMusicMv();
+        }
         else {
             if(mvCommand.setEnabled)musicMv.SetEnabled(mvCommand.enabled);
             else if(mvCommand.pin)musicMv.Pin();
             else if(mvCommand.unpin)musicMv.Unpin();
+            else if(mvCommand.clearManual)musicMv.ClearManual();
             else if(mvCommand.pinQuery)musicMv.PinQuery(mvCommand.query);
             // 本 fork：候选列表。用户先看到前三个结果再挑，不靠匹配算法替他决定。
             else if(mvCommand.searchCandidates){
@@ -1631,7 +1660,7 @@ struct DesktopApplication::State {
         auto state=musicMv.State();
         // The floating window's existence is a shell fact; the pages only mirror
         // it, so it is stamped on here rather than living in the MV session.
-        state.floating=musicMvWindow.IsOpen();
+        state.floating=musicPage.IsOpen() || musicMvWindow.IsOpen();
         StampTransport(state);
         const auto message=ui::EncodeMusicMvState(state);
         if(message==musicMvSent)return;
@@ -1677,7 +1706,8 @@ struct DesktopApplication::State {
         Post(musicDesktop.State());
         if(options.notesVisible)Post(notes.State());
         EnsureMusicLibrary();
-        if(musicLibraryStarted)musicLibrary.Page();
+        // 本 fork：界面一次显示全部本地歌曲，回到前台时不能再用 100 首的默认页覆盖。
+        if(musicLibraryStarted)musicLibrary.Page(0, music::kMaxLibraryTracks);
         if(!options.musicPreferencesPath.empty())Post(musicPreferences.State());
         ReminderStatus();
         PostDiagnosticsState();
@@ -1965,7 +1995,7 @@ struct DesktopApplication::State {
             // syncLx、listLists、syncLxList、importFolder、syncRunning。
             [this]{StartLxSync();},
             [this]{ListLxPlaylists();},
-            [this](const std::string& id){StartLxSync(id);},
+            [this](const std::string& id,const std::string& quality,bool checkLibrary){StartLxSync(id,false,quality,checkLibrary);},
             [this]{ImportFolder();},
             [this]{return lxSync.Running();},
             [this](const std::string& id){StartLxSync(id,true);},

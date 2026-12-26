@@ -47,7 +47,7 @@ struct RadialWindow::Impl {
     HINSTANCE instance;std::function<void(UINT)> action;std::function<void()> changed;
     HWND window=nullptr;unsigned dpi=96;bool visible=false,frosted=false,menu=false;
     int hover=-1,pressed=-1;
-    std::unique_ptr<WidgetCanvas> canvas;WidgetBitmap bitmap;WidgetMaterialRuntime material;
+    std::unique_ptr<WidgetCanvas> canvas;WidgetMaterialRuntime material;
     LayeredSurface surface;
     Impl(HINSTANCE i,std::function<void(UINT)> a,std::function<void()> c):instance(i),action(std::move(a)),changed(std::move(c)){}
     ~Impl(){Stop();}
@@ -89,8 +89,7 @@ struct RadialWindow::Impl {
         if(!canvas||!canvas->Begin(320,320,dpi))return false;
         canvas->AnnularSector(Center,Center,Inner,Outer,0,360,0xffffff,1.f/255);
         RadialWindow::Draw(*canvas,hover);
-        if(!canvas->Finish(bitmap))return false;
-        if(!surface.Present(window,bitmap))return false;
+        if(!surface.Present(window,*canvas))return false;
         LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=frosted;p.opticalProfile=1;p.lightForeground=1;
         p.cornerRadius=160;p.innerRadius=76;
         BOOL animate=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animate,0);p.reducedMotion=!animate;
@@ -111,7 +110,7 @@ struct RadialWindow::Impl {
             },reinterpret_cast<LPARAM>(window));
         }
         if(window)ShowWindow(window,SW_HIDE);
-        visible=false;hover=pressed=-1;material.Detach();surface.Release();canvas.reset();bitmap={};Notify();
+        visible=false;hover=pressed=-1;material.Detach();surface.Release();canvas.reset();Notify();
     }
     void Stop(){Hide();if(window){auto old=window;window=nullptr;DestroyWindow(old);}}
     void Menu(POINT point){

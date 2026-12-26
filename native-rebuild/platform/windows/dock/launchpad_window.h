@@ -37,6 +37,7 @@ struct LaunchpadPorts {
     std::function<void(POINT screen)> backgroundContext;
     // The maximize button toggled the full work-area launchpad (persist it).
     std::function<void(bool maximized)> maximized;
+    std::function<void()> iconPageChanged = {};
 };
 // A paged glass grid above the Dock with a native search box. It springs open
 // from the Dock and fades out on close. Items can be dragged to rearrange,
@@ -89,6 +90,9 @@ public:
     int Page() const;
     int Pages() const;
     std::vector<dock::Entry> PageEntries() const;
+    // The displayed page and its neighbours, using the filtered order.
+    std::vector<dock::Entry> IconPage(int offset) const;
+    unsigned IconPixels() const;
     void Turn(int delta);
     // Testing: true while the open/close or item springs are moving.
     bool Animating() const;

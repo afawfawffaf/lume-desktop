@@ -4,7 +4,7 @@ import {musicPlayerPanel} from './music-player-panel.js';
 import {musicProviderButtons} from './music-provider-account.js';
 import {musicOnlineError,musicTrackLiked,canLikeMusicTrack} from './music-online.js';
 import {settingsFrame} from './settings-frame.js';
-import {lxSyncSummary} from './music-library.js';
+import {lxSyncSummary,lxReasons} from './music-library.js';
 
 const icon = name => MUSIC_ICONS[name] || MUSIC_ICONS.queue;
 const text = value => typeof value === 'string' ? value : '';
@@ -219,20 +219,20 @@ function sidebar(state, view, library) {
   const playlists = (library.playlists || []).filter(item => (item.owned ? 'owned' : 'subscribed') === (view.playlistGroup || 'owned'));
   const empty = view.playlistGroup === 'subscribed' ? '还没有收藏歌单' : '还没有自建歌单';
   return `<aside class="MusicSidebar" data-music-home-sidebar aria-label="音乐导航">
-    <div class="MusicBrand">音乐</div>
+    <div class="MusicBrand"><span aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>音乐</div>
     <div class="MusicNavLabel">在线音乐</div><nav class="MusicNav" aria-label="在线音乐">
       ${navButton('recommendations','首页','home',view.nav)}${navButton('albums','探索','discover',view.nav)}</nav>
     <div class="MusicNavLabel MusicNavLabel--library">我的音乐</div><nav class="MusicNav" aria-label="我的音乐">
-      ${navButton('favorites','喜欢','heart',view.nav)}${navButton('recent','最近播放','recent',view.nav)}</nav>
+      ${navButton('local','本地音乐','queue',view.nav)}${navButton('favorites','喜欢','heart',view.nav)}${navButton('recent','最近播放','recent',view.nav)}</nav>
     <section class="MusicPlaylistLibrary"><div class="MusicPlaylistTabs">
       <button type="button" data-music-playlist-group="owned" aria-pressed="${view.playlistGroup !== 'subscribed'}">自建歌单</button><span>|</span>
       <button type="button" data-music-playlist-group="subscribed" aria-pressed="${view.playlistGroup === 'subscribed'}">收藏歌单</button>
       ${control('create-playlist','新建歌单','plus',{disabled:!library.signedIn||library.loading})}</div>
       <div class="MusicPlaylistItems">${playlists.length ? playlists.map(item => `<button type="button" class="MusicPlaylistItem" data-music-playlist="${escapeHtml(musicCollectionKey(item))}" aria-current="${musicCollectionKey(item)===view.playlistId?'page':'false'}">${artwork(item,'MusicPlaylistArtwork')}<span>${escapeHtml(item.title)}</span></button>`).join('') : `<p class="MusicPlaylistEmpty">${empty}</p>`}</div></section>
-    <div class="MusicLocalLibrary">${navButton('local','本地音乐','queue',view.nav)}
-      <button class="MusicImportButton" type="button" data-music-action="import-local">${icon('upload')}<span>导入本地音乐</span></button>
-      <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>下载 LX 歌单音频</span></button>
-      <button class="MusicImportButton" type="button" data-music-action="sync-lx-lyrics"${library.localSyncing ? ' disabled' : ''}>${icon('recent')}<span>同步 LX 歌词</span></button>
+    <div class="MusicLocalLibrary"><div class="MusicNavLabel">本地工具</div>
+      ${view.nav==='local'?'':`<button class="MusicImportButton" type="button" data-music-action="import-local">${icon('upload')}<span>导入本地音乐</span></button>`}
+      <button class="MusicImportButton" type="button" data-music-action="sync-lx"${library.localSyncing ? ' disabled' : ''}>${icon('download')}<span>下载 LX 歌单音频</span></button>
+      <button class="MusicImportButton" type="button" data-music-action="sync-lx-lyrics"${library.localSyncing ? ' disabled' : ''}>${icon('lyrics')}<span>同步 LX 歌词</span></button>
       <button class="MusicImportButton" type="button" data-music-action="choose-lx-folder"${library.localSyncing ? ' disabled' : ''}>${icon('folder')}<span>更换同步文件夹</span></button>
       ${lxSyncReport(library.localSync)}</div>
   </aside>`;
@@ -240,12 +240,19 @@ function sidebar(state, view, library) {
 
 function lxSyncReport(sync) {
   if(!sync)return '';
-  if(sync.active)return `<p class="MusicLxSyncReport" role="status">${sync.stage==='lyrics'?'正在同步歌词':'正在同步'} ${sync.done} / ${sync.total}</p>`;
-  const reasons={'lyric-missing':'未找到匹配歌词','lyric-failed':'歌词写入失败','audio-failed':'音频同步失败'};
+  if(sync.active)return `<div class="MusicLxSyncReport" data-lx-progress>
+    <div>${sync.stage==='lyrics'?'同步歌词':'下载音频'}<span data-lx-count>${sync.done} / ${sync.total}</span></div>
+    <progress max="${Math.max(1,sync.total)}" value="${sync.done}" aria-label="LX 同步进度"></progress>
+    <span data-lx-activity>${escapeHtml(sync.activity||'')}</span></div>`;
+  const quality=(sync.result?.quality||[]).map(({format,count,low,high})=>{
+    const rate=!low?'':` · ${low===high?low:low+'–'+high} kbps`;
+    return `<li>${escapeHtml(format)}${rate} × ${count}</li>`;
+  }).join('');
   const details=sync.result?.details||[];
-  return `<div class="MusicLxSyncReport"><p role="status">${escapeHtml(lxSyncSummary(sync))}</p>${details.length
+  return `<div class="MusicLxSyncReport"><p role="status">${escapeHtml(lxSyncSummary(sync))}</p>
+    ${quality?`<details><summary>本次下载的音质</summary><ul>${quality}</ul></details>`:''}${details.length
     ? `<details><summary>查看未完成曲目（最多 20 首）</summary><ul>${details.map(item=>
-      `<li>${escapeHtml(item.title)}：${reasons[item.reason]||'未完成'}</li>`).join('')}</ul></details>`:''}</div>`;
+      `<li>${escapeHtml(item.title)}：${lxReasons[item.reason]||'未完成'}</li>`).join('')}</ul></details>`:''}</div>`;
 }
 
 function guestState(library) {
@@ -268,7 +275,39 @@ function recommendations(items, library) {
     ${items.length > 5 ? `<h2 class="MusicSupplyTitle">你的歌单补给站</h2><div class="MusicRecommendationGrid MusicRecommendationGrid--supply">${items.slice(5,65).map(item=>card(item)).join('')}</div>` : ''}</section>`;
 }
 
-function trackTable(state, tracks, query='', {queue=false,rail=false,library={}}={}) {
+// The native worker groups only recordings confirmed by audio comparison.
+export function groupedLocalTracks(tracks) {
+  const groups=new Map();
+  for(const track of tracks){
+    if(!track.recordingId||!track.available)continue;
+    if(!groups.has(track.recordingId))groups.set(track.recordingId,[]);
+    groups.get(track.recordingId).push(track);
+  }
+  if(!groups.size)return tracks;
+  const rows=[];
+  for(const track of tracks){
+    const members=groups.get(track.recordingId);
+    if(!members||members.length<2||!track.available){rows.push(track);continue;}
+    if(members[0]!==track)continue;
+    const best=members.find(item=>item.id===track.recordingId)||track;
+    const versions=[best,...members.filter(item=>item!==best)];
+    rows.push({...best,artwork:best.artwork||members.find(item=>item.artwork)?.artwork,versions});
+  }
+  return rows;
+}
+
+function versionPicker(track, current) {
+  return `<div class="MusicVersions" role="cell" id="versions-${track.id}">
+    ${track.versions.map(item=>`<button type="button" data-music-action="local-play"
+      data-music-track="${item.id}" aria-label="播放 ${escapeHtml(item.title)} ${escapeHtml(item.versionLabel)}"
+      class="${item.id===current?'is-playing':''}">${icon('play')}
+      <span>${escapeHtml(item.title)} · ${escapeHtml(item.artist)}</span>
+      ${item.id===track.id?'<small>首选</small>':''}
+      <span>${escapeHtml(item.versionLabel)}</span></button>`).join('')}
+  </div>`;
+}
+
+function trackTable(state, tracks, query='', {queue=false,rail=false,library={},start=0,openVersions=''}={}) {
   const term = query.trim().toLocaleLowerCase();
   const visible = tracks.filter(track => !term || [track.title,track.artist,track.album].some(value=>text(value).toLocaleLowerCase().includes(term)));
   const queueIndices=new Map();
@@ -279,9 +318,15 @@ function trackTable(state, tracks, query='', {queue=false,rail=false,library={}}
       const local=!queue&&localTrack(track);
       const liked=musicTrackLiked(library,track.id);
       const locked=online?musicMembershipBlocked(library,track.membershipBadge):'';
-      return `<div class="MusicTrackRow${state.current?.id === track.id ? ' is-current' : ''}${locked?' is-locked':''}" role="row" data-music-track-id="${escapeHtml(track.id)}">
+      const versions=local && track.versions;
+      const expanded=versions && track.id===openVersions;
+      const current=state.current?.id===track.id||versions?.some(item=>item.id===state.current?.id);
+      const versionButton=versions?`<button id="toggle-${track.id}" class="MusicVersionCount" type="button"
+        data-music-action="local-versions" aria-expanded="${!!expanded}" ${expanded?`aria-controls="versions-${track.id}"`:''}>
+        ${versions.length} 个版本${icon('down')}</button>`:'';
+      return `<div class="MusicTrackRow${current ? ' is-current' : ''}${locked?' is-locked':''}" role="row" data-music-track-id="${escapeHtml(track.id)}"${versions?` data-version-ids="${versions.map(item=>item.id).join(' ')}"`:''}>
       <div class="MusicTrackName" role="cell"><button type="button" class="MusicTrackPlay" data-music-action="${local?'local-play':online&&!queue?'online-play':'play-now'}" data-music-index="${index}" data-music-session="${state.session}" aria-label="播放 ${escapeHtml(track.title)}"${locked?` data-music-locked="${locked}" title="${locked}"`:''} ${index < 0&&!online&&!local||online&&!queue&&library.busy||local&&(library.localLoading||track.available===false) ? 'disabled' : ''}>
-      <span class="MusicTrackNumber">${i+1}</span>${artwork(track,'MusicTrackArtwork')}<span class="MusicTrackMeta"><span class="MusicTrackTitle"><strong>${escapeHtml(track.title)}</strong>${membershipBadge(track)}</span><span>${escapeHtml(track.artist || '本地音乐')}</span></span></button></div>
+      <span class="MusicTrackNumber">${start+i+1}</span>${artwork(track,'MusicTrackArtwork')}<span class="MusicTrackMeta"><span class="MusicTrackTitle"><strong>${escapeHtml(track.title)}</strong>${membershipBadge(track)}</span><span>${escapeHtml(track.artist || '本地音乐')}</span></span></button>${versionButton}</div>
       <div class="MusicTrackActions" role="cell">${rail?
         online?control('like',liked?'取消喜欢':'喜欢','heart',{disabled:!canLikeMusicTrack(library,track.id),active:liked,extra:`aria-pressed="${liked}"`}):'':
         queue?
@@ -291,12 +336,12 @@ function trackTable(state, tracks, query='', {queue=false,rail=false,library={}}
         control('like',liked?'取消喜欢':'喜欢','heart',{disabled:!canLikeMusicTrack(library,track.id),active:liked,extra:`aria-pressed="${liked}"`})+
         control('add-to-playlist','添加到歌单','plus',{disabled:!online||!library.signedIn||library.busy})}
         ${!queue&&!rail?control(local?'local-next':'insert-next','下一首播放','next',{disabled:local?library.localLoading||track.available===false:index<0&&!online||online&&library.busy}):''}</div>
-      <span class="MusicTrackAlbum" role="cell">${escapeHtml(track.album || '本地文件')}</span><span class="MusicTrackTime" role="cell">${track.duration ? musicFormatTime(track.duration) : '--:--'}</span>${local?`<span class="MusicTrackDrag" role="cell" title="拖动调整位置" aria-label="拖动 ${escapeHtml(track.title)} 调整位置"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3.5h12M1 7h12M1 10.5h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg></span>`:''}</div>`;}).join('') :
+      <span class="MusicTrackAlbum" role="cell">${escapeHtml(track.album || '本地文件')}</span><span class="MusicTrackTime" role="cell">${track.duration ? musicFormatTime(track.duration) : '--:--'}</span>${local?`<span class="MusicTrackDrag" role="cell" title="拖动调整位置" aria-label="拖动 ${escapeHtml(track.title)} 调整位置"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3.5h12M1 7h12M1 10.5h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg></span>`:''}${expanded?versionPicker(track,state.current?.id):''}</div>`;}).join('') :
       `<div class="MusicEmptyQueue">${term ? '没有匹配歌曲' : '暂无歌曲'}</div>`}</div>`;
 }
 
 export function sortedLocalTracks(tracks,view={}) {
-  const list=[...tracks];
+  const list=[...groupedLocalTracks(tracks)];
   const localSort=view.localSort||'title',localDesc=view.localDesc===true;
   if(localSort==='custom') {
     const order=Array.isArray(view.localOrder)?view.localOrder:[];
@@ -315,6 +360,31 @@ export function sortedLocalTracks(tracks,view={}) {
   return localDesc?list.reverse():list;
 }
 
+// Only reuse artwork already shown on this page.
+function localHeading(visible, tracks, play, filtering) {
+  const covers=[];
+  for(const track of visible) {
+    if(safeImage(track.artwork) && !covers.some(item=>item.artwork===track.artwork))covers.push(track);
+    if(covers.length===4)break;
+  }
+  const sleeve=covers.length===4?covers:[covers[0]];
+  const seconds=tracks.length && tracks.every(track=>track.duration>0)
+    ? tracks.reduce((total,track)=>total+track.duration,0) : 0;
+  const minutes=Math.floor(seconds/60);
+  const hours=Math.floor(minutes/60);
+  const time=[hours && `${hours} 小时`, minutes%60 && `${minutes%60} 分钟`].filter(Boolean).join(' ');
+  return `<header class="MusicLocalHeader">
+    <div class="MusicRecord" aria-hidden="true"><div class="MusicSleeve">${sleeve.map(track=>artwork(track,'MusicSleeveCover')).join('')}</div></div>
+    <div class="MusicLocalSummary">
+      <h1>本地音乐</h1>
+      <p class="MusicSongTab">${filtering?'找到 ':''}<span>${tracks.length}</span> 首歌曲${time?' · '+time:''}</p>
+      <div class="MusicToolbar" data-music-home-toolbar>${play}
+        <button class="MusicLocalImport" type="button" data-music-action="import-local">${icon('upload')}导入音乐</button>
+      </div>
+    </div>
+  </header>`;
+}
+
 function homeContent(state, view, library) {
   const isLocal = !view.search && view.nav === 'local';
   if (!isLocal && !library.signedIn && !view.search) return guestState(library);
@@ -323,9 +393,10 @@ function homeContent(state, view, library) {
     view.search ? library.signedIn?library.searchTracks||[]:state.queue : view.nav === 'favorites' ? library.favorites || [] :
     view.nav === 'recent' ? library.recent || [] : collection?.tracks || library.tracks || [];
   const recommended = !view.search && ['recommendations','albums'].includes(view.nav) && !view.playlistId && library.signedIn ? library.recommendations || [] : [];
-  const title = view.search ? '搜索结果' : isLocal ? '本地音乐' : collection?.title || ({favorites:'喜欢',recent:'最近播放',albums:'探索',playlists:'歌单'})[view.nav] || '为你推荐';
+  const title = view.search ? '搜索结果' : collection?.title || ({favorites:'喜欢',recent:'最近播放',albums:'探索',playlists:'歌单'})[view.nav] || '为你推荐';
   const terms=[library.signedIn?'':view.search,view.listQuery].filter(Boolean).map(value=>value.trim().toLocaleLowerCase());
-  const filtered=tracks.filter(track=>terms.every(term=>[track.title,track.artist,track.album]
+  // A native query already includes both spellings and all matching versions.
+  const filtered=isLocal&&library.nativeLocalSearch?tracks:tracks.filter(track=>terms.every(term=>[track.title,track.artist,track.album]
     .some(value=>text(value).toLocaleLowerCase().includes(term))));
   // 本 fork：本地列表排序。
   // 下拉只选【字段】，正序／倒序由右边的按钮单独切 —— 之前把两个方向
@@ -340,44 +411,40 @@ function homeContent(state, view, library) {
   const local=isLocal&&Array.isArray(library.localTracks);
   const loading=isLocal?library.localLoading:library.loading;
   const error=isLocal?library.localError:library.error;
-  const limit=isLocal?100:50;
+  // 本 fork：本地曲库一次全部显示，不再按 100 首分页。
+  const limit=isLocal?Math.max(1,allVisible.length):50;
   const pageTotal=isLocal?Math.max(1,Math.ceil(allVisible.length/limit)):1;
   const localPage=Math.max(0,Math.min(pageTotal-1,Number.isSafeInteger(view.localPage)?view.localPage:0));
   const offset=isLocal?localPage*limit:(library.offset||0);
   const visible=isLocal?allVisible.slice(offset,offset+limit):allVisible;
   const headerArtwork = favoriteCover ? artwork(favoriteCover,'MusicPlaylistArtwork','heart') : '';
-  // 本 fork：本地列表显示曲库总数，不是当前页的条数。
-  // 之前用 visible.length，一页 100 首时标题就永远显示「歌曲 100」。
-  const songCount = local ? allVisible.length : visible.length;
-  // 本 fork：分页条放到列表顶部并固定，滚到哪里都能翻页。
-  // 文案改成「第 1 / 2 页 · 共 112 首」，避免把歌曲数误读成页数。
-  const pageSize = limit || 100;
-  const pageIndex = Math.floor(offset / pageSize) + 1;
-  // 本 fork：排序选择器放在分页条左侧，右边跟一个正序／倒序切换按钮。
+  const pageIndex = localPage + 1;
   const sortOptions = [
     ['title', '歌名'],
     ['artist', '歌手'],
     ['album', '专辑'],
     ['duration', '时长'],
     ['added', '加入时间'],
-    ['custom', '自定义（拖动）'],
+    ['custom', '自定义'],
   ];
   const sortPicker = local
     ? `<span class="MusicSortGroup"><label class="MusicSortPicker"><span>排序</span><select data-music-local-sort aria-label="歌曲排序">${sortOptions
-        .map(([value, label]) => `<option value="${value}"${value===localSort?' selected':''}>${label}</option>`).join('')}</select></label><button type="button" class="MusicSortDirection" data-music-local-desc="${localDesc?'1':'0'}" aria-pressed="${localDesc}" aria-label="${localDesc?'当前倒序，点击改成正序':'当前正序，点击改成倒序'}" title="${localDesc?'倒序':'正序'}">${localDesc?'↓':'↑'}</button></span>`
+        .map(([value, label]) => `<option value="${value}"${value===localSort?' selected':''}>${label}</option>`).join('')}</select></label><button type="button" class="MusicSortDirection" data-music-action="local-desc" data-music-local-desc="${localDesc?'1':'0'}" aria-pressed="${localDesc}" aria-label="${localDesc?'当前倒序，点击改成正序':'当前正序，点击改成倒序'}" title="${localDesc?'倒序':'正序'}">${localDesc?'↓':'↑'}</button></span>`
     : '';
-  // 先定义 sortPicker，pager 里会用到它 —— 反了就撞上 const 的暂时性死区，
-  // 整个音乐页直接白屏。
   const pager = local
-    ? `<nav class="MusicPagination" aria-label="歌曲分页">${sortPicker}<span class="MusicPaginationCount">第 ${pageIndex} / ${pageTotal} 页 · 共 ${allVisible.length} 首</span>${control('local-previous','上一页','back',{disabled:!offset||loading})}${control('local-more','下一页','forward',{disabled:pageIndex>=pageTotal||loading})}</nav>`
+    ? `<nav class="MusicPagination" aria-label="歌曲分页">${sortPicker}
+      ${pageTotal>1?`${control('local-previous','上一页','back',{disabled:!offset||loading})}
+      <span class="MusicPaginationCount" aria-live="polite"><strong>${pageIndex}</strong> / ${pageTotal} 页</span>${control('local-more','下一页','forward',{disabled:pageIndex>=pageTotal||loading})}`:''}</nav>`
     : '';
-  return `${recommended.length ? recommendations(recommended,library) : `<header class="MusicSectionHeader"><h1${headerArtwork?' style="display:flex;align-items:center;gap:10px"':''}>${headerArtwork}${escapeHtml(title)}</h1><div class="MusicSongTab">歌曲<span>${songCount}</span></div></header>`}
-    <div class="MusicToolbar" data-music-home-toolbar><button class="MusicPrimaryButton" type="button" data-music-action="${localTrack(first)?'local-play':onlineTrack(first)?'online-play':'play-now'}" data-music-track="${escapeHtml(first?.id)}" data-music-index="${firstIndex}" ${!first || loading || error || !isLocal&&library.busy || firstIndex<0&&!localTrack(first)&&!onlineTrack(first) ? 'disabled' : ''}>${icon('play')}播放</button>
-      <div class="MusicListSearch">${view.listSearchOpen ? `<label>${icon('search')}<input data-music-list-search maxlength="512" aria-label="搜索当前列表" placeholder="搜索当前列表" value="${escapeHtml(view.listQuery || '')}">${control('close-list-search','关闭列表搜索','close')}</label>` : `<button type="button" class="MusicTextButton" data-music-action="list-search" aria-expanded="false">${icon('search')}搜索</button>`}</div></div>
+  const play = `<button class="MusicPrimaryButton" type="button" data-music-action="${localTrack(first)?'local-play':onlineTrack(first)?'online-play':'play-now'}" data-music-track="${escapeHtml(first?.id)}" data-music-index="${firstIndex}" ${!first || loading || error || !isLocal&&library.busy || firstIndex<0&&!localTrack(first)&&!onlineTrack(first) ? 'disabled' : ''}>${icon('play')}播放</button>`;
+  const heading = isLocal ? localHeading(visible,allVisible,play,!!view.listQuery?.trim()) : `${recommended.length ? recommendations(recommended,library) : `<header class="MusicSectionHeader"><h1${headerArtwork?' style="display:flex;align-items:center;gap:10px"':''}>${headerArtwork}${escapeHtml(title)}</h1><div class="MusicSongTab">歌曲<span>${visible.length}</span></div></header>`}
+    <div class="MusicToolbar" data-music-home-toolbar>${play}
+      <div class="MusicListSearch">${view.listSearchOpen ? `<label>${icon('search')}<input data-music-list-search maxlength="512" aria-label="搜索当前列表" placeholder="搜索当前列表" value="${escapeHtml(view.listQuery || '')}">${control('close-list-search','关闭列表搜索','close')}</label>` : `<button type="button" class="MusicTextButton" data-music-action="list-search" aria-expanded="false">${icon('search')}搜索</button>`}</div></div>`;
+  return `${heading}
     ${pager}
-    ${loading&&!library.appending?'<p class="MusicEmptyQueue" role="status">正在加载...</p>':
+    ${loading&&!library.appending&&!(isLocal&&visible.length)?'<p class="MusicEmptyQueue" role="status">正在加载...</p>':
       error&&!library.appending?`<div class="MusicEmptyQueue" role="status">${escapeHtml(isLocal?'本地音乐库读取失败，请重试':musicOnlineError(error))}${control(isLocal?'local-retry':'online-retry','重试','reset')}</div>`:
-      trackTable(state,visible,visible.length?'':terms.join(' '),{library})}
+      trackTable(state,visible,visible.length?'':terms.join(' '),{library,start:isLocal?offset:0,openVersions:view.openVersions})}
     ${!isLocal&&library.appending?`<div class="MusicLoadMore" role="status">${error?
       `${escapeHtml(musicOnlineError(error))}${control('online-retry','重试','reset')}`:loading?'正在加载...':''}</div>`:''}`;
 }
@@ -446,12 +513,14 @@ export function musicPage(input = initialMusicState(), options = {}) {
   if(options.fragment==='home-content')return homeContent(state,view,library);
   if(view.screen==='desktop')return musicDesktopPage(options.desktopControls,view.desktopTab,options.componentControls,library);
   const player = view.screen === 'player';
+  const searchLabel = view.nav==='local' ? '搜索本地歌曲、歌手或专辑' : '搜索歌曲、歌手或歌单';
   return `<div class="MusicRoot" data-music-root data-music-home-content data-screen="${player ? 'player' : 'home'}" data-music-session="${state.session}">
     <canvas class="MusicBackground" data-music-background aria-hidden="true"></canvas>
     <input class="MusicFileInput" type="file" data-music-file-input accept="audio/*,.flac,.m4a,.ogg,.wma" multiple>
     ${player ? `<section class="MusicPlayback" data-music-drop-zone="local"><div class="MusicStage" data-music-stage aria-label="歌词"></div>${control('back-home','返回音乐','back',{extra:'data-music-return'})}<div class="MusicImmersiveHoverZone" data-music-immersive-zone aria-hidden="true"></div>${playerBar(state,library,{...options,view})}</section><div class="MusicRailHotspot" data-music-rail-hotspot aria-hidden="true"></div>` :
-      `${sidebar(state,view,library)}<main class="MusicMain"><header class="MusicTopbar"><form class="MusicSearchShell" data-music-search-form role="search"><button type="submit" aria-label="搜索">${icon('search')}</button><input data-music-search type="search" maxlength="512" value="${escapeHtml(view.query)}" placeholder="搜索歌曲、歌手或歌单" aria-label="搜索歌曲、歌手或歌单">${control('clear-search','清空搜索','close',{extra:view.query?'':'hidden'})}</form></header><div class="MusicContent" data-music-drop-zone="local">${homeContent(state,view,library)}</div></main>${state.current ? control('open-player','返回播放器','forward',{extra:'data-music-open-player'}) : ''}`}
+      `${sidebar(state,view,library)}<main class="MusicMain"><header class="MusicTopbar"><form class="MusicSearchShell" data-music-search-form role="search"><button type="submit" aria-label="搜索">${icon('search')}</button><input data-music-search type="search" maxlength="512" value="${escapeHtml(view.query)}" placeholder="${searchLabel}" aria-label="${searchLabel}">${control('clear-search','清空搜索','close',{extra:view.query?'':'hidden'})}</form></header><div class="MusicContent" data-music-drop-zone="local">${homeContent(state,view,library)}</div></main>${state.current ? control('open-player','返回播放器','forward',{extra:'data-music-open-player'}) : ''}`}
     ${control('lyrics','音乐设置','settings',{active:view.panel==='lyrics',extra:'data-music-settings-toggle'})}
+    ${!player && view.nav==='local' ? `<button class="MusicLocateCurrent" type="button" data-music-action="locate-current" aria-label="定位正在播放" title="定位正在播放" ${state.current?'':'disabled'}>${icon('focus')}</button>` : ''}
     ${panel(state,view,options.preferences,options.background,library,options)}<span class="MusicPlayerStatus" role="status">${escapeHtml(musicPlaybackError(state.error))}</span></div>`;
 }
 
@@ -489,5 +558,10 @@ export function updateMusicPlayback(root, state, {seeking=false} = {}) {
     }
     toggle.disabled = !state.current || !state.capabilities.canToggle;
   }
-  for (const row of root.querySelectorAll('[data-music-track-id]')) row.classList.toggle('is-current',row.dataset.musicTrackId === state.current?.id);
+  for (const row of root.querySelectorAll('[data-music-track-id]')) {
+    const current=state.current?.id;
+    row.classList.toggle('is-current',row.dataset.musicTrackId===current||!!row.dataset.versionIds?.split(' ').includes(current));
+  }
+  for(const button of root.querySelectorAll('.MusicVersions [data-music-track]'))
+    button.classList.toggle('is-playing',button.dataset.musicTrack===state.current?.id);
 }

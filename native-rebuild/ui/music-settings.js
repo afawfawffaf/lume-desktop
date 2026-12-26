@@ -15,7 +15,7 @@ const SONNET_LABELS={lyricsFontColor:'字体颜色',karaokeFillColor:'逐字颜�
 export const DEFAULT_MUSIC_BACKGROUND=Object.freeze({loaded:false,pending:false,media:null,error:''});
 // Mirrors the shell's MV state; `status` drives the button label so the user can
 // tell "still looking" from "found nothing".
-export const DEFAULT_MUSIC_MV=Object.freeze({enabled:false,status:'idle',mode:'background',url:'',bvid:'',title:'',author:'',offset:0,pinsCurrent:false,pinKind:'',pinQuery:''});
+export const DEFAULT_MUSIC_MV=Object.freeze({enabled:false,status:'idle',mode:'background',url:'',bvid:'',title:'',author:'',offset:0,pinsCurrent:false,pinKind:'',pinQuery:'',manualMv:false});
 // A per-video alignment nudge. Uploaded clips can sit 10-20s off, so a whole
 // second per step and a generous bound are what makes the control usable.
 const MV_OFFSET_MAX=60;
@@ -85,10 +85,11 @@ export function musicSettings({preferences=DEFAULT_MUSIC_PREFERENCES,loaded=fals
         <button type="button" role="menuitem" data-music-mv-action="window" ${mv.enabled&&mv.mode==='window'?'aria-current="true"':''}>角落小窗</button>
         <button type="button" role="menuitem" data-music-mv-action="${mv.pinsCurrent?'unpin':'pin'}" ${mv.enabled?'':'disabled'}>${mv.pinsCurrent?'取消锁定（跟随歌曲）':'锁定当前画面'}</button>
         <button type="button" role="menuitem" data-music-mv-action="pin-query">搜索指定 MV…</button>
-        <button type="button" role="menuitem" data-music-mv-action="${mv.floating?'float-off':'float-on'}" ${mv.enabled?'':'disabled'}>${mv.floating?'收回悬浮窗':'脱离应用悬浮显示'}</button>
+        <button type="button" role="menuitem" data-music-mv-action="auto" ${mv.manualMv?'':'hidden'}>恢复自动匹配 MV</button>
       <div class="MusicSettingRow MusicMvOffsetRow" ${mv.enabled&&mv.status==='ready'?'':'hidden'}><span>画面偏移</span><div class="MusicQuickControls MusicMvOffsetControls"><button type="button" data-music-mv-offset="-5" aria-label="前移 5 秒">−5</button><button type="button" data-music-mv-offset="-1" aria-label="前移 1 秒">−1</button><output data-music-mv-offset-value>${formatMvOffset(mv.offset)}</output><button type="button" data-music-mv-offset="1" aria-label="后移 1 秒">+1</button><button type="button" data-music-mv-offset="5" aria-label="后移 5 秒">+5</button><button type="button" data-music-mv-offset="0" aria-label="重置偏移">归零</button></div></div>
       </div></div></div>
       <p class="MusicMvDetail" data-music-mv-detail ${mv.enabled&&mv.title?'':'hidden'}>${escape(mv.title?`${mv.title}${mv.author?' · '+mv.author:''}`:'')}</p>
+      <div class="MusicSettingRow MusicCardFloatRow"><span>悬浮卡片</span><div class="MusicQuickControls"><button type="button" class="MusicVisualizerTrigger" data-music-card-float>${mv.floating?'收回悬浮卡片':'脱离应用悬浮显示'}</button></div></div>
       <div class="MusicSettingRow MusicBilibiliRow"><span>B站账号</span><div class="MusicQuickControls"><button type="button" data-music-bilibili-open aria-label="B站账号" data-bilibili-status="${escape(bilibili.status||'signed-out')}">${escape(bilibiliRowLabel(bilibili))}</button></div></div>
       <p class="MusicBilibiliNote">登录后 MV 可以拉更高画质；未登录最多 480P。</p>
     </div>
@@ -181,6 +182,8 @@ export function updateMusicMv(root,mv=DEFAULT_MUSIC_MV) {
       button.disabled=!mv.enabled;
     if(action==='pin-query')
       button.disabled=false;
+    if(action==='auto')
+      button.hidden=!mv.manualMv;
     // The floating-window row swaps its verb with the window, so it is re-stated
     // from the state frame rather than left as whatever the first render said.
     if(action==='float-on'||action==='float-off'){
@@ -204,17 +207,19 @@ export function updateMusicMv(root,mv=DEFAULT_MUSIC_MV) {
     for(const button of offsetRow.querySelectorAll('[data-music-mv-offset]'))
       button.disabled=!ready;
   }
-  const detail=root.querySelector('[data-music-mv-detail]');
+    const detail=root.querySelector('[data-music-mv-detail]');
   if(detail){
     // The row doubles as a status line: a resolved video names itself, a failed
     // one says why. Leaving it empty on failure was the reason "some MVs just
     // don't play" looked unexplainable from the interface.
     const text=mv.enabled&&mv.title?`${mv.title}${mv.author?' · '+mv.author:''}`
       :mv.enabled&&mv.status==='failed'?mvFailureText(mv.detail):'';
-    detail.hidden=!text;detail.textContent=text;
-    detail.dataset.mvFailed=String(mv.enabled&&mv.status==='failed');
+      detail.hidden=!text;detail.textContent=text;
+      detail.dataset.mvFailed=String(mv.enabled&&mv.status==='failed');
+    }
+    const cardFloat=root.querySelector('[data-music-card-float]');
+    if(cardFloat)cardFloat.textContent=mv.floating?'收回悬浮卡片':'脱离应用悬浮显示';
   }
-}
 
 // The B站 account row states the quality it unlocked, so the user can tell a
 // signed-in account from an anonymous one without opening the panel.

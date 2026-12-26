@@ -401,7 +401,7 @@ export function validHostMessage(m) {
   if (m.type === "music-background-state") return validMusicBackgroundMessage(m);
   if (m.type === "music-provider-account-state") return validMusicProviderAccountMessage(m);
   if (m.type === "music-online-state") return validMusicOnlineMessage(m);
-  if (m.type === "music-library-state") return validMusicLibraryMessage(m);
+  if (m.type === "music-library-state" || m.type === "music-library-progress") return validMusicLibraryMessage(m);
   if (m.type === "music-desktop-state") return validMusicDesktopMessage(m);
   if (m.type === "music-components-state") return validMusicComponentState(m);
   // The MV layer is its own scope: the shell owns the pin and the resolved

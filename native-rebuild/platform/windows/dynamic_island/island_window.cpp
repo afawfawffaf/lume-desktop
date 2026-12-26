@@ -65,9 +65,10 @@ constexpr float NoticeWidth = 340, NoticeHeight = 62;
 constexpr UINT NoticeMilliseconds = 9000;
 constexpr UINT NotificationMilliseconds = 10000;
 constexpr int MaxReminders = 10;
-// The canvas keeps this fixed size during animations, so no bitmap or render
-// target is reallocated per frame; each frame presents only the live area.
-// Leave room for the strongest bounce on the 404 x 208 reminder panel.
+// Reserve bounce headroom once per transition. The compact canvas also
+// accommodates a 340 x 62 notification without reallocating on hover.
+constexpr float CompactCanvasWidth = 408, CompactCanvasHeight = 80;
+constexpr float PanelCanvasWidth = 480, PanelCanvasHeight = 260;
 constexpr float CanvasWidth = 1536, CanvasHeight = 440;
 constexpr std::uint32_t Green = 0x30d158;
 constexpr float TopMargin = 8;
@@ -275,7 +276,6 @@ struct IslandWindow::Impl {
     IslandPresentation view;
     std::unique_ptr<WidgetCanvas> canvas;
     LayeredSurface surface;
-    WidgetBitmap bitmap;
     IslandShapeMask shapeMask;
     std::unique_ptr<Impl> preview;
     std::shared_ptr<const WidgetBitmap> cover;
@@ -426,7 +426,7 @@ struct IslandWindow::Impl {
     float drawnWidth = 0, drawnHeight = 0;
     // Retain a stable allocation through transitions; release expanded high
     // water pixels once the compact shape has settled.
-    float canvasWidth=480,canvasHeight=260;
+    float canvasWidth=CompactCanvasWidth,canvasHeight=CompactCanvasHeight;
     ULONGLONG activeUntil = 0;
     HWINEVENTHOOK foregroundHook = nullptr;
     bool watchingOutside=false;
@@ -771,8 +771,7 @@ struct IslandWindow::Impl {
         POINT at{center - liveWidth / 2,
                  static_cast<LONG>(std::lround(shown + (tucked - shown) * std::clamp(tuck.x, 0.f, 1.2f)))};
         const auto opacity = static_cast<BYTE>(std::lround(std::clamp(presence.x, 0.f, 1.f) * 255));
-        if (!surface.Upload(bitmap, static_cast<unsigned>(liveWidth), static_cast<unsigned>(liveHeight)) ||
-            !surface.Compose(hwnd, at, {liveWidth, liveHeight}, {}, opacity)) return false;
+        if (!surface.Compose(hwnd, at, {liveWidth, liveHeight}, {}, opacity)) return false;
         SubmitGlass();
         return true;
     }
@@ -2284,13 +2283,22 @@ struct IslandWindow::Impl {
         const float w = std::clamp(width.x, 1.f, CanvasWidth), h = std::clamp(height.x, 1.f, CanvasHeight);
         drawnWidth = w;
         drawnHeight = h;
-        if(!expanded&&width.Settled()&&height.Settled()){
-            canvasWidth=480;canvasHeight=260;
+        if (expanded || notificationDetail) {
+            canvasWidth = std::max(canvasWidth, PanelCanvasWidth);
+            canvasHeight = std::max(canvasHeight, PanelCanvasHeight);
+        } else if (width.Settled() && height.Settled()) {
+            canvasWidth = CompactCanvasWidth;
+            canvasHeight = CompactCanvasHeight;
         }
         if(expanded&&Workspace()&&!notificationDetail){
             const auto size=WorkspaceSize();
             canvasWidth=std::max(canvasWidth,std::min(CanvasWidth,std::ceil(size.width*1.18f)));
             canvasHeight=std::max(canvasHeight,std::min(CanvasHeight,std::ceil(size.height*1.18f)));
+        }
+        // A retargeted spring can overshoot its original bounds.
+        if (w > canvasWidth || h > canvasHeight) {
+            canvasWidth = std::min(CanvasWidth, std::max(canvasWidth, std::ceil(w * 1.18f)));
+            canvasHeight = std::min(CanvasHeight, std::max(canvasHeight, std::ceil(h * 1.18f)));
         }
         if (!canvas->Begin(canvasWidth,canvasHeight,CanvasDpi())) return false;
         if (view.media.artwork != coverKey) {
@@ -2342,12 +2350,12 @@ struct IslandWindow::Impl {
     }
 
     bool FinishShape() {
-        if(!canvas->Finish(bitmap))return false;
+        if(!canvas->Finish(surface))return false;
         const auto scale=static_cast<float>(CanvasDpi())/96.f;
         if(shape.x<=0)return true;
         const float w=drawnWidth*scale,h=drawnHeight*scale;
         const float radius=Radius()*scale,mix=std::clamp(shape.x,0.f,1.f);
-        return shapeMask.Apply(bitmap,w,h,radius,mix,scale);
+        return shapeMask.ApplyPixels(surface.Pixels(),surface.Width(),surface.Height(),w,h,radius,mix,scale);
     }
 
     // --- Fullscreen and games ------------------------------------------------
@@ -2516,8 +2524,7 @@ struct IslandWindow::Impl {
         preview.reset();
         notificationIcons.Clear();
         notificationDisplayStatus.clear();
-        bitmap = {};
-        canvasWidth=480;canvasHeight=260;
+        canvasWidth=CompactCanvasWidth;canvasHeight=CompactCanvasHeight;
         expanded = hoverExpanded = hovered = visible = false;
         pressed = hoverHit = -1;
         musicSeekDragging=musicVolumeDragging=musicSeekPending=musicRectsValid=false;
@@ -3410,7 +3417,7 @@ void IslandWindow::ClearNotifications() { impl_->ClearNotifications(); }
 HWND IslandWindow::Handle() const { return impl_->hwnd; }
 bool IslandWindow::Expanded() const { return impl_->expanded; }
 bool IslandWindow::Shown() const { return impl_->hwnd && impl_->visible; }
-WidgetBitmap IslandWindow::Frame() const { return impl_->bitmap; }
+WidgetBitmap IslandWindow::Frame() const { return impl_->surface.Snapshot(); }
 IslandPreviewFrame IslandWindow::Preview(const IslandDisplay& display,bool expanded,float advanceSeconds) {
     if(!impl_->preview) {
         impl_->preview=std::make_unique<Impl>(impl_->instance,Act{});
@@ -3476,11 +3483,11 @@ IslandPreviewFrame IslandWindow::Preview(const IslandDisplay& display,bool expan
     result.cornerRadius=p.Radius()*p.ScaleFactor();result.accent=p.accent;
     result.shapeMix=std::clamp(p.shape.x,0.f,1.f);result.topOffset=8*p.ScaleFactor()*(1-result.shapeMix);
     result.animating=moving;
-    if(result.width>p.bitmap.width||result.height>p.bitmap.height)return {};
+    if(result.width>p.surface.Width()||result.height>p.surface.Height())return {};
     result.pixels.width=result.width;result.pixels.height=result.height;
     result.pixels.pixels.resize(static_cast<std::size_t>(result.width)*result.height);
     for(unsigned y=0;y<result.height;++y)
-        std::copy_n(p.bitmap.pixels.data()+static_cast<std::size_t>(y)*p.bitmap.width,result.width,
+        std::copy_n(p.surface.Pixels()+static_cast<std::size_t>(y)*p.surface.Width(),result.width,
                     result.pixels.pixels.data()+static_cast<std::size_t>(y)*result.width);
     return result;
 }

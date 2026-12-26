@@ -35,10 +35,11 @@ add_library(lume-music-library STATIC
   apps/shell/music_library_session.cpp
   apps/shell/music_library_worker.cpp
   platform/windows/music_metadata.cpp
+  platform/windows/music_recordings.cpp
 )
 target_include_directories(lume-music-library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(lume-music-library PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-library PUBLIC lume-music-local PRIVATE lume-platform-windows ole32 shell32 windowscodecs uuid)
+target_link_libraries(lume-music-library PUBLIC lume-music-local PRIVATE lume-platform-windows ole32 shell32 windowscodecs uuid mfplat mfreadwrite mfuuid)
 lume_enable_native_warnings(lume-music-library)
 
 add_library(lume-music-accounts STATIC

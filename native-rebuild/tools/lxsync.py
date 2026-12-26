@@ -7,16 +7,19 @@ Lume -> LX Music 一键同步（由 Lume 原生侧调用，不面向用户直接
   2. 逐首从解析站拿真实地址并下载（已存在的跳过）
   3. 写同名 .lrc
   4. 缺少内嵌封面时补齐同名 .cover.jpg / .cover.png，不改写音频
-  5. 把 .m4a/.aac 统一转成 192k mp3（保留封面）
+  5. 仅发布通过校验的原始音频，不转码或替换已有文件
 
 进度通过 stdout 逐行输出，供 Lume 读取：
   LVP  {"stage":"download","done":3,"total":99}
-  LVEND {"ok":99,"fail":0,"skip":0,"converted":12,"total":99}
+  LVEND {"ok":99,"fail":0,"skip":0,"converted":0,"total":99}
   失败时：LVEND {"ok":0,"fail":0,"skip":0,"converted":0,"total":0,"error":"..."}
 """
 import base64
 import concurrent.futures
 import hashlib
+import http.client
+import math
+import shutil
 import json
 import os
 from pathlib import Path
@@ -42,13 +45,12 @@ DEFAULT_OUT = str(Path.home() / 'Music' / 'Lume' / 'LX')
 RESOLVER = ''
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
 AUDIO_EXT = ('.mp3', '.m4a', '.flac', '.aac', '.ogg')
-CONVERT_EXT = ('.m4a', '.aac')
-# 1 means the resolution requests run one at a time. Measured against the service
-# this repository points at: 4 workers resolved 69% of a 109-track playlist, 2
-# workers 63%, and one-at-a-time with a gap between requests 77%. The service
-# throttles bursts, so asking faster loses more than it gains; the downloads
-# themselves are what take the time, and they still happen inline.
-WORKERS = 1
+# Keep resolver requests serial. A separate bounded worker handles sidecars.
+LEVELS = {'auto': ('320k', '128k'), '128k': ('128k',), '320k': ('320k',), 'flac': ('flac',)}
+MAX_AUDIO_BYTES = 512 * 1024 * 1024
+PROBE = shutil.which('ffprobe')
+last_progress = 0.0
+last_resolution = 0.0
 
 lock = threading.Lock()
 
@@ -80,6 +82,11 @@ def emit(prefix, payload):
 
 
 def progress(stage, extra=None):
+    global last_progress
+    now = time.monotonic()
+    if done != total and now - last_progress < 0.25 and not extra:
+        return
+    last_progress = now
     payload = {'stage': stage, 'done': done, 'total': total}
     if extra:
         payload.update(extra)
@@ -247,49 +254,143 @@ def resolve(src, ident, level):
     opener = urllib.request.build_opener(NoRedirect)
     req = urllib.request.Request(url, headers={'User-Agent': UA})
     try:
-        return opener.open(req, timeout=20).headers.get('Location')
+        with opener.open(req, timeout=15) as response:
+            return response.headers.get('Location')
     except urllib.error.HTTPError as e:
-        return e.headers.get('Location')
+        with e:
+            return e.headers.get('Location') if 300 <= e.code < 400 else None
+
+
+class AudioProblem(Exception):
+    """Only a bounded reason code crosses the helper/UI boundary."""
 
 
 def download(url, dest):
-    tmp = dest + '.part'
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=90) as r, \
-            open(tmp, 'wb') as f:
-        while True:
-            chunk = r.read(1 << 16)
-            if not chunk:
-                break
-            f.write(chunk)
-    os.replace(tmp, dest)
+    if urllib.parse.urlsplit(url).scheme not in ('http', 'https'):
+        raise AudioProblem('audio-resolve')
+    headers = {'User-Agent': UA, 'Accept-Encoding': 'identity'}
+    received, total_bytes, tag = 0, -1, ''
+    for attempt in range(2):
+        if attempt:
+            # Only append when the server proves this is the same byte stream.
+            headers.update({'Range': 'bytes=%d-' % received, 'If-Range': tag})
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=45) as response:
+            length = int(response.headers.get('Content-Length', '-1'))
+            if length > MAX_AUDIO_BYTES or response.headers.get_content_maintype() == 'text':
+                raise AudioProblem('audio-invalid')
+            if response.status == 200:
+                received, total_bytes = 0, length
+                tag = response.headers.get('ETag', '')
+            elif attempt and response.status == 206:
+                expected = 'bytes %d-%d/%d' % (received, total_bytes - 1, total_bytes)
+                if response.headers.get('Content-Range') != expected or response.headers.get('ETag') != tag:
+                    raise AudioProblem('audio-invalid')
+            else:
+                raise AudioProblem('audio-invalid')
+            with open(dest, 'ab' if received else 'wb') as stream:
+                while True:
+                    try:
+                        chunk = response.read(128 * 1024)
+                    except (http.client.HTTPException, OSError):
+                        if total_bytes < 0:
+                            raise AudioProblem('audio-failed')
+                        break
+                    if not chunk:
+                        break
+                    received += len(chunk)
+                    if received > MAX_AUDIO_BYTES or (total_bytes >= 0 and received > total_bytes):
+                        raise AudioProblem('audio-invalid')
+                    stream.write(chunk)
+        if received and (total_bytes < 0 or received == total_bytes):
+            return
+        if not received or not tag.startswith('"') or not tag.endswith('"'):
+            break
+    raise AudioProblem('audio-invalid')
 
 
-def audio_seconds(path):
-    """用 ffprobe 取真实时长（秒）。取不到返回 0。
-
-    解析站第一次请求有概率返回十几秒的广告音频而不是正片 —— 用户那边
-    也是第二次点才听到正片。所以下完要核一次时长，太短就当失败重来。
-    """
+def probe_audio(path, expected, quality):
+    # Inspect local audio containers only. Never follow a playlist or trust a URL suffix.
+    if not PROBE:
+        raise AudioProblem('missing-ffprobe')
+    cmd = [PROBE, '-v', 'error', '-protocol_whitelist', 'file',
+           '-format_whitelist', 'mp3,flac,aac,ogg,mov,mp4,m4a,3gp,3g2,mj2',
+           '-select_streams', 'a:0', '-count_packets', '-show_entries',
+           'stream=codec_name,bit_rate,duration,nb_read_packets:format=format_name,duration',
+           '-of', 'json', path]
     try:
-        out = subprocess.run(
-            ['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
-             '-of', 'default=nw=1:nk=1', path],
-            capture_output=True, text=True, timeout=30)
-        return float((out.stdout or '0').strip() or 0)
-    except Exception:
-        return 0.0
+        proc = subprocess.run(cmd, capture_output=True, timeout=60,
+                              creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if proc.returncode or proc.stderr.strip():
+            raise AudioProblem('audio-invalid')
+        info = json.loads(proc.stdout)
+        stream = info['streams'][0]
+        codec = stream['codec_name']
+        container = info['format']['format_name'].split(',')[0]
+        extension = {('mp3','mp3'):'.mp3', ('flac','flac'):'.flac', ('ogg','vorbis'):'.ogg',
+                     ('ogg','opus'):'.ogg', ('mov','aac'):'.m4a', ('mov','alac'):'.m4a',
+                     ('aac','aac'):'.aac'}.get((container, codec))
+        if not extension or int(stream['nb_read_packets']) < 1:
+            raise AudioProblem('audio-invalid')
+        seconds = float(stream.get('duration') or info['format'].get('duration') or 0)
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise AudioProblem('audio-invalid')
+        if expected > 0:
+            if abs(seconds - expected) > max(1, min(12, expected * .035)):
+                raise AudioProblem('audio-duration')
+        elif seconds < 45:
+            raise AudioProblem('audio-duration')
+        # Container bit rates can include a large cover; only use the audio stream.
+        kbps = round(float(stream.get('bit_rate') or 0) / 1000)
+        if not 0 <= kbps <= 100000:
+            raise AudioProblem('audio-invalid')
+        if quality == 'flac' and codec != 'flac':
+            raise AudioProblem('audio-quality')
+        if codec not in ('flac','alac') and kbps < {'320k':300,'128k':120}.get(quality, 0):
+            raise AudioProblem('audio-quality')
+        return extension, codec.upper(), kbps, seconds
+    except (FileNotFoundError, PermissionError):
+        raise AudioProblem('missing-ffprobe')
+    except (ValueError, KeyError, TypeError, IndexError, OverflowError, subprocess.SubprocessError):
+        raise AudioProblem('audio-invalid')
 
 
-# 比这个还短的，几乎一定是广告或试听片段。正片一般两分钟以上。
-AD_SECONDS = 45.0
-
-
-def ext_of(url):
-    path = urllib.parse.urlparse(url).path.lower()
-    for ext in AUDIO_EXT:
-        if ext in path:
-            return '.m4a' if ext == '.aac' else ext   # 解析站的 .aac 实际是 mp4 容器
-    return '.mp3'
+def acquire_audio(base, src, ident, level, quality, expected):
+    global last_resolution
+    # Resolve again after a failed transfer so a short-lived URL is not reused.
+    gap = 1.5 - (time.monotonic() - last_resolution)
+    if gap > 0:
+        time.sleep(gap)
+    try:
+        url = resolve(src, ident, level)
+    except (OSError, ValueError, KeyError, http.client.HTTPException):
+        raise AudioProblem('audio-resolve')
+    finally:
+        last_resolution = time.monotonic()
+    if not url or '/None' in url:
+        raise AudioProblem('audio-resolve')
+    fd, temporary = tempfile.mkstemp(prefix='.lume-audio-', suffix='.part', dir=os.path.dirname(base))
+    os.close(fd)
+    try:
+        try:
+            download(url, temporary)
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, ValueError):
+            raise AudioProblem('audio-failed')
+        extension, codec, kbps, _ = probe_audio(temporary, expected, quality)
+        dest = base + extension
+        # A simultaneous import must never be overwritten, even on a retry.
+        if existing(base):
+            raise FileExistsError(dest)
+        if os.name == 'nt':
+            os.rename(temporary, dest)  # Windows rename refuses an existing target.
+        else:
+            os.link(temporary, dest)
+        return dest, codec, kbps
+    finally:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
 
 
 def existing(base):
@@ -324,129 +425,19 @@ def has_cover(path):
         return True
 
 
-COVER_SIZE = 320
-COVER_QUALITY = 6
-
-
-def shrink_cover(src):
-    """Scales a cover down before embedding.
-
-    Lume keeps every page's artwork in memory against a fixed byte budget, so a
-    library of full-size covers runs out of room partway down the list and the
-    remaining rows lose their picture. A small cover costs far less than the
-    tag it saves.
-    """
-    small = src + '.small.' + str(os.getpid()) + '.' + str(threading.get_ident()) + '.jpg'
-    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-i', src,
-           '-vf', 'scale=%d:%d:force_original_aspect_ratio=decrease' % (COVER_SIZE, COVER_SIZE),
-           '-frames:v', '1', '-q:v', str(COVER_QUALITY), small]
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-    except Exception:
-        return src
-    if proc.returncode != 0 or not os.path.exists(small) or os.path.getsize(small) < 512:
-        if os.path.exists(small):
-            try:
-                os.remove(small)
-            except Exception:
-                pass
-        return src
-    return small
-
-
-def embed_cover(path, img):
-    # Downloads run on several threads, so the scratch file has to belong to this
-    # call alone; a shared name let one thread's cover land in another's track.
-    handle, tmp = tempfile.mkstemp(prefix='lume_lx_cover_', suffix='.jpg')
-    os.close(handle)
-    try:
-        with open(tmp, 'wb') as f:
-            f.write(img)
-    except Exception:
-        try:
-            os.remove(tmp)
-        except Exception:
-            pass
-        return False
-    small = shrink_cover(tmp)
-    try:
-        return _embed(path, small)
-    finally:
-        for scratch in {tmp, small}:
-            try:
-                os.remove(scratch)
-            except Exception:
-                pass
-
-
-def _embed(path, tmp):
-    ext = os.path.splitext(path)[1].lower()
-    out = path + '.embed' + ext
-    if ext == '.mp3':
-        cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-i', path, '-i', tmp,
-               '-map', '0:a', '-map', '1:v', '-c', 'copy', '-id3v2_version', '3',
-               '-metadata:s:v', 'title=Album cover',
-               '-metadata:s:v', 'comment=Cover (front)', out]
-    else:
-        cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-i', path, '-i', tmp,
-               '-map', '0:a', '-map', '1:v', '-c', 'copy', '-disposition:v', 'attached_pic', out]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0 or not os.path.exists(out):
-        if os.path.exists(out):
-            try:
-                os.remove(out)
-            except Exception:
-                pass
-        return False
-    try:
-        os.replace(out, path)
-    except Exception:
-        try:
-            os.remove(out)
-        except Exception:
-            pass
-        return False
-    return True
-
-
-def convert(src):
-    """把 m4a/aac 转成 192k mp3，成功返回新路径，失败返回 None（保留原文件）。"""
-    dest = os.path.splitext(src)[0] + '.mp3'
-    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-i', src, '-map', '0:a']
-    if has_cover(src):
-        cmd += ['-map', '0:v', '-c:v', 'copy', '-id3v2_version', '3',
-                '-metadata:s:v', 'title=Album cover',
-                '-metadata:s:v', 'comment=Cover (front)', '-disposition:v', 'attached_pic']
-    cmd += ['-c:a', 'libmp3lame', '-b:a', '192k', '-map_metadata', '0', dest]
-    # ffmpeg 不是 Lume 的依赖，客户的机器上经常没有。缺它时 subprocess 会在启动
-    # 之前就抛 FileNotFoundError（[WinError 2] 系统找不到指定的文件），异常一路
-    # 冒到 main()，整轮同步被判定为失败——歌其实已经全部下好了。转码只是可选
-    # 步骤，缺工具就保留原文件（m4a 原生端也能播），不要把整轮同步拖垮。
-    try:
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-    except OSError:
-        return None
-    if proc.returncode != 0 or not os.path.exists(dest) or os.path.getsize(dest) < 1024:
-        if os.path.exists(dest):
-            try:
-                os.remove(dest)
-            except Exception:
-                pass
-        return None
-    try:
-        os.remove(src)
-    except Exception:
-        pass
-    return dest
-
-
 def hash_of(meta, quality):
-    qualities = meta.get('_qualitys') or {}
-    for level in [quality, '320k', '128k', 'flac']:
-        h = (qualities.get(level) or {}).get('hash')
-        if h:
-            return h
-    return None
+    for group in ('_qualitys', 'qualitys'):
+        values = meta.get(group)
+        if isinstance(values, dict):
+            item = values.get(quality)
+            if isinstance(item, dict) and item.get('hash'):
+                return item['hash']
+        elif isinstance(values, list):
+            for item in values:
+                if isinstance(item, dict) and item.get('type') == quality and item.get('hash'):
+                    return item['hash']
+    # Older LX records may only carry one identifier, without a tier label.
+    return meta.get('hash')
 
 
 def lookup_cover(meta):
@@ -534,6 +525,70 @@ def normalized(value):
                    if c.isalnum())
 
 
+def library_key(value):
+    value = normalized(value)
+    if os.name != 'nt' or not value or value.isascii():
+        return value
+    # The native library uses the same Windows simplified Chinese mapping.
+    import ctypes
+    result = ctypes.create_unicode_buffer(len(value) * 2 + 1)
+    if ctypes.windll.kernel32.LCMapStringW(0x0804, 0x02000000, value, -1, result, len(result)):
+        return result.value
+    return value
+
+
+def library_index(path):
+    """Read Lume's local snapshot only. Never scan or write to other directories."""
+    index = {}
+    if not path:
+        return index
+    try:
+        with open(path, 'rb') as stream:
+            data = stream.read(32 * 1024 * 1024 + 1)
+        if len(data) > 32 * 1024 * 1024:
+            return index
+        snapshot = json.loads(data)
+        if not isinstance(snapshot, dict) or snapshot.get('version') != 1:
+            return index
+        for track in snapshot.get('tracks', [])[:4096]:
+            if not isinstance(track, dict) or not track.get('artist') or not track.get('title'):
+                continue
+            key = library_key(track['title']), library_key(track['artist'])
+            if all(key):
+                index.setdefault(key, []).append(track)
+    except (OSError, TypeError, ValueError, ImportError):
+        return {}
+    return index
+
+
+def already_in_library(index, title, singer, duration, meta):
+    if not index or not title or not singer or not duration:
+        return False
+    album = library_key(meta.get('albumName'))
+    for track in index.get((library_key(title), library_key(singer)), ()):
+        try:
+            if abs(float(track['duration']) - duration) > 1:
+                continue
+            other = library_key(track.get('album'))
+            if album and other and album != other:
+                continue
+            if bool(re.search('现场|演唱会|翻唱|伴奏|live|remix|cover|acoustic', album)) != bool(
+                    re.search('现场|演唱会|翻唱|伴奏|live|remix|cover|acoustic', other)):
+                continue
+            path = Path(track['source'])
+            if not path.is_absolute() or path.drive.startswith('\\\\') or path.suffix.lower() not in AUDIO_EXT + ('.wav','.wma'):
+                continue
+            stat = path.stat()
+            if stat.st_size != track['bytes'] or not path.is_file():
+                continue
+            if os.name == 'nt' and stat.st_mtime_ns // 100 + 116444736000000000 != track['modified']:
+                continue
+            return True
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+    return False
+
+
 def artists(value):
     return {normalized(part) for part in re.split(r'[/&,，、;；]', value or '') if normalized(part)}
 
@@ -542,8 +597,11 @@ def duration_seconds(value):
     try:
         if isinstance(value, str) and ':' in value:
             parts = value.split(':')
-            return sum(float(part) * 60 ** i for i, part in enumerate(reversed(parts)))
-        seconds = float(value or 0)
+            if len(parts) not in (2, 3):
+                return 0
+            seconds = sum(float(part) * 60 ** i for i, part in enumerate(reversed(parts)))
+        else:
+            seconds = float(value or 0)
         return seconds if 0 < seconds <= 86400 else 0
     except (ValueError, TypeError):
         return 0
@@ -686,137 +744,94 @@ def sync_lyrics(audio, cached, meta, title, singer, duration):
         return 'failed'
 
 
+def fetch_audio(base, src, meta, quality, expected, title):
+    if not PROBE:
+        raise AudioProblem('missing-ffprobe')
+    failure = 'audio-noid'
+    for level in LEVELS[quality]:
+        ident = hash_of(meta, level) if src == 'kg' else meta.get('songId')
+        if not ident:
+            continue
+        for attempt in range(2):
+            if attempt:
+                time.sleep(2)
+            with lock:
+                progress('download', {'activity': ('重试 ' if attempt else '') + level + ' · ' + title})
+            try:
+                return acquire_audio(base, src, ident, level, quality, expected)
+            except AudioProblem as error:
+                reason = str(error)
+                if failure == 'audio-noid' or reason != 'audio-resolve':
+                    failure = reason
+                if reason in ('audio-quality', 'missing-ffprobe'):
+                    break
+    raise AudioProblem(failure)
+
+
 def process(index, row, out_dir, lyrics, quality, want_lyric, want_cover, counters, base,
-            lyrics_only=False):
-    global done
+            lyrics_only=False, sidecars=None, library=None):
     try:
         meta = json.loads(row['meta'] or '{}')
         if not isinstance(meta, dict):
             meta = {}
-    except Exception:
+    except (ValueError, TypeError):
         meta = {}
-    src = row['source']
-    title = row['name']
-    singer = row['singer'] or ''
-    audio = existing(os.path.join(out_dir, base))
-    result = 'ok'
+    src, title, singer = row['source'], row['name'] or '', row['singer'] or ''
+    label = re.sub(r'[\x00-\x1f\x7f]', ' ', ' - '.join(filter(None, (title, singer))))[:64]
+    expected = duration_seconds(row.get('interval'))
+    stem = os.path.join(out_dir, base)
+    audio = existing(stem)
+    result, reason, measured = 'skip', '', ''
+    # A match outside the target counts as a skip, never as permission to
+    # update its tags, sidecar lyrics, or cover.
+    known = not audio and not lyrics_only and already_in_library(library, title, singer, expected, meta)
+    if not audio and not lyrics_only and not known:
+        try:
+            audio, codec, kbps = fetch_audio(stem, src, meta, quality, expected, label)
+            result = 'ok'
+            measured = codec + (' %d kbps' % kbps if kbps else '')
+            stats = counters.setdefault('quality', {}).setdefault(
+                codec, {'format': codec, 'count': 0, 'low': kbps, 'high': kbps})
+            stats['count'] += 1
+            stats['low'] = min(stats['low'], kbps)
+            stats['high'] = max(stats['high'], kbps)
+        except AudioProblem as error:
+            reason = str(error)
+            result = 'noid' if reason == 'audio-noid' else 'fail'
+        except OSError:
+            reason, result = 'audio-write', 'fail'
 
-    if audio is None and lyrics_only:
-        result = 'skip'
-    elif audio is None:
-        # The service answers only for some levels, so the levels are tried in
-        # order of preference until one resolves. Trying a single level meant a
-        # failed request per track whenever the preferred one was unsupported.
-        levels = [quality] + [l for l in ('128k', '320k', 'flac') if l != quality]
-        candidates = []
-        for level in levels:
-            if src == 'kg':
-                ident = hash_of(meta, level)
-            else:
-                ident = meta.get('songId')
-            if ident:
-                candidates.append((level, ident))
-        if not candidates:
-            result = 'noid'
-        else:
-            url = None
-            for level, ident in candidates:
-                # The service throttles: a burst of requests starts answering
-                # "None", and the same track resolves again a few seconds later.
-                # So the wait grows with each attempt instead of being a flat
-                # 1.5 s, which was short enough to burn all retries on a throttle.
-                for attempt in range(3):
-                    try:
-                        url = resolve(src, ident, level)
-                    except Exception:
-                        url = None
-                    if url and '/None' not in url:
-                        break
-                    time.sleep(2.0 + attempt * 3.0)
-                # A short pause between tracks: the measured sweet spot is about
-                # two seconds, and without it the failure rate nearly doubles.
-                time.sleep(1.5)
-                if url and '/None' not in url:
-                    quality = level
-                    break
-                url = None
-            if not url or '/None' in url:
-                result = 'fail'
-            else:
-                audio = os.path.join(out_dir, base + ext_of(url))
-                try:
-                    download(url, audio)
-                except Exception:
-                    if os.path.exists(audio + '.part'):
-                        try:
-                            os.remove(audio + '.part')
-                        except Exception:
-                            pass
-                    result = 'fail'
-                # 解析站第一次请求常常给一段广告／试听。下完量一下时长，
-                # 太短就丢掉重新解析 —— 用户那边也是再点一次才听到正片，
-                # 这里相当于替他把「再点一次」做了，最多换三次。
-                if result == 'ok':
-                    for retry in range(3):
-                        seconds = audio_seconds(audio)
-                        if seconds <= 0 or seconds >= AD_SECONDS:
-                            break
-                        try:
-                            os.remove(audio)
-                        except Exception:
-                            pass
-                        time.sleep(2.0 + retry * 2.0)
-                        fresh = None
-                        try:
-                            fresh = resolve(src, candidates[0][1], candidates[0][0])
-                        except Exception:
-                            fresh = None
-                        if not fresh or '/None' in fresh:
-                            result = 'fail'
-                            break
-                        audio = os.path.join(out_dir, base + ext_of(fresh))
-                        try:
-                            download(fresh, audio)
-                        except Exception:
-                            result = 'fail'
-                            break
-                    else:
-                        # 三次都还是短片段：留不下正片，算失败，别把广告当歌存着。
-                        if result == 'ok' and 0 < audio_seconds(audio) < AD_SECONDS:
-                            try:
-                                os.remove(audio)
-                            except Exception:
-                                pass
-                            result = 'fail'
-    else:
-        result = 'skip'
-
-    if result in ('ok', 'skip') and audio:
-        if want_lyric:
-            lyric_status = sync_lyrics(audio, lyrics.get((row['id'], src), {}), meta, title, singer,
-                                       duration_seconds(row.get('interval')))
-            with lock:
-                key = 'lyrics_' + lyric_status
+    def finish():
+        global done
+        status = 'skipped'
+        if audio and want_lyric:
+            try:
+                status = sync_lyrics(audio, lyrics.get((row['id'], src), {}), meta, title, singer, expected)
+            except (ValueError, TypeError, OSError, AttributeError):
+                status = 'failed'
+        if audio and want_cover:
+            try:
+                sync_cover(audio, meta)
+            except (ValueError, TypeError, OSError, AttributeError):
+                pass  # An optional cover cannot invalidate an already verified file.
+        with lock:
+            if known:
+                counters['inLibrary'] = counters.get('inLibrary', 0) + 1
+            if want_lyric and not known:
+                key = 'lyrics_' + status
                 counters[key] = counters.get(key, 0) + 1
-                if lyric_status in ('missing', 'failed'):
-                    failed_titles.append({'title': re.sub(r'[\x00-\x1f\x7f]', ' ', '%s - %s' % (title, singer))[:64],
-                                          'reason': 'lyric-' + lyric_status})
-        # A track that is already downloaded may still be missing its picture,
-        # so the cover is repaired for skipped rows too.
-        if want_cover:
-            sync_cover(audio, meta)
+            issue = reason or ('lyric-' + status if status in ('missing','failed') else '')
+            if issue and len(failed_titles) < 20:
+                failed_titles.append({'title': label, 'reason': issue})
+            done += 1
+            counters[result] = counters.get(result, 0) + 1
+            progress('lyrics' if lyrics_only else 'download',
+                     {'activity': measured + ' · ' + label} if measured else None)
+        return result
 
-    with lock:
-        if want_lyric and (not audio or result not in ('ok', 'skip')):
-            counters['lyrics_skipped'] = counters.get('lyrics_skipped', 0) + 1
-        done += 1
-        counters[result] = counters.get(result, 0) + 1
-        # 失败的行记下名字，便于知道是哪几首歌取不到地址。
-        if result in ('fail', 'noid'):
-            failed_titles.append({'title': re.sub(r'[\x00-\x1f\x7f]', ' ', '%s - %s' % (title or '', singer or ''))[:64],
-                                  'reason': 'audio-failed'})
-        progress('lyrics' if lyrics_only else 'download')
-    return result
+    if sidecars is not None:
+        return sidecars.submit(finish)
+    return finish()
 
 
 def main():
@@ -830,16 +845,15 @@ def main():
     ap.add_argument('--list', default=DEFAULT_LIST,
                     help='LX Music 里的歌单 ID；留空则读配置文件里的 list')
     ap.add_argument('--out', default='')
+    ap.add_argument('--library', default='', help=argparse.SUPPRESS)
     ap.add_argument('--db', default='', help='LX lx.data.db 的路径（支持便携版）')
     ap.add_argument('--config', default='', help='可选配置文件，缺省读取程序旁的配置')
-    # 128k is the level the resolution service actually answers with; a higher
-    # one fails for every track, which used to cost a wasted request each.
-    ap.add_argument('--quality', default='128k')
+    ap.add_argument('--quality', choices=tuple(LEVELS), default='auto')
     ap.add_argument('--no-lyric', action='store_true')
     ap.add_argument('--lyrics-only', action='store_true',
                     help='只补齐已有音频的歌词，不下载、转码或改动音频，不要求解析服务')
     ap.add_argument('--no-cover', action='store_true')
-    ap.add_argument('--no-convert', action='store_true')
+    ap.add_argument('--no-convert', action='store_true', help=argparse.SUPPRESS)  # legacy, now always true
     ap.add_argument('--resolver', default='',
                     help='解析站模板，含 {src} {id} {level}；留空则用配置文件里的')
     # 列出 LX 里的歌单，供界面选择。此时不做任何下载，也不要求配好解析站。
@@ -866,7 +880,8 @@ def main():
             {'id': r['id'], 'name': r['name'], 'songs': r['songs']} for r in rows]})
         return 0
 
-    global total, done, RESOLVER
+    global total, done, RESOLVER, last_progress, last_resolution
+    last_progress = last_resolution = 0.0
     done = 0
     failed_titles.clear()
     # The resolution service is not an official channel: it can change or vanish,
@@ -906,7 +921,9 @@ def main():
             (args.list,))]
         lyrics = {}
         if not args.no_lyric:
-            for r in conn.execute('select id,source,type,text from lyric'):
+            for r in conn.execute('''select l.id,l.source,l.type,l.text from lyric l
+                    join (select distinct id,source from my_list_music_info where listId=?) m
+                    on l.id=m.id and l.source=m.source''', (args.list,)):
                 if not r['text']:
                     continue
                 try:
@@ -940,33 +957,34 @@ def main():
                        else 'invalid-audio-index', 'total': total})
         return 1
     progress('lyrics' if args.lyrics_only else 'download')
-    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-        list(pool.map(lambda pair: process(pair[0], pair[1], args.out, lyrics, args.quality,
-                                           not args.no_lyric, not args.no_cover, counters,
-                                           names[pair[0]], args.lyrics_only),
-                      enumerate(rows)))
-
-    converted = 0
-    if not args.no_convert and not args.lyrics_only:
-        pending = [os.path.join(args.out, name) for name in sorted(os.listdir(args.out))
-                   if os.path.splitext(name)[1].lower() in CONVERT_EXT]
-        for index, path in enumerate(pending):
-            if convert(path):
-                converted += 1
-            emit('LVP', {'stage': 'convert', 'done': index + 1, 'total': len(pending)})
+    # The resolver and file transfers stay serial. At most one completed track
+    # can wait behind an in-flight lyric/cover job. Drain before publishing LVEND.
+    library = library_index(args.library) if not args.lyrics_only else {}
+    pending = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as sidecars:
+        for index, row in enumerate(rows):
+            if len(pending) == 2:
+                pending.pop(0).result()
+            pending.append(process(index, row, args.out, lyrics, args.quality, not args.no_lyric,
+                                   not args.no_cover, counters, names[index], args.lyrics_only, sidecars, library))
+        for future in pending:
+            future.result()
 
     emit('LVEND', {'details': failed_titles[:20],
+                   'stage': 'lyrics' if args.lyrics_only else 'download',
+                   'quality': list(counters.get('quality', {}).values()),
+                   'inLibrary': counters.get('inLibrary', 0),
                    'lyrics': {key: counters.get('lyrics_' + key, 0)
                               for key in ('saved', 'present', 'missing', 'failed', 'skipped')},
                    'ok': counters.get('ok', 0), 'fail': counters.get('fail', 0),
                    'skip': counters.get('skip', 0), 'noid': counters.get('noid', 0),
-                   'converted': converted, 'total': total})
+                   'converted': 0, 'total': total})
     return 0
 
 
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except Exception as error:
-        emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0, 'error': str(error)})
+    except Exception:
+        emit('LVEND', {'ok': 0, 'fail': 0, 'skip': 0, 'converted': 0, 'total': 0, 'error': 'sync-failed'})
         sys.exit(1)

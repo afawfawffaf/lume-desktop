@@ -131,7 +131,8 @@ function draw(syncClock = false) {
   effects.update({
     mode: preferences.effectMode || 'none',
     visualizer: preferences.mode,
-    visible,
+    // 本 fork：MV 铺满背景时特效会让位，否则雨窗会把 MV 整块盖住。
+    visible: visible && !(state.mv?.enabled && state.mv?.status === 'ready' && state.mv?.url && state.mv?.mode !== 'window'),
     // The rain-window effect paints through the background scene, exactly as
     // the main window's stage does; without it that effect has nothing to draw.
     scene: backgroundRenderer?.getScene?.() || null,
@@ -451,6 +452,10 @@ const menu = mountMusicCardMenu(root, {
       menu.setMv(state.mv);
       send({version: 1, type: 'music-mv', action});
       drawMv();
+    } else if (action === 'auto') {
+      state.mv = {...(state.mv || {}), manualMv: false};
+      menu.setMv(state.mv);
+      send({version: 1, type: 'music-mv', action: 'clearManual'});
     } else if (action === 'pin-query') {
       // WebView2 suppresses script dialogs, so window.prompt returns null and
       // never shows a box. The search field has to live in the page.
@@ -566,6 +571,7 @@ function applyState(message) {
       offset: Number.isFinite(message.offset) ? message.offset : 0,
       // Independent-background state: a pin keeps its video across track changes.
       pinsCurrent: message.pinsCurrent === true,
+      manualMv: message.manualMv === true,
       pinKind: typeof message.pinKind === 'string' ? message.pinKind : '',
       pinQuery: typeof message.pinQuery === 'string' ? message.pinQuery : '',
       floating: message.floating === true,

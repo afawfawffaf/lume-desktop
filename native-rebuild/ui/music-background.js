@@ -12,7 +12,10 @@ const ERRORS=['','invalid','load','save','conflict','unsupported','too-large'];
 
 export function validMusicBackgroundLoopbackUrl(value) {
   if(typeof value!=='string')return false;
-  const match=/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{64}\/media\.(mp4|webm|jpg|jpeg|png|webp|gif)$/.exec(value);
+  // 本 fork：原生端把背景图片放在 cover.* 下，视频放在 media.* 下；两者都是
+  // 同一个 loopback 64-hex 租约。旧校验只认 media.*，会让所有背景状态被丢弃，
+  // 卡片菜单里的“无（透出桌面壁纸）”因此点不动。
+  const match=/^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/[a-f0-9]{64}\/(?:media\.(mp4|webm|jpg|jpeg|png|webp|gif)|cover\.(jpg|jpeg|png|webp|gif))$/.exec(value);
   return !!match && Number(match[1])<=65535;
 }
 

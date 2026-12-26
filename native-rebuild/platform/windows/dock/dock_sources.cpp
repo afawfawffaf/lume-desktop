@@ -4,11 +4,14 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <dwmapi.h>
+#include <appmodel.h>
 #include <algorithm>
 #include <cstdint>
+#include <cwchar>
 #include <filesystem>
 #include <map>
 #include <set>
+#include <vector>
 
 namespace lume::platform::windows::dock_sources {
 namespace {
@@ -52,6 +55,49 @@ std::wstring Description(const std::wstring& path) {
             return std::wstring(value, wcsnlen(value, length));
     }
     return {};
+}
+// A pinned Store app is stored as the versioned executable under WindowsApps.
+// Package updates move it to a new version directory, so an unchanged pin goes
+// stale even though the app is still installed. Resolve the package family to
+// the currently installed package and keep the relative executable path.
+std::wstring ResolvePackagedTarget(const std::wstring& path) {
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return path;
+    constexpr std::wstring_view marker = L"\\WindowsApps\\";
+    const int offset = FindStringOrdinal(FIND_FROMSTART, path.c_str(), -1, marker.data(),
+                                         static_cast<int>(marker.size()), TRUE);
+    if (offset < 0) return path;
+    const wchar_t* begin = path.c_str() + offset + marker.size();
+    const wchar_t* slash = wcschr(begin, L'\\');
+    if (!slash || slash == begin || slash - begin > 512) return path;
+    const std::wstring full(begin, slash - begin);
+    if (full.find(L'_') == std::wstring::npos) return path;
+    UINT32 familyLength = 0;
+    if (PackageFamilyNameFromFullName(full.c_str(), &familyLength, nullptr) != ERROR_INSUFFICIENT_BUFFER ||
+    familyLength == 0 || familyLength > 512) return path;
+    std::wstring family(familyLength, L'\0');
+    if (PackageFamilyNameFromFullName(full.c_str(), &familyLength, family.data()) != ERROR_SUCCESS) return path;
+    family.resize(wcslen(family.c_str()));
+    UINT32 count = 0, bufferLength = 0;
+    const LONG initial = GetPackagesByPackageFamily(family.c_str(), &count, nullptr, &bufferLength, nullptr);
+    if ((initial != ERROR_SUCCESS && initial != ERROR_INSUFFICIENT_BUFFER) || !count || !bufferLength) return path;
+    std::vector<wchar_t*> names(count);
+    std::vector<wchar_t> buffer(bufferLength);
+    if (GetPackagesByPackageFamily(family.c_str(), &count, names.data(), &bufferLength, buffer.data()) != ERROR_SUCCESS)
+        return path;
+    const std::wstring relative(slash + 1);
+    for (UINT32 i = 0; i < count; ++i) {
+        UINT32 baseLength = 0;
+        const LONG queried = GetPackagePathByFullName(names[i], &baseLength, nullptr);
+        if ((queried != ERROR_SUCCESS && queried != ERROR_INSUFFICIENT_BUFFER) || !baseLength || baseLength > 32768) continue;
+        std::wstring base(baseLength, L'\0');
+        if (GetPackagePathByFullName(names[i], &baseLength, base.data()) != ERROR_SUCCESS) continue;
+        base.resize(wcslen(base.c_str()));
+        if (!base.empty() && base.back() != L'\\' && base.back() != L'/') base.push_back(L'\\');
+        const auto candidate = base + relative;
+        const DWORD attributes = GetFileAttributesW(candidate.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY)) return candidate;
+    }
+    return path;
 }
 bool TaskbarWindow(HWND window) {
     if (!IsWindowVisible(window)) return false;
@@ -115,22 +161,24 @@ std::vector<std::string> DesktopPaths() {
 
 std::string ShortcutTarget(const std::string& path) {
     const auto wide = OrganizerWide(path);
-    if (!EndsWithLnk(wide)) return path;
-    IShellLinkW* link = nullptr;
     std::string result = path;
-    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
-        IPersistFile* file = nullptr;
-        if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
-            wchar_t target[MAX_PATH * 4]{};
-            if (SUCCEEDED(file->Load(wide.c_str(), STGM_READ)) &&
-                SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0)) && target[0]) {
-                if (const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(target))) result = *normalized;
+    if (EndsWithLnk(wide)) {
+        IShellLinkW* link = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
+            IPersistFile* file = nullptr;
+            if (SUCCEEDED(link->QueryInterface(IID_PPV_ARGS(&file)))) {
+                wchar_t target[MAX_PATH * 4]{};
+                if (SUCCEEDED(file->Load(wide.c_str(), STGM_READ)) &&
+                    SUCCEEDED(link->GetPath(target, ARRAYSIZE(target), nullptr, 0)) && target[0]) {
+                    if (const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(target))) result = *normalized;
+                }
+                file->Release();
             }
-            file->Release();
+            link->Release();
         }
-        link->Release();
     }
-    return result;
+    const auto resolved = ResolvePackagedTarget(OrganizerWide(result));
+    return resolved == OrganizerWide(result) ? result : OrganizerUtf8(resolved);
 }
 
 std::vector<dock::RunningApp> RunningApps() {

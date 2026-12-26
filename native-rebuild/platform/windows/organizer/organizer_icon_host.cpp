@@ -8,6 +8,7 @@
 #include <wincodec.h>
 #include <cwchar>
 #include <string>
+#include <vector>
 #include <appmodel.h>
 #include <string_view>
 
@@ -103,6 +104,52 @@ BOOL CALLBACK FindPackageWindow(HWND window, LPARAM data) {
     if(match)lookup.appId=id;
     return !match;
 }
+// Resolve a packaged app's registered Application User Model IDs without needing
+// one of its windows to be open. Pinned Store apps are often extracted before
+// they start, so window-based lookup alone returns the executable's generic icon.
+std::vector<std::wstring> PackageAumids(const wchar_t* path) {
+    std::vector<std::wstring> ids;
+    const int marker = FindStringOrdinal(FIND_FROMSTART, path, -1, L"\\WindowsApps\\", -1, TRUE);
+    if (marker < 0) return ids;
+    const wchar_t* begin = path + marker + static_cast<int>(wcslen(L"\\WindowsApps\\"));
+    const wchar_t* end = wcschr(begin, L'\\');
+    if (!end || end == begin || end - begin > 256) return ids;
+    const std::wstring full(begin, end - begin);
+    UINT32 familyLength = 0;
+    if (PackageFamilyNameFromFullName(full.c_str(), &familyLength, nullptr) != ERROR_INSUFFICIENT_BUFFER ||
+        familyLength == 0 || familyLength > 256) return ids;
+    std::wstring family(familyLength, L'\0');
+    if (PackageFamilyNameFromFullName(full.c_str(), &familyLength, &family[0]) != ERROR_SUCCESS) return ids;
+    // The API reports its buffer size including the terminator. std::wstring
+    // keeps that NUL, so trim it before appending the application id; otherwise
+    // the suffix hides after an embedded NUL and AppsFolder never sees "!App".
+    family.resize(wcslen(family.c_str()));
+    ids.push_back(family + L"!App");
+    PACKAGE_INFO_REFERENCE reference = nullptr;
+    if (OpenPackageInfoByFullName(full.c_str(), 0, &reference) != ERROR_SUCCESS) return ids;
+    UINT32 bytes = 0, count = 0;
+    GetPackageApplicationIds(reference, &bytes, nullptr, &count);
+    if (bytes && bytes % sizeof(wchar_t) == 0 && bytes < 64 * 1024) {
+        std::vector<BYTE> buffer(bytes);
+        if (GetPackageApplicationIds(reference, &bytes, buffer.data(), &count) == ERROR_SUCCESS) {
+            const auto* text = reinterpret_cast<const wchar_t*>(buffer.data());
+            const std::size_t total = bytes / sizeof(wchar_t);
+            for (std::size_t offset = 0; offset + family.size() + 2 <= total; ++offset) {
+                if (wcsncmp(text + offset, family.c_str(), family.size()) != 0 ||
+                    text[offset + family.size()] != L'!') continue;
+                std::size_t length = 0;
+                while (offset + length < total && text[offset + length]) ++length;
+                if (length) {
+                    std::wstring id(text + offset, length);
+                    if (id != family + L"!App") ids.push_back(std::move(id));
+                }
+                offset += length;
+            }
+        }
+    }
+    ClosePackageInfo(reference);
+    return ids;
+}
 bool Extract(Message& message) {
     Com<IWICImagingFactory> factory;
     if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,
@@ -113,8 +160,10 @@ bool Extract(Message& message) {
        FindStringOrdinal(FIND_FROMSTART,message.path,-1,L"\\WindowsApps\\",-1,TRUE)>=0) {
         PackageLookup lookup{message.path,{}};
         EnumWindows(FindPackageWindow,reinterpret_cast<LPARAM>(&lookup));
-        if(!lookup.appId.empty()&&ShellImage(factory.value,
-            (L"shell:AppsFolder\\"+lookup.appId).c_str(),message))return true;
+        auto ids=PackageAumids(message.path);
+        if(!lookup.appId.empty()) ids.insert(ids.begin(),lookup.appId);
+        for(const auto& id:ids)
+            if(ShellImage(factory.value,(L"shell:AppsFolder\\"+id).c_str(),message))return true;
     }
     if(ShellImage(factory.value,message.path,message))return true;
     if(extension&&_wcsicmp(extension,L".lnk")==0) {

@@ -39,7 +39,7 @@ using namespace platform::windows;
 namespace {
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5,
     SummonedDockDismissed = WM_APP + 0x7b6, EdgeSummonRequested = WM_APP + 0x7b7;
-constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
+constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3;
 constexpr UINT SummonHotkeyId = 0x7b6;
 // Minimized windows as live thumbnails at the end of the Dock. Off: running
 // programs show as icons instead. Turning it on also needs RunningApp::asWindows.
@@ -104,7 +104,8 @@ std::vector<std::string> Choose(HWND owner, bool folders) {
 bool SameItems(const std::vector<dock::Item>& a, const std::vector<dock::Item>& b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const auto& x, const auto& y) {
         return x.kind == y.kind && x.path == y.path && x.name == y.name && x.running == y.running &&
-               x.orderIndex == y.orderIndex && x.previewPaths == y.previewPaths && x.window == y.window;
+               x.orderIndex == y.orderIndex && x.previewPaths == y.previewPaths && x.window == y.window &&
+               x.target == y.target && x.runningProgram == y.runningProgram;
     });
 }
 bool CurrentDesktopAcceptsInput() {
@@ -169,8 +170,6 @@ struct DockSession::Impl {
         using M = lume::platform::windows::ControlCenterWindow::Material;
         return prefs.transparent ? M::None : prefs.frosted ? M::Frosted : M::Liquid;
     }
-    unsigned iconPixels = 0;
-    bool launchpadIcons = false;
     OrganizerIconCache icons;
     std::shared_ptr<std::atomic_bool> iconNotificationPending=std::make_shared<std::atomic_bool>(false);
     DockWindow dock;
@@ -206,7 +205,12 @@ struct DockSession::Impl {
                                   [this](const dock::Item& item) { return Cover(item); }, {},
                                   [](const dock::Item& item) { return dock_sources::ProgramWindowsFor(item.path); },
                                   [](std::uint64_t handle) { dock_sources::FocusWindow(handle); },
-                                  [this] { return trayStatus; }}),
+                                  [this] { return trayStatus; },
+                                  [this] {
+                                      if (ready && !launchpad.Handle() && !collectionPopup.Visible())
+                                          launchpad.Prepare(dock.ScreenBounds(), prefs.frosted);
+                                  },
+                                  [this] { UpdateIcons(); }}),
           launchpad(i, LaunchpadPorts{
               [this] {
                   if (!collectionId.empty()) {
@@ -243,7 +247,8 @@ struct DockSession::Impl {
                   auto next = prefs;
                   next.launchpadMaximized = maximized;
                   Update(next);
-              }}),
+              },
+              [this] { UpdateIcons(); }}),
           collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup) {
         std::wstring module(32768, L'\0');
         module.resize(GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size())));
@@ -256,7 +261,7 @@ struct DockSession::Impl {
             const auto* collection = dock::FindCollection(prefs, popupId);
             return collection ? dock::CollectionItems(*collection, pathKey) : std::vector<dock::Entry>{};
         };
-        p.visibility = [this] { UpdateIcons(); };
+        p.visibility = p.iconPageChanged = [this] { UpdateIcons(); };
         p.icon = [this](const std::string& path) { return icons.Find(OrganizerWide(path)); };
         p.open = [](const dock::Entry& entry) { OpenOrganizerTarget(OrganizerWide(entry.path)); };
         p.context = [this](const dock::Entry& entry, POINT point) { PopupEntryMenu(entry, point); };
@@ -404,12 +409,21 @@ struct DockSession::Impl {
         value.lumePosition = 0;
     }
     bool Running() const { return ready && dock.Visible(); }
+    const std::string& IconSource(const dock::Item& item) const {
+        if (item.kind == dock::Kind::Lume) return lumePath;
+        // A versioned Store app path becomes stale after the package updates.
+        // ShortcutTarget resolves it for launch/running matching; use the same
+        // current executable so its icon and cache entry follow the package.
+        if (item.kind == dock::Kind::Pinned && !item.target.empty() &&
+            item.path.find("\\WindowsApps\\") != std::string::npos) return item.target;
+        return item.path;
+    }
     std::wstring State(bool applied = false, bool saved = false) const {
         std::size_t missingIcons=0;
         for(const auto& item:items)
             if(item.kind!=dock::Kind::Launchpad&&item.kind!=dock::Kind::Separator&&item.kind!=dock::Kind::Collection&&
                item.kind!=dock::Kind::SystemTray&&
-               !icons.Find(OrganizerWide(item.kind==dock::Kind::Lume?lumePath:item.path)))++missingIcons;
+               !icons.Find(OrganizerWide(IconSource(item))))++missingIcons;
         const auto text = nlohmann::json{{"version", 1}, {"type", "dock-state"}, {"enabled", prefs.enabled},
             {"running", Running()}, {"visibleItems", items.size()}, {"layersVisible", dock.LayersVisible()},
             {"missingIcons",missingIcons}, {"iconCachePaths",icons.CachedPaths()},
@@ -428,49 +442,60 @@ struct DockSession::Impl {
         return OrganizerWide(text);
     }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
-        const auto& path = item.kind == dock::Kind::Lume ? lumePath : item.path;
+        const auto& path = IconSource(item);
         return path.empty() ? nullptr : icons.Find(OrganizerWide(path));
     }
     void UpdateIcons() {
-        if (!helper) return;
-        std::vector<std::wstring> paths;
-        if (!lumePath.empty()) paths.push_back(OrganizerWide(lumePath));
-        for (const auto& item : items)
-            if (item.kind != dock::Kind::Collection && !item.path.empty()) paths.push_back(OrganizerWide(item.path));
-        // Keep the Dock and an open popup first. A hidden launchpad keeps
-        // its icons only as long as its warm window survives.
-        launchpadIcons = launchpad.Handle() != nullptr;
-        for (const auto& collection : prefs.collections) {
-            const bool popup = collectionPopup.Visible() && collection.id == popupId;
-            if (!popup && !launchpadIcons && !OnDock(collection.id)) continue;
-            const auto members = dock::CollectionItems(collection, pathKey);
-            const auto count = popup ? members.size() : std::min<std::size_t>(4, members.size());
-            for (std::size_t i = 0; i < count; ++i)
-                paths.push_back(OrganizerWide(members[i].path));
+        if (!helper || !ready || stopped) return;
+        // Reserve the visible set first. Neighbour pages may use the remaining
+        // byte budget, but must never evict a visible icon or lower its DPI.
+        constexpr std::size_t pixelBudget = 8u * 1024 * 1024;
+        std::size_t bytes = 0;
+        std::vector<OrganizerIconCache::Request> requests;
+        std::map<std::string, std::size_t> indices;
+        const auto add = [&](const std::string& path, unsigned side, bool prefetch = false) {
+            if (path.empty()) return;
+            const auto found = indices.find(path);
+            const bool known = found != indices.end();
+            const unsigned previous = known ? requests[found->second].side : 0;
+            if (side <= previous || (!known && requests.size() >= MaxIconPaths)) return;
+            const auto extra = (side * side - previous * previous) * sizeof(std::uint32_t);
+            if (prefetch && bytes + extra > pixelBudget) return;
+            bytes += extra;
+            if (known) requests[found->second].side = side;
+            else {
+                indices.emplace(path, requests.size());
+                requests.push_back({OrganizerWide(path), side});
+            }
+        };
+        const auto dockSide = dock.IconPixels();
+        for (const auto& item : items) {
+            if (item.kind == dock::Kind::Collection) {
+                for (const auto& path : item.previewPaths) add(path, std::max(64u, (dockSide + 2) / 3));
+            } else add(IconSource(item), dockSide);
         }
-        if (launchpadIcons) for (const auto& entry : dock::LaunchpadItems(dock_sources::DesktopPaths(), prefs.added, prefs.order, pathKey, searchKey,
-                                                      {}, prefs.removed))
-                paths.push_back(OrganizerWide(entry.path));
-        unsigned dpi = dock.Handle() ? GetDpiForWindow(dock.Handle()) : 96;
-        if (!dpi) dpi = 96;
-        // Large enough for a fully magnified icon, so hovering never enlarges a small bitmap.
-        iconPixels = std::min(256u, static_cast<unsigned>(std::ceil(DockWindow::IconSize * DockWindow::MaxScale * dpi / 96 * prefs.iconScale / 100)));
-        iconPixels=std::max(iconPixels,std::min(256u,static_cast<unsigned>(std::ceil(52.f*dpi/96*prefs.launchpadIconScale/100))));
-        // Keep the Dock's own icons first when the launchpad pushes the unique
-        // path count past the cache bound. The cache validates before mutating,
-        // so a rejected update still retains the previous visible icons.
-        std::set<std::wstring> seen;
-        std::vector<std::wstring> unique;
-        unique.reserve(std::min(paths.size(), MaxIconPaths));
-        for (auto& path : paths) {
-            if (!seen.insert(path).second) continue;
-            if (unique.size() >= MaxIconPaths) break;
-            unique.push_back(std::move(path));
+        const auto page = [&](const LaunchpadWindow& panel, int offset) {
+            if (!panel.Handle()) return;
+            const bool prefetch = offset != 0 || !panel.Visible();
+            const auto side = panel.IconPixels();
+            for (const auto& entry : panel.IconPage(offset)) {
+                if (entry.collection) {
+                    for (const auto& path : entry.previewPaths) add(path, std::max(64u, (side + 2) / 3), prefetch);
+                } else add(entry.path, side, prefetch);
+            }
+        };
+        for (const bool visible : {true, false}) {
+            if (collectionPopup.Visible() == visible) page(collectionPopup, 0);
+            if (launchpad.Visible() == visible) page(launchpad, 0);
+        }
+        for (const int offset : {1, -1}) {
+            if (collectionPopup.Visible()) page(collectionPopup, offset);
+            if (launchpad.Visible()) page(launchpad, offset);
         }
         const HWND target = helper;
-        if (!icons.SetPaths(unique, [target,pending=iconNotificationPending] {
+        if (!icons.SetRequests(requests, [target,pending=iconNotificationPending] {
                 if(!pending->exchange(true)&&!PostMessageW(target,IconsUpdated,0,0))pending->store(false);
-            }, iconPixels))
+            }))
             OutputDebugStringW(L"Lume Dock icon cache update rejected\n");
     }
     void ResolveTargets() {
@@ -488,6 +513,9 @@ struct DockSession::Impl {
     }
     void Refresh(bool force = false) {
         if (!ready) return;
+        // Store apps move to a new versioned directory when they update.
+        // Re-resolve pins so an update does not leave icons or launches stale.
+        ResolveTargets();
         // The periodic poll also tracks monitor changes for the edge summon.
         summonScreens = MonitorBounds();
         auto running = dock_sources::RunningApps();
@@ -635,7 +663,6 @@ struct DockSession::Impl {
         minimizeHook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, WindowEvent, 0, 0,
                                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         SetTimer(helper, PollTimer, 3000, nullptr);
-        SetTimer(helper, PrepareTimer, 2500, nullptr);
         return true;
     }
     void DestroyHelper() {
@@ -647,7 +674,6 @@ struct DockSession::Impl {
         if (hook) { UnhookWinEvent(hook); hook = nullptr; }
         if (minimizeHook) { UnhookWinEvent(minimizeHook); minimizeHook = nullptr; }
         icons.Stop();
-        launchpadIcons = false;
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
@@ -697,16 +723,9 @@ struct DockSession::Impl {
             self->iconNotificationPending->store(false);
             self->dock.RequestPaint(); self->launchpad.Invalidate(); self->collectionPopup.Invalidate(); return 0;
         }
-        if (self && message == WM_TIMER && w == PrepareTimer) {
-            KillTimer(hwnd, PrepareTimer);
-            if (self->ready && self->dock.Visible() && self->launchpad.Prepare(self->dock.ScreenBounds(), self->prefs.frosted))
-                self->UpdateIcons();
-            return 0;
-        }
         if (self && message == WM_TIMER && (w == SettleTimer || w == PollTimer)) {
             if (w == SettleTimer) KillTimer(hwnd, SettleTimer);
             self->Refresh();
-            if (self->ready && self->launchpadIcons && !self->launchpad.Handle()) self->UpdateIcons();
             if(self->ready&&!self->icons.RetryMissing())OutputDebugStringW(L"Lume Dock icon recovery rejected\n");
             return 0;
         }
@@ -797,7 +816,7 @@ struct DockSession::Impl {
             launchpad.Hide();
             const auto target = !item.runningProgram.empty() ? item.runningProgram :
                 item.orderIndex < targets.size() ? targets[item.orderIndex] : item.path;
-            if (!dock_sources::ActivateProgram(target)) OpenOrganizerTarget(OrganizerWide(item.path));
+            if (!dock_sources::ActivateProgram(target)) OpenOrganizerTarget(OrganizerWide(IconSource(item)));
             SetTimer(helper, SettleTimer, 600, nullptr);
             return;
         }

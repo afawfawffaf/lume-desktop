@@ -16,15 +16,20 @@ class IslandShapeMask final {
 public:
     bool Apply(WidgetBitmap& bitmap, float width, float height, float radius,
                float mix, float scale) {
-        const std::size_t count = static_cast<std::size_t>(bitmap.width) * bitmap.height;
-        if (!bitmap.width || !bitmap.height || count > MaxPixels || bitmap.pixels.size() != count ||
+        if (bitmap.pixels.size() != static_cast<std::size_t>(bitmap.width) * bitmap.height) return false;
+        return ApplyPixels(bitmap.pixels.data(), bitmap.width, bitmap.height, width, height, radius, mix, scale);
+    }
+
+    bool ApplyPixels(std::uint32_t* pixels, unsigned pixelWidth, unsigned pixelHeight,
+                     float width, float height, float radius, float mix, float scale) {
+        if (!pixels || !pixelWidth || !pixelHeight || static_cast<std::size_t>(pixelWidth) * pixelHeight > MaxPixels ||
             !std::isfinite(width) || !std::isfinite(height) || !std::isfinite(radius) ||
             !std::isfinite(mix) || !std::isfinite(scale) || width <= 0 || height <= 0 ||
             width > 8192 || height > 8192 || radius < 0 || scale <= 0) return false;
-        const Key next{bitmap.width, bitmap.height, width, height, radius, mix, scale};
+        const Key next{pixelWidth, pixelHeight, width, height, radius, mix, scale};
         if (!valid_ || !(key_ == next)) Build(next);
         for (const auto& entry : entries_) {
-            auto& pixel = bitmap.pixels[entry.index];
+            auto& pixel = pixels[entry.index];
             if (!pixel) continue;
             if (!entry.coverage) { pixel = 0; continue; }
             std::uint32_t result = 0;

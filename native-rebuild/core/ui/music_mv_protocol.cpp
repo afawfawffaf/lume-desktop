@@ -116,6 +116,8 @@ std::wstring EncodeMusicMvState(const shell::MusicMvState& state) {
     json["pinsCurrent"] = state.pinsCurrent;
     json["pinKind"] = state.pinKind;
     json["pinQuery"] = state.pinQuery;
+    // 本 fork：当前歌曲是否记住了手选 MV（用于显示"恢复自动匹配"）。
+    json["manualMv"] = state.manualMv;
     // Candidates for the picker. Pushed only when the list changes, so a position
     // tick does not resend a few hundred bytes of titles every frame.
     Json choices = Json::array();
@@ -196,6 +198,11 @@ bool ParseMusicMvCommand(std::wstring_view input, MusicMvCommand& command) {
         if (action == "unpin") {
             if (!exactFields(0)) return false;
             command.unpin = true;
+            return true;
+        }
+        if (action == "clearManual") {
+            if (!exactFields(0)) return false;
+            command.clearManual = true;
             return true;
         }
         if (action == "pinQuery") {

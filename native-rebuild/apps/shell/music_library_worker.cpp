@@ -265,6 +265,7 @@ struct MusicLibraryWorker::Impl {
         std::unique_ptr<platform::windows::WallpaperMediaServer>& media,
         bool& hasArtwork) {
         hasArtwork = false;
+        if (visible) session.RefreshRecordings();
         Json json = Json::parse(Utf8(session.State(pageOffset, pageLimit, pageQuery)));
         if (!error.empty()) json["error"] = error;
         std::set<std::string> keep;
@@ -392,9 +393,24 @@ struct MusicLibraryWorker::Impl {
                     const auto end = std::min(cache.size(), begin + music::kMaxMusicTracks);
                     candidates.assign(cache.begin() + begin, cache.begin() + end);
                 }
+                // Only collapse the automatically generated queue. Explicitly queued
+                // versions and saved queues keep the exact file chosen by the user.
+                session.RefreshRecordings();
+                const auto chosen = session.PreferredRecording(request.id);
+                std::set<std::string> queued;
                 for (const auto& candidate : candidates) {
-                    const auto track = candidate.id == request.id ? selected : Validate(session, candidate.id);
-                    if (track) out.playTracks.push_back(*track);
+                    const auto preferred = session.PreferredRecording(candidate.id);
+                    if (queued.count(preferred)) continue;
+                    const auto track = preferred == chosen ? selected : Validate(session, preferred);
+                    if (track) {
+                        queued.insert(preferred);
+                        out.playTracks.push_back(*track);
+                    } else if (candidate.id != preferred) {
+                        if (const auto fallback = Validate(session,candidate.id)) {
+                            queued.insert(preferred);
+                            out.playTracks.push_back(*fallback);
+                        }
+                    }
                 }
             } else out.playTracks.push_back(*selected);
             out.playId = request.id;

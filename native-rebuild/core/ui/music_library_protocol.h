@@ -17,6 +17,8 @@ struct MusicLibraryCommand {
     // machine and is persisted beside lxsync.py.
     std::string resolver;
     bool visible = false;
+    std::string quality = "auto";
+    bool checkLibrary = true;
 };
 
 std::optional<MusicLibraryCommand> ParseMusicLibraryCommand(std::wstring_view) noexcept;

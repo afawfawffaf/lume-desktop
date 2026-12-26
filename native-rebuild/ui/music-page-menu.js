@@ -171,8 +171,8 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
         <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.pinsCurrent ? 'unpin' : 'pin'}"
           ${mv?.enabled ? '' : 'disabled'}>${mv?.pinsCurrent ? '取消锁定（跟随歌曲）' : '锁定当前画面'}</button>
         <button type="button" role="menuitem" data-music-card-menu-mv="pin-query">搜索指定 MV…</button>
-        <button type="button" role="menuitem" data-music-card-menu-mv="${mv?.floating ? 'float-off' : 'float-on'}"
-          ${mv?.enabled ? '' : 'disabled'}>${mv?.floating ? '收回悬浮窗' : '脱离应用悬浮显示'}</button>
+        <button type="button" role="menuitem" data-music-card-menu-mv="auto"
+          ${mv?.manualMv ? '' : 'hidden'}>恢复自动匹配 MV</button>
         ${mv?.enabled && mv?.status === 'failed' ? `<p class="MusicCardMenuHint" role="status">${escape(mvFailureText(mv.detail) || '这个 MV 放不了')}</p>` : ''}
         <div class="MusicCardMenuMvOffset">
           <button type="button" role="menuitem" data-music-card-menu-mv-offset="-5" aria-label="前移 5 秒">−5</button>
@@ -424,7 +424,7 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
     // keep sending "pin" after the user already pinned.
     setMv(next) {
       const changed = !mv || mv.enabled !== next?.enabled || mv.status !== next?.status ||
-        mv.mode !== next?.mode || mv.pinsCurrent !== next?.pinsCurrent;
+        mv.mode !== next?.mode || mv.pinsCurrent !== next?.pinsCurrent || mv.manualMv !== next?.manualMv;
       mv = next || null;
       if (!panel || !changed) return;
       const header = panel.querySelector('[data-music-card-menu-toggle="mv"] .MusicCardMenuValue');
@@ -450,15 +450,8 @@ export function mountMusicCardMenu(host, {onPick, onClose, onCommand, onBackgrou
       // video gets chosen, and choosing one turns MV on.
       const query = list.querySelector('[data-music-card-menu-mv="pin-query"]');
       if (query) query.disabled = false;
-      // The floating-window row changes verb with the window, so it is refreshed
-      // here too: leaving it as "脱离应用悬浮显示" after the window opened would
-      // make a second click look like it did nothing.
-      const float = list.querySelector('[data-music-card-menu-mv="float-on"], [data-music-card-menu-mv="float-off"]');
-      if (float) {
-        float.dataset.musicCardMenuMv = mv?.floating ? 'float-off' : 'float-on';
-        float.textContent = mv?.floating ? '收回悬浮窗' : '脱离应用悬浮显示';
-        float.disabled = !mv?.enabled;
-      }
+      const auto = list.querySelector('[data-music-card-menu-mv="auto"]');
+      if (auto) auto.hidden = !mv?.manualMv;
     },
     get open() { return !!menu; },
     hide,

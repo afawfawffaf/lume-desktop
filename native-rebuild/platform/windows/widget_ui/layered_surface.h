@@ -17,23 +17,32 @@ public:
     LayeredSurface(const LayeredSurface&) = delete;
     LayeredSurface& operator=(const LayeredSurface&) = delete;
     ~LayeredSurface() { Release(); }
-    bool Upload(const WidgetBitmap& bitmap) {
-        return Upload(bitmap,bitmap.width,bitmap.height);
+    bool Fill(unsigned width, unsigned height, std::uint32_t premultipliedBgra) {
+        if (!Prepare(width, height)) return false;
+        std::fill_n(Pixels(), static_cast<std::size_t>(width) * height, premultipliedBgra);
+        return true;
     }
-    bool Upload(const WidgetBitmap& bitmap,unsigned liveWidth,unsigned liveHeight) {
-        if (!Prepare(bitmap.width, bitmap.height)) return false;
-        liveWidth=std::min(liveWidth,bitmap.width);liveHeight=std::min(liveHeight,bitmap.height);
-        if (liveWidth==bitmap.width&&liveHeight==bitmap.height) {
-            std::memcpy(pixels_, bitmap.pixels.data(), bitmap.pixels.size() * 4);
-        } else {
-            auto* destination=static_cast<std::byte*>(pixels_);
-            const auto* source=reinterpret_cast<const std::byte*>(bitmap.pixels.data());
-            const auto rowBytes=static_cast<std::size_t>(liveWidth)*4;
-            const auto stride=static_cast<std::size_t>(bitmap.width)*4;
-            for(unsigned row=0;row<liveHeight;++row)
-                std::memcpy(destination+static_cast<std::size_t>(row)*stride,
-                            source+static_cast<std::size_t>(row)*stride,rowBytes);
+    // The DIB owns these pixels until the surface is resized or released.
+    std::uint32_t* Pixels() { return static_cast<std::uint32_t*>(pixels_); }
+    WidgetBitmap Snapshot() const {
+        WidgetBitmap result{width_, height_, {}};
+        if (pixels_) {
+            const auto* first = static_cast<const std::uint32_t*>(pixels_);
+            result.pixels.assign(first, first + static_cast<std::size_t>(width_) * height_);
         }
+        return result;
+    }
+    bool Upload(const WidgetBitmap& bitmap) {
+        if (bitmap.pixels.size() != static_cast<std::size_t>(bitmap.width) * bitmap.height ||
+            !Prepare(bitmap.width, bitmap.height)) return false;
+        std::memcpy(pixels_, bitmap.pixels.data(), bitmap.pixels.size() * sizeof(std::uint32_t));
+        return true;
+    }
+    bool UploadHitMask(const WidgetBitmap& frame) {
+        if (frame.pixels.size() != static_cast<std::size_t>(frame.width) * frame.height ||
+            !Prepare(frame.width, frame.height)) return false;
+        std::transform(frame.pixels.begin(), frame.pixels.end(), Pixels(),
+                       [](std::uint32_t pixel) { return (pixel >> 24) ? 0x01000000u : 0u; });
         return true;
     }
     bool Compose(HWND window, POINT position, SIZE size, POINT source = {}, BYTE opacity = 255) {
@@ -55,6 +64,7 @@ public:
 private:
     friend class WidgetCanvas;
     bool Prepare(unsigned width, unsigned height) {
+        if (!width || !height || width > 8192 || height > 8192 || width * height > 16777216) return false;
         if (!dc_ || width_ != width || height_ != height) {
             Release();
             BITMAPINFO info{};
@@ -72,7 +82,9 @@ private:
         }
         return true;
     }
-    bool PresentUploaded(HWND window, const POINT* position, BYTE opacity) {
+public:
+    bool PresentUploaded(HWND window, const POINT* position, BYTE opacity = 255) {
+        if (!dc_) return false;
         SIZE size{static_cast<LONG>(width_), static_cast<LONG>(height_)};
         POINT source{};
         BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
@@ -80,7 +92,6 @@ private:
         return UpdateLayeredWindow(window, nullptr, position ? &destination : nullptr, &size,
                                    dc_, &source, 0, &blend, ULW_ALPHA) != FALSE;
     }
-public:
     unsigned Width() const { return width_; }
     unsigned Height() const { return height_; }
     void Release() {

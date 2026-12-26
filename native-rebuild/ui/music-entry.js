@@ -70,6 +70,7 @@ export function createMusicRuntime({
   let lastResolverStatus='';
   const musicLibrary=createMusicLibrary({
     send:(action,fields)=>bridge.musicLibrary(action,fields),
+    onProgress:sync=>musicView?.updateLxProgress(sync),
     onChange:()=>{
       refreshMusicLibrary();
       const status=musicLibrary.state.resolverStatus;
@@ -111,9 +112,9 @@ export function createMusicRuntime({
 
   function musicLibraryView() {
     const local=musicLibrary.state;
-    return {...musicOnline.snapshot(),localTracks:local.tracks,localTotal:local.total,
+    return {...musicOnline.snapshot(),localTracks:local.tracks,localTotal:local.total,nativeLocalSearch:true,
       localOffset:local.offset,localMore:local.offset+local.tracks.length<local.total,
-      localError:local.error,localLoading:local.pending,
+      localError:local.error===local.sync?.error?'':local.error,localLoading:local.pending,
       // 本 fork：同步状态与歌单列表随数据一起送。
       // updateLibrary 读的是这个对象，不是 pageLibrary()，
       // 少了这两个字段页面就看不到同步进度，也弹不出歌单选择框。
@@ -202,7 +203,7 @@ export function createMusicRuntime({
       if(message.type==='music-background-state')return musicBackground.receive(message);
       if(message.type==='music-provider-account-state')return musicProviderAccount.receive(message);
       if(message.type==='music-online-state')return musicOnline.receive(message);
-      if(message.type==='music-library-state')return musicLibrary.receive(message);
+      if(message.type==='music-library-state'||message.type==='music-library-progress')return musicLibrary.receive(message);
       if(message.type==='music-desktop-state')return musicDesktop.receive(message);
       if(message.type==='music-components-state')return componentControls.receive(message);
       // The MV layer is its own scope: the shell pushes it whenever the pin, the

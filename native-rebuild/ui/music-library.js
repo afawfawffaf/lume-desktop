@@ -26,11 +26,17 @@ export function validMusicLibraryCommand(action,fields) {
   // 本 fork 新增：LX 歌单同步与文件夹导入都是无参命令。
   if(action==='sync-lx'||action==='import-folder'||action==='list-lists'||action==='choose-lx-folder')return exact(fields,[]);
   // 本 fork：选定歌单后开始同步。
-  if(action==='sync-lx-list'||action==='sync-lx-lyrics')return exact(fields,['id'])&&text(fields.id,128)&&fields.id.length>0;
+  if(action==='sync-lx-list'||action==='sync-lx-lyrics')return (
+    exact(fields,['id']) || (action==='sync-lx-list' && (exact(fields,['id','quality']) ||
+      (exact(fields,['id','quality','checkLibrary']) && typeof fields.checkLibrary==='boolean')) &&
+      ['auto','128k','320k','flac'].includes(fields.quality))) && text(fields.id,128) && fields.id.length>0;
   if(action==='set-lx-resolver')return exact(fields,['resolver'])&&text(fields.resolver,2048);
   return ['play','enqueue','insertNext','remove'].includes(action)&&exact(fields,['id'])&&id(fields.id);
 }
 export function validMusicLibraryMessage(message) {
+  if(message?.type==='music-library-progress')return exact(message,['version','type','revision','sync']) &&
+    message.version===1 && integer(message.revision,0,Number.MAX_SAFE_INTEGER) &&
+    validLibrarySync(message.sync) && message.sync.active && !message.sync.result;
   // 本 fork 新增可选 sync 字段。注意 exact() 要求字段数完全相等，
   // 所以不能把它混在固定列表里：后端只在同步时附带它。
   // 本 fork 新增可选 sync / lists 字段。注意 exact() 要求字段数完全相等，
@@ -51,10 +57,17 @@ export function validMusicLibraryMessage(message) {
     typeof message.loaded==='boolean'&&text(message.error,128)&&integer(message.total,0,4096)&&
     integer(message.offset,0,65536)&&integer(message.limit,1,4096)&&Array.isArray(message.tracks)&&
     message.tracks.length<=message.limit&&new Set(message.tracks.map(track=>track.id)).size===message.tracks.length&&
-    message.tracks.every(track=>exact(track,['id','title','artist','album','source','artwork','duration','available','error'])&&
+    message.tracks.every(track=>{
+      const fields=['id','title','artist','album','source','artwork','duration','available','error'];
+      if(track && Object.hasOwn(track,'recordingId')){
+        if(!id(track.recordingId)||!text(track.versionLabel,64))return false;
+        fields.push('recordingId','versionLabel');
+      }
+      return exact(track,fields)&&
       id(track.id)&&['title','artist','album'].every(key=>displayText(track[key]))&&track.source===''&&artwork(track.artwork)&&
       Number.isFinite(track.duration)&&track.duration>=0&&track.duration<=1e9&&
-      typeof track.available==='boolean'&&text(track.error,128));
+      typeof track.available==='boolean'&&text(track.error,128);
+    });
 }
 // 本 fork：LX 歌单列表的结构校验。
 function validLibraryLists(value) {
@@ -74,6 +87,10 @@ function validLibraryLists(value) {
 // 同步进度：active 表示 helper 正在跑，stage/done/total 供页面显示进度。
 export function validLibrarySync(sync) {
   const keys=['active','stage','done','total'];
+  if(sync&&Object.hasOwn(sync,'activity')){
+    if(!displayText(sync.activity))return false;
+    keys.push('activity');
+  }
   if(sync&&Object.hasOwn(sync,'result'))keys.push('result');
   if(sync&&Object.hasOwn(sync,'error'))keys.push('error');
   return exact(sync,keys) && (sync.result===undefined||validLxSyncResult(sync.result)) &&
@@ -81,14 +98,31 @@ export function validLibrarySync(sync) {
     typeof sync.active==='boolean' &&
     text(sync.stage,32) && integer(sync.done,0,100000) && integer(sync.total,0,100000);
 }
+export const lxReasons = Object.freeze({
+  'lyric-missing':'未找到匹配歌词','lyric-failed':'歌词写入失败','audio-failed':'音频传输失败',
+  'audio-noid':'缺少歌曲标识','audio-resolve':'未获取到下载地址','audio-invalid':'音频格式或完整性异常',
+  'audio-duration':'时长与歌单不符','audio-quality':'未达到指定音质','audio-write':'无法保存文件',
+  'missing-ffprobe':'找不到 ffprobe，无法校验音频'
+});
 export function validLxSyncResult(value) {
-  return exact(value,['ok','fail','skip','noid','converted','lyrics','details'])&&
+  const keys=['ok','fail','skip','noid','converted','lyrics','details'];
+  if(value && Object.hasOwn(value,'inLibrary')){
+    if(!integer(value.inLibrary,0,value.skip))return false;
+    keys.push('inLibrary');
+  }
+  if(value && Object.hasOwn(value,'quality')){
+    keys.push('quality');
+    if(!Array.isArray(value.quality)||value.quality.length>8||!value.quality.every(item=>
+      exact(item,['format','count','low','high']) && text(item.format,16) && integer(item.count,1,100000) &&
+      integer(item.low,0,100000) && integer(item.high,item.low,100000)))return false;
+  }
+  return exact(value,keys)&&
     ['ok','fail','skip','noid','converted'].every(key=>integer(value[key],0,100000))&&
     exact(value.lyrics,['saved','present','missing','failed','skipped'])&&
     Object.values(value.lyrics).every(count=>integer(count,0,100000))&&
     Array.isArray(value.details)&&value.details.length<=20&&value.details.every(detail=>
       exact(detail,['title','reason'])&&displayText(detail.title)&&
-      ['lyric-missing','lyric-failed','audio-failed'].includes(detail.reason));
+      typeof detail.reason==='string'&&Object.hasOwn(lxReasons,detail.reason));
 }
 export function lxSyncSummary(sync) {
   if(sync?.error)return `同步未完成：${lxSyncError(sync.error)}`;
@@ -96,7 +130,8 @@ export function lxSyncSummary(sync) {
   if(!validLxSyncResult(r))return '同步已结束';
   const l=r.lyrics;
   const failures=r.fail+r.noid;
-  return `同步结束：歌词新增 ${l.saved} 首，已有 ${l.present} 首，未找到 ${l.missing} 首，写入失败 ${l.failed} 首，无可用音频 ${l.skipped} 首；音频新增 ${r.ok} 首，失败 ${failures} 首。`;
+  const lyrics=`歌词新增 ${l.saved} 首，已有 ${l.present} 首，未找到 ${l.missing} 首，写入失败 ${l.failed} 首，无可用音频 ${l.skipped} 首。`;
+  return sync.stage==='lyrics'?lyrics:`音频新增 ${r.ok} 首，跳过 ${r.skip} 首${r.inLibrary?`（其他目录已有 ${r.inLibrary} 首）`:''}，失败 ${failures} 首。${lyrics}`;
 }
 export function lxSyncError(error) {
   return ({'missing-lx-db':'未找到 LX 数据库，请先安装并打开 LX',
@@ -110,10 +145,10 @@ export function lxSyncError(error) {
     'invalid-audio-index':'音频同步记录损坏或不可写，已停止以避免重复下载；请检查目录权限并保留原记录',
     'unavailable':'同步暂不可用'})[error]||error;
 }
-export function createMusicLibrary({send,onChange,onError}={}) {
+export function createMusicLibrary({send,onChange,onError,onProgress}={}) {
   let state={tracks:[],total:0,offset:0,limit:PAGE_SIZE,loaded:false,error:'',pending:false,lists:null,lxResolver:'',resolverStatus:''};
   let resolverRequest=null;
-  let revision=-1,visible=false,disposed=false;
+  let revision=-1,visible=false,disposed=false,pageQuery='';
   const emit=()=>onChange?.({...state,tracks:[...state.tracks]});
   function post(action,fields={}) {
     if(disposed||!validMusicLibraryCommand(action,fields))return false;
@@ -131,7 +166,7 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     // 本 fork：列出 LX 里的歌单，以及按选定歌单同步。
     listLists:()=>post('list-lists'),
     chooseLxFolder:()=>post('choose-lx-folder'),
-    syncLxList:id=>post('sync-lx-list',{id}),
+    syncLxList:(id,quality='auto',checkLibrary=true)=>post('sync-lx-list',{id,quality,checkLibrary}),
     syncLxLyrics:id=>post('sync-lx-lyrics',{id}),
     setLxResolver(resolver) {
       if(disposed||!validMusicLibraryCommand('set-lx-resolver',{resolver}))return false;
@@ -144,7 +179,7 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     // 本 fork：每页 100 首，分页条固定在底部随时可点。
     // Load the bounded local library once. The view sorts the whole result
     // before slicing it into 100-song pages, so sorting never stops at a page.
-    page:(_offset,query='')=>post('page',query?{offset:0,limit:LOAD_LIMIT,query}:{offset:0,limit:LOAD_LIMIT}),
+    page:(_offset,query='')=>{pageQuery=query;return post('page',query?{offset:0,limit:LOAD_LIMIT,query}:{offset:0,limit:LOAD_LIMIT});},
     play:id=>post('play',{id}),
     enqueue:(id,next=false)=>post(next?'insertNext':'enqueue',{id}),
     remove:id=>post('remove',{id}),
@@ -153,6 +188,8 @@ export function createMusicLibrary({send,onChange,onError}={}) {
       visible=value===true;
       post('visibility',{visible});
       if(!visible){state={...state,pending:false,tracks:state.tracks.map(track=>({...track,artwork:''}))};emit();}
+      // 本 fork：封面租约在隐藏时会被回收，回到前台后主动重取一次完整页。
+      else if(state.loaded)post('page',pageQuery?{offset:0,limit:LOAD_LIMIT,query:pageQuery}:{offset:0,limit:LOAD_LIMIT});
     },
     releasePageData() {
       if(disposed)return;
@@ -164,9 +201,15 @@ export function createMusicLibrary({send,onChange,onError}={}) {
     receive(message) {
       if(disposed||!validMusicLibraryMessage(message)||message.revision<=revision)return false;
       revision=message.revision;
+      if(message.type==='music-library-progress'){
+        const started=state.sync?.active!==true;
+        state.sync=message.sync;
+        if(started)emit();
+        else onProgress?.(message.sync);
+        return true;
+      }
       const {tracks,total,offset,limit,loaded,error,sync,lists,lxResolver}=message;
-      // sync 存在时表示同步有进展：正在跑就保持 pending，页面据此禁用按钮。
-      const pending=sync?sync.active===true:false;
+      // A running sync only disables LX actions. Reading and playing local tracks remains available.
       // lists 只在「读取歌单」这一轮出现；没有它时保留上一份，
       // 否则同步过程中的状态更新会把手上的选择框清空。
       const nextLists=lists===undefined?state.lists:lists;
@@ -177,7 +220,7 @@ export function createMusicLibrary({send,onChange,onError}={}) {
           resolverStatus=lxResolver?'saved':'cleared';resolverRequest=null;
         }
       }
-      state={tracks,total,offset,limit,loaded,error,pending:resolverRequest!==null||pending,sync:sync??null,lists:nextLists??null,
+      state={tracks,total,offset,limit,loaded,error,pending:resolverRequest!==null,sync:sync??null,lists:nextLists??null,
         lxResolver:lxResolver===undefined?state.lxResolver:lxResolver,resolverStatus};
       emit();
       if(error)onError?.(error);

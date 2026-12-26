@@ -15,6 +15,8 @@ struct MusicPageWindowOptions {
     std::string path;                 // music-page.json
     bool verification = false;
     settings::IFileStore *files = nullptr;
+    // 本 fork：脱离应用悬浮显示时为置顶普通窗口，而不是桌面层组件。
+    bool floating = false;
 };
 
 // The standalone music page: a resizable top-level window hosting
@@ -45,6 +47,8 @@ public:
     widget::Preferences Bounds() const;
     bool SetDesktopFullscreen(bool enabled);
     bool DesktopFullscreen() const;
+    void SetFloating(bool floating);
+    bool Floating() const;
     void RequestClose();
     void Close();
     void Post(const std::wstring &json);

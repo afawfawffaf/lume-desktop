@@ -246,6 +246,7 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
     bool ready = false, closing = false, readyDelivered = false;
     bool transparentHost = false, transparentView = false;
     bool desktopFullscreen = false;
+    bool floating = false;
     RECT dockExclusion{};
     widget::Preferences cardBounds{};
     std::filesystem::path profile;
@@ -710,18 +711,16 @@ struct MusicPageWindow::State : std::enable_shared_from_this<State> {
         if (message == desktop_level::Message()) {
             // The card rests on the desktop: Explorer's own z-order passes must
             // not lift it above the manager or the dock.
-            if (GetForegroundWindow() != hwnd && IsWindowVisible(hwnd))
+            if (!self->floating && GetForegroundWindow() != hwnd && IsWindowVisible(hwnd))
                 desktop_level::Place(hwnd, false);
             return 0;
         }
         switch (message) {
         case WM_MOUSEACTIVATE:
-            // A click both focuses the page for the WebView and keeps the card
-            // in its own band instead of jumping over every window.
-            desktop_level::Select(hwnd);
+            if (!self->floating) desktop_level::Select(hwnd);
             return MA_ACTIVATE;
         case WM_WINDOWPOSCHANGING:
-            desktop_level::Changing(lparam);
+            if (!self->floating) desktop_level::Changing(lparam);
             return 0;
         case WM_NCHITTEST: {
             if (self->desktopFullscreen) return HTCLIENT;
@@ -899,7 +898,8 @@ bool MusicPageWindow::Open(HINSTANCE instance, MessageHandler onMessage, std::fu
     if (IsOpen()) {
         const auto hwnd = state_->hwnd;
         ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
-        desktop_level::Select(hwnd);
+        if (options.floating) SetFloating(true);
+        else desktop_level::Select(hwnd);
         return true;
     }
     auto state = std::make_shared<State>();
@@ -909,6 +909,7 @@ bool MusicPageWindow::Open(HINSTANCE instance, MessageHandler onMessage, std::fu
     state->boundsChanged = std::move(boundsChanged);
     state->profile = profile;
     state->options = std::move(options);
+    state->floating = state->options.floating;
     state->fontDirectory = fontDirectory_;
     state->fontLookup = fontLookup_;
 
@@ -969,7 +970,8 @@ bool MusicPageWindow::Open(HINSTANCE instance, MessageHandler onMessage, std::fu
         width, height, nullptr, nullptr, instance, state.get());
     if (!hwnd)
         return false;
-    SetPropW(hwnd, lume::window_ids::DesktopWidgetProp, reinterpret_cast<HANDLE>(1));
+    if (!state->floating)
+        SetPropW(hwnd, lume::window_ids::DesktopWidgetProp, reinterpret_cast<HANDLE>(1));
     SetPropW(hwnd, widget_snap::Capability, reinterpret_cast<HANDLE>(1));
     state->snap.Bind(hwnd);
     ConfigureRoundedWindow(hwnd, kCornerRadius * static_cast<float>(GetDpiForWindow(hwnd)) / 96.f, true);
@@ -995,9 +997,33 @@ bool MusicPageWindow::Open(HINSTANCE instance, MessageHandler onMessage, std::fu
     // The card belongs to the desktop, like a widget: it must not steal focus
     // from whatever the user is doing when the page finishes loading.
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-    DesktopLevel(hwnd);
+    if (state->floating) {
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+    } else {
+        DesktopLevel(hwnd);
+    }
     return true;
 }
+
+void MusicPageWindow::SetFloating(bool floating) {
+    if (!state_ || !state_->hwnd || state_->floating == floating) return;
+    state_->floating = floating;
+    const auto hwnd = state_->hwnd;
+    if (floating) {
+        RemovePropW(hwnd, lume::window_ids::DesktopWidgetProp);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+    } else {
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        SetPropW(hwnd, lume::window_ids::DesktopWidgetProp, reinterpret_cast<HANDLE>(1));
+        DesktopLevel(hwnd);
+    }
+}
+
+bool MusicPageWindow::Floating() const { return state_ && state_->floating; }
 
 void MusicPageWindow::RequestClose() {
     if (IsOpen())

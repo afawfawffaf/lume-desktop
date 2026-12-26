@@ -25,6 +25,9 @@ export function validMusicMvCommand(action, fields) {
   if (action === 'pin' || action === 'unpin') {
     return exact(fields, []);
   }
+  if (action === 'clearManual') {
+    return exact(fields, []);
+  }
   if (action === 'pinQuery') {
     return exact(fields, ['value']) && typeof fields.value === 'string' &&
       fields.value.length > 0 && fields.value.length <= 256;
@@ -72,6 +75,7 @@ export function validMusicMvMessage(message) {
   // Independent-background fields are optional on the wire so an older shell
   // cannot make the whole frame invalid; when present they must be well typed.
   if (message.pinsCurrent !== undefined && typeof message.pinsCurrent !== 'boolean') return false;
+  if (message.manualMv !== undefined && typeof message.manualMv !== 'boolean') return false;
   if (message.pinKind !== undefined && typeof message.pinKind !== 'string') return false;
   if (message.pinQuery !== undefined && typeof message.pinQuery !== 'string') return false;
   return true;

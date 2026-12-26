@@ -72,6 +72,8 @@ struct MusicMvState {
     std::string pinKind;
     // The search text behind a manual pin, so the page can show what is locked.
     std::string pinQuery;
+    // 本 fork：当前歌曲是否记住了一个手动搜索的 MV。
+    bool manualMv = false;
     // Candidates for the picker. Filled by SearchCandidates and cleared once the
     // user chooses or cancels; empty whenever there is nothing to choose from.
     std::vector<MusicMvChoice> choices;
@@ -102,6 +104,8 @@ struct MusicMvSessionOptions {
     // Injectable media server. Null keeps the default: the session creates its
     // own loopback server, which tests cannot bind to.
     std::function<platform::windows::WallpaperMediaServer*()> createServer;
+    // 本 fork：手选 MV 的持久记录（按歌曲 id 记 bvid/搜索词）。空则不落盘。
+    std::string pinsPath;
 };
 
 // The shell owns one of these; it is a pure controller with no window.
@@ -157,6 +161,8 @@ public:
     void ClearCandidates();
     void Unpin();
     bool Pinned() const;
+    // 本 fork：清除当前歌曲记住的手选 MV，让它回到自动匹配优先。
+    void ClearManual();
 
     // What the page renders. UI thread only.
     MusicMvState State() const;

@@ -33,7 +33,7 @@ public:
         std::function<void()> syncLx;
         // 本 fork：列出 LX 歌单；按选定歌单同步。
         std::function<void()> listLists;
-        std::function<void(const std::string&)> syncLxList;
+        std::function<void(const std::string&, const std::string&, bool)> syncLxList;
         std::function<void()> importFolder;
         // True while the helper process still runs; a second request is refused.
         std::function<bool()> syncRunning;

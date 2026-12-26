@@ -2,13 +2,16 @@
 
 #include "apps/shell/music_mv_session.h"
 
+#include "platform/windows/local_settings_file_store.h"
 #include "platform/windows/music_providers/bilibili_mv.h"
+#include "vendor/nlohmann/json.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <thread>
+#include <unordered_map>
 
 namespace lume::shell {
 namespace mv = lume::music::mv;
@@ -18,6 +21,12 @@ constexpr std::size_t kMaxMediaBytes = 512ull * 1024 * 1024;
 // An MV can start its own intro far from the song (uploaded clips often carry a
 // 10-20s presenter segment), so the correction reaches well past a few seconds.
 constexpr double kMaxOffsetSeconds = 60.0;
+constexpr std::size_t kMaxPinsBytes = 256 * 1024;
+
+struct ManualPin {
+    std::string bvid;
+    std::string query;
+};
 
 std::int64_t SteadyMillis() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -41,6 +50,7 @@ struct MusicMvSession::Impl {
         } else if (!options_.verification) {
             server = std::make_unique<platform::windows::WallpaperMediaServer>("https://lume.local");
         }
+        LoadPins();
         worker = std::thread([this] { Run(); });
     }
 
@@ -61,6 +71,39 @@ struct MusicMvSession::Impl {
             leaseId.clear();
         }
         server.reset();
+    }
+
+    void LoadPins() {
+        if (options_.pinsPath.empty()) return;
+        platform::windows::LocalSettingsFileStore files;
+        std::string text;
+        if (!files.ReadBounded(options_.pinsPath, kMaxPinsBytes, text)) return;
+        try {
+            const auto json = nlohmann::json::parse(text);
+            if (!json.is_object() || json.value("version", 0) != 1 ||
+                !json.contains("pins") || !json["pins"].is_object()) return;
+            for (const auto& [id, value] : json["pins"].items()) {
+                if (id.empty() || id.size() > 128 || !value.is_object()) continue;
+                const auto bvid = value.value("bvid", std::string{});
+                if (bvid.size() != 12 || bvid.compare(0, 2, "BV") != 0) continue;
+                auto query = value.value("query", std::string{});
+                if (query.size() > 256) query.clear();
+                manualPins[id] = ManualPin{bvid, std::move(query)};
+            }
+        } catch (...) {
+            manualPins.clear();
+        }
+    }
+
+    void SavePins() const {
+        if (options_.pinsPath.empty()) return;
+        nlohmann::json pins = nlohmann::json::object();
+        for (const auto& [id, pin] : manualPins)
+            pins[id] = {{"bvid", pin.bvid}, {"query", pin.query}};
+        const auto text = nlohmann::json{{"version", 1}, {"pins", std::move(pins)}}.dump();
+        platform::windows::LocalSettingsFileStore files;
+        const auto temporary = options_.pinsPath + ".tmp";
+        if (files.Write(temporary, text)) files.Rename(temporary, options_.pinsPath);
     }
 
     // --- worker ---------------------------------------------------------
@@ -99,6 +142,9 @@ struct MusicMvSession::Impl {
         std::string query;
         // Set for kind=="select": the bvid the user picked from a previous list.
         std::string bvid;
+        // The song this request belongs to, so a successful manual pick can be
+        // remembered for the next time the song plays.
+        std::string trackId;
     };
 
     struct Completed {
@@ -115,6 +161,7 @@ struct MusicMvSession::Impl {
         // manual pin (keep it) or a track companion (replace on the next song).
         std::string kind = "track";
         std::string query;
+        std::string trackId;
         // Kept alive so the media server's read callback stays valid.
         std::shared_ptr<mv::CdnReader> reader;
         std::size_t bytes = 0;
@@ -127,6 +174,7 @@ struct MusicMvSession::Impl {
         done.generation = work.generation;
         done.kind = work.kind;
         done.query = work.query;
+        done.trackId = work.trackId;
 
         mv::MvOptions options;
         options.qualityCap = work.qualityCap;
@@ -252,7 +300,8 @@ struct MusicMvSession::Impl {
     }
 
     // The user picked one of the listed videos; resolve exactly that bvid.
-    void SubmitSelection(const std::string& bvid, const std::string& query) {
+    void SubmitSelection(const std::string& bvid, const std::string& query,
+                         const std::string& trackId) {
         Work work;
         work.want.title = query;
         work.want.durationMs = 0;
@@ -260,6 +309,7 @@ struct MusicMvSession::Impl {
         work.kind = "select";
         work.query = query;
         work.bvid = bvid;
+        work.trackId = trackId;
         // 不在这里置 pickPending：界面发来的 pinCandidate 只在 PinCandidate
         // 里置位（同一把锁内开启并让位）。这里再置一次会让"选片成功"的路径
         // 在 Apply 之前就被挡住，反而拖住后续的换歌判定。
@@ -333,6 +383,12 @@ struct MusicMvSession::Impl {
             } else {
                 // 选片成功：这一个是用户选的，接下来换歌回到跟随歌曲。
                 pickFailed = false;
+                // 本 fork：记住这首歌的手选 MV，下次播放同一首歌时优先使用。
+                if (!done.trackId.empty()) {
+                    manualPins[done.trackId] = ManualPin{done.bvid, done.query};
+                    SavePins();
+                }
+                state.manualMv = lastTrack && manualPins.find(lastTrack->id) != manualPins.end();
             }
             return;
         }
@@ -424,6 +480,8 @@ struct MusicMvSession::Impl {
     // Per-video corrections, keyed by bvid. A song's MV has its own intro length,
     // so the value the user dialled in is remembered for that video, not globally.
     std::unordered_map<std::string, double> offsets;
+    // 本 fork：按歌曲 id 记住的手选 MV。
+    std::unordered_map<std::string, ManualPin> manualPins;
     // Sign-in material for the resolve. Guarded by `mutex`; never serialized.
     std::string cookie_;
     int qualityCap_ = 32;
@@ -438,14 +496,19 @@ void MusicMvSession::Update(const music::MusicSnapshot& snapshot) {
     // Decide under the lock, then submit outside it: Submit takes the lock itself
     // and would deadlock if called while holding it.
     music::Track track;
+    std::string selectedBvid, selectedQuery, selectedTrackId;
     bool submit = false;
     {
         std::lock_guard lock(impl_->mutex);
+        // 记住当前歌曲（即使 MV 关着，手选也要能记到这首歌名下）。
+        if (snapshot.current.has_value()) {
+            impl_->lastTrack = *snapshot.current;
+            impl_->state.manualMv = impl_->manualPins.find(snapshot.current->id) != impl_->manualPins.end();
+        } else {
+            impl_->lastTrack.reset();
+            impl_->state.manualMv = false;
+        }
         if (!impl_->state.enabled) return;
-        // Remember what is playing even while pinned: releasing the pin has to
-        // restore the song the user is on now, not the one from when it was set.
-        if (snapshot.current.has_value()) impl_->lastTrack = *snapshot.current;
-        else impl_->lastTrack.reset();
         // A pinned MV is an independent backdrop: the song is irrelevant to it, so
         // a track change or an empty queue must not disturb what is showing.
         if (impl_->state.pinsCurrent) {
@@ -479,9 +542,21 @@ void MusicMvSession::Update(const music::MusicSnapshot& snapshot) {
         impl_->state.pinKind.clear();
         impl_->state.pinQuery.clear();
         track = current;
+        // 本 fork：这首歌之前手选过 MV 时，再次播放优先用它，而不是重新自动匹配。
+        const auto saved = impl_->manualPins.find(current.id);
+        if (saved != impl_->manualPins.end()) {
+            selectedBvid = saved->second.bvid;
+            selectedQuery = saved->second.query.empty() ? current.title : saved->second.query;
+            selectedTrackId = current.id;
+            impl_->state.pinKind = "query";
+            impl_->state.pinQuery = saved->second.query;
+        }
         submit = true;
     }
-    if (submit) impl_->Submit(track);
+    if (submit) {
+        if (!selectedBvid.empty()) impl_->SubmitSelection(selectedBvid, selectedQuery, selectedTrackId);
+        else impl_->Submit(track);
+    }
 }
 
 void MusicMvSession::SetEnabled(bool enabled) {
@@ -502,6 +577,7 @@ void MusicMvSession::SetEnabled(bool enabled) {
             impl_->state.active = false;
             impl_->state.url.clear();
             impl_->state.status = "idle";
+            impl_->state.manualMv = false;
             impl_->lastTrackId.clear();
             // The remembered track goes too: re-enabling must follow whatever is
             // playing then, not resume a song the user has since moved past.
@@ -514,7 +590,7 @@ void MusicMvSession::SetEnabled(bool enabled) {
             }
         }
     }
-    // 重新开启不恢复任何手选内容：下一次 Update() 会按当前歌曲自动匹配。
+    // 重新开启后由下一次 Update() 决定：有手选记录就用手选，否则自动匹配。
 }
 
 bool MusicMvSession::Enabled() const {
@@ -605,6 +681,7 @@ bool MusicMvSession::PinCandidate(std::string_view bvid) {
     std::string text(bvid);
     if (text.size() != 12 || text.compare(0, 2, "BV") != 0) return false;
     std::string query;
+    std::string trackId;
     {
         std::lock_guard lock(impl_->mutex);
         // Picking a candidate is also allowed while MV is off; the pick itself
@@ -613,6 +690,7 @@ bool MusicMvSession::PinCandidate(std::string_view bvid) {
             [&](const MusicMvChoice& choice) { return choice.bvid == text; });
         if (found == impl_->state.choices.end()) return false;
         query = impl_->state.pinQuery;
+        trackId = impl_->lastTrack ? impl_->lastTrack->id : std::string{};
         // 在同一把锁里开启并标记让位。界面在"MV 关闭时手搜并选片"会先发
         // setEnabled 再发 pinCandidate，若 pump 周期的 Update() 挤在这中间拿
         // 当前歌曲解析，用户选的那份会被 generation 作废，画面就变成了自动
@@ -621,7 +699,7 @@ bool MusicMvSession::PinCandidate(std::string_view bvid) {
         impl_->pickFailed = false;
         impl_->pickPending = true;
     }
-    impl_->SubmitSelection(text, query);
+    impl_->SubmitSelection(text, query, trackId);
     return true;
 }
 
@@ -639,6 +717,7 @@ void MusicMvSession::Unpin() {
     // skip a song before their own music came back. Re-resolving here makes the
     // release visible immediately.
     music::Track follow;
+    std::string selectedBvid, selectedQuery;
     bool submit = false;
     {
         std::lock_guard lock(impl_->mutex);
@@ -655,6 +734,13 @@ void MusicMvSession::Unpin() {
         if (impl_->state.enabled) {
             if (impl_->lastTrack.has_value()) {
                 follow = *impl_->lastTrack;
+                const auto saved = impl_->manualPins.find(follow.id);
+                if (saved != impl_->manualPins.end()) {
+                    selectedBvid = saved->second.bvid;
+                    selectedQuery = saved->second.query.empty() ? follow.title : saved->second.query;
+                    impl_->state.pinKind = "query";
+                    impl_->state.pinQuery = saved->second.query;
+                }
                 submit = true;
             } else {
                 impl_->state.active = false;
@@ -666,6 +752,30 @@ void MusicMvSession::Unpin() {
                     impl_->leaseId.clear();
                 }
             }
+        }
+    }
+    if (submit) {
+        if (!selectedBvid.empty()) impl_->SubmitSelection(selectedBvid, selectedQuery, follow.id);
+        else impl_->Submit(follow);
+    }
+}
+
+void MusicMvSession::ClearManual() {
+    music::Track follow;
+    bool submit = false;
+    {
+        std::lock_guard lock(impl_->mutex);
+        if (impl_->lastTrack.has_value())
+            impl_->manualPins.erase(impl_->lastTrack->id);
+        impl_->state.manualMv = false;
+        impl_->SavePins();
+        if (impl_->state.enabled && !impl_->state.pinsCurrent && impl_->lastTrack.has_value()) {
+            follow = *impl_->lastTrack;
+            impl_->pickFailed = false;
+            impl_->pickPending = false;
+            impl_->state.pinKind.clear();
+            impl_->state.pinQuery.clear();
+            submit = true;
         }
     }
     if (submit) impl_->Submit(follow);

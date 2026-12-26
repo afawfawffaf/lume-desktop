@@ -60,7 +60,10 @@ public:
     MusicPageSession& operator=(const MusicPageSession&) = delete;
 
     // Opens the card. False reports a missing page or an unusable WebView2.
-    bool Open();
+    // floating=true 时作为置顶悬浮卡片打开（脱离应用悬浮显示），否则留在桌面层。
+    bool Open(bool floating = false);
+    void SetFloating(bool floating);
+    bool Floating() const;
     void Close();
     bool IsOpen() const;
     // True once the card's document is loaded; a false Post before this is lost.

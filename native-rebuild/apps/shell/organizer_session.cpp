@@ -718,14 +718,14 @@ struct OrganizerSession::Impl {
             const auto dpi=GetDpiForWindow(hwnd)?GetDpiForWindow(hwnd):96u;
             if(hint!=ghostState){
                 static const wchar_t* hints[]{L"松开以调整顺序",L"拖出窗口以分离",L"松开以分离为新窗口",L"松开以合并到该收纳"};
-                WidgetCanvas canvas;WidgetBitmap bitmap;
+                WidgetCanvas canvas;
                 constexpr float w=188,h=48;
                 if(!canvas.Begin(w,h,dpi))return;
                 const bool ready=hint!=1;
                 canvas.Rounded({0,0,w,h},12,ready?0x2f7cf6:0x2a2f3a,.94f);
                 canvas.Text(view.tabs[*view.liftedTab],{14,6,w-28,20},13,0xffffff,1,WidgetTextWeight::Semibold);
                 canvas.Text(hints[std::clamp(hint,0,3)],{14,26,w-28,16},11,0xffffff,ready?.95f:.7f);
-                if(!canvas.Finish(bitmap)||!ghostSurface.Upload(bitmap))return;
+                if(!canvas.Finish(ghostSurface))return;
                 ghostState=hint;
             }
             POINT cursor{};GetCursorPos(&cursor);
@@ -758,7 +758,7 @@ struct OrganizerSession::Impl {
             const float size=std::max(40.f,44.f*static_cast<float>(c->iconScale)/100*1.12f),labelHeight=26,labelGap=8;
             const float width=std::max(size,88.f),height=labelHeight+labelGap+size;
             if(!removeGhostDrawn){
-                WidgetCanvas canvas;WidgetBitmap bitmap;
+                WidgetCanvas canvas;
                 if(!canvas.Begin(width,height,dpi))return;
                 const WidgetRect r{(width-size)/2,labelHeight+labelGap,size,size};
                 if(!canvas.ImageBitmap(icons.Find(Wide(found->path)),r,.8f))canvas.Rounded(r,size*.22f,0xffffff,.14f);
@@ -768,7 +768,7 @@ struct OrganizerSession::Impl {
                 const WidgetRect pill{(width-labelWidth)/2,0,labelWidth,labelHeight};
                 canvas.Rounded(pill,8,0x1c1c1e,.78f);
                 canvas.Text(label,pill,12,0xffffff,.95f,false,WidgetTextAlign::Center);
-                if(!canvas.Finish(bitmap)||!removeGhostSurface.Upload(bitmap))return;
+                if(!canvas.Finish(removeGhostSurface))return;
                 removeGhostDrawn=true;
             }
             // The icon stays under the pointer where it was grabbed (its centre).

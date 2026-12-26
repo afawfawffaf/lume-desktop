@@ -53,10 +53,12 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
     }
     // 本 fork：按选定歌单同步。
     if (command.action == "sync-lx-list" || command.action == "sync-lx-lyrics") {
-        const auto& start = command.action == "sync-lx-lyrics" ? import_.syncLxLyrics : import_.syncLxList;
-        if (!start) { Failure("unavailable"); return; }
         if (import_.syncRunning && import_.syncRunning()) { Failure("busy"); return; }
-        start(command.id);
+        if (command.action == "sync-lx-lyrics" && import_.syncLxLyrics)
+            import_.syncLxLyrics(command.id);
+        else if (command.action == "sync-lx-list" && import_.syncLxList)
+            import_.syncLxList(command.id, command.quality, command.checkLibrary);
+        else Failure("unavailable");
         return;
     }
     if (!available_) { Failure("unavailable"); return; }
@@ -83,6 +85,18 @@ void MusicLibraryCoordinator::Command(const ui::MusicLibraryCommand& command) {
 // 本 fork 新增：把同步进度并入当前状态并发布。
 // 走 Publish 统一递增 revision，页面才会接受这条消息。
 void MusicLibraryCoordinator::SetSyncState(const nlohmann::json& sync) {
+    // Keep full snapshots at the two boundaries and on explicit page refresh.
+    // Intermediate events only update the progress display.
+    if (sync.value("active", false) && state_.contains("sync") && state_["sync"].value("active", false)) {
+        if (state_["sync"] == sync) return;
+        state_["sync"] = sync;
+        state_["revision"] = ++revision_;
+        const nlohmann::json delta = {{"version",1},{"type","music-library-progress"},
+                                      {"revision",revision_},{"sync",sync}};
+        const auto bytes = delta.dump(-1, ' ', true);
+        post_(std::wstring(bytes.begin(), bytes.end()));
+        return;
+    }
     auto json = state_;
     json["sync"] = sync;
     if (sync.value("active", false)) json["error"] = "";

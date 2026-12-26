@@ -177,7 +177,7 @@ class LyricsSyncTests(unittest.TestCase):
              patch.object(lx, 'emit', side_effect=lambda prefix, value: output.append((prefix, value))), \
              patch.object(sys, 'argv', ['lxsync', '--lyrics-only', '--list', 'list', '--out', str(self.root)]), \
              patch.object(lx, 'resolve', side_effect=AssertionError('audio resolution forbidden')), \
-             patch.object(lx, 'convert', side_effect=AssertionError('audio conversion forbidden')):
+             patch.object(lx.subprocess, 'run', side_effect=AssertionError('audio conversion forbidden')):
             self.assertEqual(lx.main(), 0)
         result = output[-1][1]
         self.assertEqual(result['total'], 2, 'repeated playlist rows count once')
@@ -241,26 +241,21 @@ class LyricsSyncTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob('.lume-cover-*')), [])
 
     def test_missing_ffmpeg_leaves_audio_untouched_instead_of_aborting(self):
-        """A customer machine without ffmpeg must still finish the sync.
-
-        The download path converts m4a/aac to mp3 through ffmpeg. On a machine
-        that has no ffmpeg on PATH, subprocess raises FileNotFoundError
-        ([WinError 2] 系统找不到指定的文件) before the process even starts, so
-        nothing catches it: the helper dies and the page reports the whole sync
-        as incomplete even though every track already downloaded.
-        """
+        """Existing files never enter a converter, even if one is installed."""
         source = self.root / 'Convert Me.m4a'
         source.write_bytes(b'\x00\x00\x00\x18ftypM4A ' + b'\x00' * 4096)
         original = source.read_bytes()
         with patch.object(lx.subprocess, 'run', side_effect=FileNotFoundError(2, '系统找不到指定的文件。')):
-            self.assertIsNone(lx.convert(str(source)))
+            self.assertEqual(lx.process(0, self.row(), str(self.root), {}, 'auto', False, False,
+                                        {}, 'Convert Me'), 'skip')
         self.assertEqual(source.read_bytes(), original, 'audio must survive an unavailable converter')
         self.assertFalse((self.root / 'Convert Me.mp3').exists())
 
-    def test_missing_ffprobe_duration_probe_still_reports_zero(self):
+    def test_missing_ffprobe_cannot_publish_unverified_audio(self):
         source = self.root / 'Song - Singer.mp3'
         with patch.object(lx.subprocess, 'run', side_effect=FileNotFoundError(2, '系统找不到指定的文件。')):
-            self.assertEqual(lx.audio_seconds(str(source)), 0.0)
+            with self.assertRaisesRegex(lx.AudioProblem, 'missing-ffprobe'):
+                lx.probe_audio(str(source), 180, 'auto')
 
     def test_download_stage_completes_when_the_converter_is_unavailable(self):
         db = self.root / 'lx.db'
@@ -277,6 +272,8 @@ class LyricsSyncTests(unittest.TestCase):
              patch.object(lx, 'emit', side_effect=lambda prefix, value: output.append((prefix, value))), \
              patch.object(sys, 'argv', ['lxsync', '--list', 'list', '--out', str(self.root),
                                         '--resolver', 'https://example.invalid/{src}.php?id={id}&level={level}']), \
+             patch.object(lx, 'PROBE', 'ffprobe'), \
+             patch.object(lx, 'probe_audio', return_value=('.m4a','AAC',320,180)), \
              patch.object(lx, 'resolve', return_value=url), \
              patch.object(lx, 'download', side_effect=lambda u, d: Path(d).write_bytes(b'\x00\x00\x00\x18ftypM4A ')), \
              patch.object(lx, 'sync_lyrics', return_value='missing'), \
@@ -293,7 +290,7 @@ class LyricsSyncTests(unittest.TestCase):
         row=self.row(); row['meta']=json.dumps({'picUrl':'https://example.invalid/cover.jpg'})
         with patch.object(lx, 'sync_cover', return_value='saved') as cover, \
              patch.object(lx, 'resolve', side_effect=AssertionError('audio download forbidden')), \
-             patch.object(lx, 'embed_cover', side_effect=AssertionError('audio modification forbidden')):
+             patch.object(lx.subprocess, 'run', side_effect=AssertionError('audio modification forbidden')):
             self.assertEqual(lx.process(0,row,str(self.root),{},'128k',False,True,{},'Song - Singer',True), 'skip')
         cover.assert_called_once_with(str(self.audio), json.loads(row['meta']))
 

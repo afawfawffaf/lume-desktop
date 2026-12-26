@@ -46,6 +46,8 @@ public:
     MusicLibraryImportResult Import(const std::vector<std::wstring>& paths);
     // Native only. Rechecks file identity/access; never expose returned sources to the bridge.
     std::vector<music::Track> Tracks();
+    void RefreshRecordings();
+    std::string PreferredRecording(const std::string& id) const;
     std::optional<music::Track> Resolve(std::string_view id);
     bool Remove(std::string_view id);
     // Local-only queue, <= kMaxMusicTracks; unknown/provider IDs fail without replacing disk state.

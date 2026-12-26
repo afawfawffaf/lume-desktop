@@ -178,7 +178,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     float opacity=1;
     POINT cursor{};
     WidgetBitmap lastFrame;
-    WidgetBitmap inputMask;
+    bool inputMaskReady=false;
     std::uint32_t contentGeneration=0;
     struct OutsideState {
         std::atomic<HWND> window{nullptr},password{nullptr};
@@ -474,20 +474,21 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         canvas->Rounded({0,0,width,height},kCornerRadius,UseGlass()?0x000000:0x1e1e22,UseGlass()?.004f:1.f);
         hits.clear();if(page.empty())Main();else Details();
         if(keyboardFocus&&focus>=0&&static_cast<std::size_t>(focus)<hits.size()){const auto r=hits[static_cast<std::size_t>(focus)].rect;canvas->Line(r.x+7,r.y+r.height-3,r.x+r.width-7,r.y+r.height-3,0xffffff,.9f,2);}
-        WidgetBitmap bitmap;if(!canvas->Finish(bitmap))return false;lastFrame=std::move(bitmap);
+        if(!canvas->Finish(lastFrame))return false;
         if(UseGlass()){
             // The material presents glass and controls in the same frame. The
             // HWND only retains an almost transparent native input surface;
             // no provisional solid panel or separate foreground is exposed.
-            if(inputMask.width!=lastFrame.width||inputMask.height!=lastFrame.height){
-                inputMask.width=lastFrame.width;inputMask.height=lastFrame.height;inputMask.pixels.resize(lastFrame.pixels.size());
-                for(std::size_t i=0;i<lastFrame.pixels.size();++i)inputMask.pixels[i]=(lastFrame.pixels[i]>>24)?0x01000000u:0;
+            if(!inputMaskReady||surface.Width()!=lastFrame.width||surface.Height()!=lastFrame.height){
+                if(!surface.UploadHitMask(lastFrame))return false;
+                inputMaskReady=true;
             }
-            if(!surface.Present(window,inputMask))return false;
+            if(!surface.PresentUploaded(window,nullptr))return false;
             if(++contentGeneration==0)++contentGeneration;
             if(!UpdateMaterial())return Fallback();
             return true;
         }
+        inputMaskReady=false;
         return surface.Present(window,lastFrame,nullptr,static_cast<BYTE>(std::clamp(opacity,0.f,1.f)*255));
     }
     bool Fallback(){
@@ -587,7 +588,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         ClosePassword();KillTimer(window,kRefreshTimer);KillTimer(window,kContactTimer);KillTimer(window,kMaterialStartTimer);
         if(workerGeneration)worker->Unbind(std::exchange(workerGeneration,0));
         if(GetCapture()==window)ReleaseCapture();dragging.clear();pressedTarget.reset();
-        material.Detach();canvas.reset();surface.Release();lastFrame={};inputMask={};hits.clear();pending.clear();fresh=haveState;
+        material.Detach();canvas.reset();surface.Release();lastFrame={};inputMaskReady=false;hits.clear();pending.clear();fresh=haveState;
     }
     bool Show(){
         if(!window||closing)return false;shown=true;solidFallback=false;en=english.load();page.clear();picker.clear();scroll=0;pressed=focus=-1;fresh=haveState;

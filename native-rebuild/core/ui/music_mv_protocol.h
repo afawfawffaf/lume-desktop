@@ -23,6 +23,7 @@ struct MusicMvCommand {
     // Independent-background control: pin, unpin, or pin by search text.
     bool pin = false;
     bool unpin = false;
+    bool clearManual = false;
     bool pinQuery = false;
     std::string query;
     // Detach the picture into its own always-on-top window, or bring it back.

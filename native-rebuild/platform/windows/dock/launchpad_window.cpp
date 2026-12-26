@@ -30,7 +30,7 @@ constexpr const wchar_t* DragGhostClass = L"LumeLaunchpadDragIcon";
 constexpr UINT DesktopChanged = WM_APP + 0x7a1, PresentSearchMessage = WM_APP + 0x7a2, FrameMessage = WM_APP + 0x7a5,
               RewarmMessage = WM_APP + 0x7a6;
 constexpr UINT_PTR CaretTimer = 0x7a3, RefreshTimer = 0x7a4, SearchTimer = 0x7a7, IdleTimer = 0x7a8;
-constexpr UINT IdleCacheMs = 30000;
+constexpr UINT IdleCacheMs = 5000;
 // The live search field, whose first paint costs about a frame, takes over
 // only once the opened panel has been still for a moment.
 constexpr double SearchSettleSeconds = .12;
@@ -141,8 +141,8 @@ WidgetBitmap Blur(const WidgetBitmap& source, int radius) {
 }
 // Blurring spreads alpha outside the original round corners. Clip the final
 // foreground too, so neither the snapshot nor its dimming tint squares them off.
-void ClipRoundCorners(WidgetBitmap& frame, float radius) {
-    radius = std::min(radius, std::min(frame.width, frame.height) / 2.f);
+void ClipRoundCorners(LayeredSurface& frame, float radius) {
+    radius = std::min(radius, std::min(frame.Width(), frame.Height()) / 2.f);
     if (radius <= 0) return;
     const auto edge = static_cast<unsigned>(std::ceil(radius));
     for (unsigned y = 0; y < edge; ++y)
@@ -152,9 +152,9 @@ void ClipRoundCorners(WidgetBitmap& frame, float radius) {
             const auto coverage = static_cast<unsigned>(std::lround(
                 std::clamp(radius + .5f - std::sqrt(dx * dx + dy * dy), 0.f, 1.f) * 255));
             if (coverage == 255) continue;
-            for (const auto row : {y, frame.height - 1 - y})
-                for (const auto column : {x, frame.width - 1 - x}) {
-                    auto& pixel = frame.pixels[static_cast<std::size_t>(row) * frame.width + column];
+            for (const auto row : {y, frame.Height() - 1 - y})
+                for (const auto column : {x, frame.Width() - 1 - x}) {
+                    auto& pixel = frame.Pixels()[static_cast<std::size_t>(row) * frame.Width() + column];
                     std::uint32_t clipped = 0;
                     for (const auto shift : {0, 8, 16, 24})
                         clipped |= (((pixel >> shift & 255) * coverage + 127) / 255) << shift;
@@ -319,7 +319,7 @@ struct LaunchpadWindow::Impl {
     float closeSpread = CloseSpread;
     bool pendingClose = false;
     float sinkSpreadFrom = DropletX, sinkSpreadTo = 1, sinkFrom = OpenDrop, sinkTo = 0;
-    std::uint32_t bitmapGeneration = 0;  // bumps whenever `bitmap` is re-rendered
+    std::uint32_t bitmapGeneration = 0;  // bumps whenever the foreground is re-rendered
     std::uint32_t composedGeneration = 0;  // the generation the staged foreground shows
     bool openingPainted = false;  // Show() has rendered the content the opening plays
     // Opening trace (ui_stall): dropped frames go to the local frame log.
@@ -358,7 +358,7 @@ struct LaunchpadWindow::Impl {
         d.page = page + 1;
         d.pages = Pages();
         d.frosted = frosted; d.compact = compact; d.collection = collectionView; d.reducedMotion = reducedMotion;
-        d.pixelWidth = bitmap.width; d.pixelHeight = bitmap.height;
+        d.pixelWidth = surface.Width(); d.pixelHeight = surface.Height();
         d.lastFrameAt = d.startedAt;
         FILETIME created{}, exited{}, kernel{}, user{};
         if (GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) {
@@ -503,9 +503,7 @@ struct LaunchpadWindow::Impl {
     ULONGLONG edgeSince = 0;
     int edgeDirection = 0;
     std::unique_ptr<WidgetCanvas> canvas;
-    WidgetBitmap bitmap;
     std::unique_ptr<WidgetCanvas> animationCanvas;
-    WidgetBitmap animationBitmap;
     LayeredSurface animationSurface;
     std::shared_ptr<const WidgetBitmap> animationSource, searchFrame;
     std::unique_ptr<Dib> searchBlack, searchWhite;
@@ -516,13 +514,9 @@ struct LaunchpadWindow::Impl {
     // (A window opacity of 1 makes Windows treat every pixel as transparent to
     // the pointer: wheel, clicks and drags fell through to the desktop.)
     LayeredSurface hitSurface;
-    WidgetBitmap hitBitmap;
     bool ComposeHitSurface(POINT at, SIZE size) {
-        if (hitBitmap.width != bitmap.width || hitBitmap.height != bitmap.height) {
-            hitBitmap.width = bitmap.width;
-            hitBitmap.height = bitmap.height;
-            hitBitmap.pixels.assign(static_cast<std::size_t>(bitmap.width) * bitmap.height, 0x01000000u);
-            if (!hitSurface.Upload(hitBitmap)) { hitBitmap = {}; return false; }
+        if (hitSurface.Width() != surface.Width() || hitSurface.Height() != surface.Height()) {
+            if (!hitSurface.Fill(surface.Width(), surface.Height(), 0x01000000u)) return false;
         }
         return hitSurface.Compose(window, at, size, {}, 255);
     }
@@ -530,8 +524,6 @@ struct LaunchpadWindow::Impl {
     // inside the panel it is no longer clipped by the client edge, and over the
     // Dock it stays above it. Present once per gesture, then only move it.
     HWND ghost = nullptr;
-    std::unique_ptr<WidgetCanvas> ghostCanvas;
-    WidgetBitmap ghostBitmap;
     LayeredSurface ghostSurface;
     float ghostSize = 0;
     bool ghostPlaced = false;
@@ -735,7 +727,6 @@ struct LaunchpadWindow::Impl {
                                 DragGhostClass, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, instance, nullptr);
         if (!ghost) return false;
         window_layer::Register(ghost,window_layer::Kind::Popup,window);
-        ghostCanvas = std::make_unique<WidgetCanvas>();
         return true;
     }
     // Render the dragged icon once per gesture; moving it only repositions the
@@ -748,15 +739,16 @@ struct LaunchpadWindow::Impl {
         const auto cell = Cell(CurrentLayout(), dragged % PageSize());
         ghostSize = IconSide(cell) * 1.12f;
         const float padding = 6, side = ghostSize + padding * 2;
-        if (!ghostCanvas->Begin(side, side, dpi)) return false;
+        WidgetCanvas ghostCanvas;
+        if (!ghostCanvas.Begin(side, side, dpi)) return false;
         const WidgetRect icon{padding, padding, ghostSize, ghostSize};
         // No backing shadow: a hard square behind icons with transparent margins
         // read as a dark tile under the dragged icon.
-        if (entry.collection) ghostCanvas->Rounded(icon, ghostSize * .22f, 0xffffff, .14f);
+        if (entry.collection) ghostCanvas.Rounded(icon, ghostSize * .22f, 0xffffff, .14f);
         else if (const auto iconBitmap = ports.icon ? ports.icon(entry.path) : nullptr)
-            ghostCanvas->ImageBitmap(iconBitmap, icon, 1.f);
-        else ghostCanvas->Rounded(icon, ghostSize * .22f, 0xffffff, .12f);
-        return ghostCanvas->Finish(ghostBitmap);
+            ghostCanvas.ImageBitmap(iconBitmap, icon, 1.f);
+        else ghostCanvas.Rounded(icon, ghostSize * .22f, 0xffffff, .12f);
+        return ghostCanvas.Finish(ghostSurface);
     }
     void MoveGhost() {
         const double traceStarted = dragDiagnostics.active ? ui_stall::Now() : 0;
@@ -768,7 +760,7 @@ struct LaunchpadWindow::Impl {
                      static_cast<LONG>(std::lround((dragY - grabY) * dpi / 96)) - 6};
         ClientToScreen(window, &origin);
         if (!ghostPlaced) {
-            if (!ghostSurface.Present(ghost, ghostBitmap, &origin)) return;
+            if (!ghostSurface.PresentUploaded(ghost, &origin)) return;
             ghostPlaced = true;
             // Registration clears legacy TOPMOST. Lift the drag image above
             // its active launchpad within the ordinary application band.
@@ -782,14 +774,15 @@ struct LaunchpadWindow::Impl {
         SetWindowPos(ghost, nullptr, origin.x, origin.y, 0, 0,
                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     }
-    void HideGhost() { if (ghost) ShowWindow(ghost, SW_HIDE); }
+    void HideGhost() {
+        if (ghost) ShowWindow(ghost, SW_HIDE);
+        ghostSurface.Release();
+        ghostPlaced = false;
+    }
     void DestroyGhost() {
         HideGhost();
         if (ghost) { const auto old = ghost; ghost = nullptr; DestroyWindow(old); }
-        ghostCanvas.reset();
-        ghostSurface.Release();
         ghostSize = 0;
-        ghostPlaced = false;
     }
     bool Create() {
         if (window) return true;
@@ -816,6 +809,7 @@ struct LaunchpadWindow::Impl {
         shown = ports.filter ? ports.filter(all, query) : all;
         page = std::clamp(page, 0, Pages() - 1);
         hover = -1;
+        if (visible && ports.iconPageChanged) ports.iconPageChanged();
     }
     void Refresh() {
         if (collectionClosing) return;
@@ -855,10 +849,10 @@ struct LaunchpadWindow::Impl {
             mainPage = page; mainQuery = query;
             FreezeSearch();
             Paint(); // Include the exact input text in the collection backdrop.
-            collectionSharp = std::make_shared<const WidgetBitmap>(bitmap);
+            collectionSharp = std::make_shared<const WidgetBitmap>(surface.Snapshot());
             // Snapshot the main grid before switching content. The expanded
             // collection is drawn over this genuinely blurred frame.
-            auto blurred = Blur(bitmap, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
+            auto blurred = Blur(*collectionSharp, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
             collectionBackground = blurred.pixels.empty()
                 ? nullptr : std::make_shared<const WidgetBitmap>(std::move(blurred));
             collectionExpand = {0, 0};
@@ -1081,6 +1075,7 @@ struct LaunchpadWindow::Impl {
         collectionSharp.reset();collectionBackground.reset();motion.clear();
         page=std::clamp(page,0,Pages()-1);
         if(!visible)return true;
+        if(ports.iconPageChanged)ports.iconPageChanged();
         PositionSearch();return Paint();
     }
     bool SetMaximized(bool next){
@@ -1138,7 +1133,11 @@ struct LaunchpadWindow::Impl {
         closing = false;
         pressed = dragged = drop = -1;
         Refresh();
+        // Queue icons before creating the search surface. Hidden preparation
+        // only needs the first page, while an actual open can prefetch neighbours.
+        if (prepareOnly && ports.iconPageChanged) ports.iconPageChanged();
         visible = true;
+        if (!prepareOnly && ports.iconPageChanged) ports.iconPageChanged();
         if (reducedMotion) { presence = {1, 0}; spreadX = spreadY = {1, 0}; }
         if (prepareOnly) { presence = {1, 0}; spreadX = spreadY = {1, 0}; }
         // A warm material starts on the next frame. Cold capture gets a bounded
@@ -1163,7 +1162,7 @@ struct LaunchpadWindow::Impl {
         openingPainted = true;
         if (resume) { BuildTimeline(false, ahead); Compose(); }
         if (prepareOnly) {
-            // Both startup preparation and post-close rewarming own large surfaces.
+            // Hover preparation and quick reopen both expire after a short idle period.
             SetTimer(window, IdleTimer, IdleCacheMs, nullptr);
             visible = false;
             presence = {};
@@ -1243,6 +1242,11 @@ struct LaunchpadWindow::Impl {
         else Animate();
         if (ports.visibility) ports.visibility();
     }
+    void ReleaseAnimationFrame() {
+        animationCanvas.reset();
+        animationSource.reset();
+        animationSurface.Release();
+    }
     // Keep the prepared window briefly for rapid reopen and close reversals.
     void Finish(bool keepWarm = true) {
         FinishDragDiagnostics("closed");
@@ -1258,6 +1262,9 @@ struct LaunchpadWindow::Impl {
         presenceMoving = false;
         hover = -1;
         hoverKind = HitKind::None;
+        ReleaseAnimationFrame();
+        collectionBackground.reset();
+        collectionSharp.reset();
         if (window && keepWarm) {
             SetTimer(window, IdleTimer, IdleCacheMs, nullptr);
             if (std::exchange(rewarm, false)) PostMessageW(window, RewarmMessage, 0, 0);
@@ -1280,19 +1287,17 @@ struct LaunchpadWindow::Impl {
         material.Detach();
         lastMaterial = {};
         surface.Release();
-        animationSurface.Release();
         hitSurface.Release();
-        hitBitmap = {};
-        animationCanvas.reset();
-        animationBitmap = {};
-        animationSource.reset(); searchFrame.reset();
+        searchFrame.reset();
         dropTarget.Detach();
         DestroyGhost();
         if (window) { auto old = window; window = nullptr; DestroyWindow(old); }
         canvas.reset();
-        bitmap = {};
+        // Show refreshes the model before the next paint.
+        std::vector<dock::Entry>().swap(all);
+        std::vector<dock::Entry>().swap(shown);
+        motion.clear();
         collectionView = collectionClosing = false;
-        collectionBackground.reset(); collectionSharp.reset();
         if (was && ports.visibility) ports.visibility();
     }
     void Animate() {
@@ -1538,13 +1543,10 @@ struct LaunchpadWindow::Impl {
         if (!canvas->Begin(width, height, dpi)) return false;
         DrawContent();
         if (traceStarted) { dragDiagnostics.drawMs += ui_stall::Now() - phaseStarted; phaseStarted = ui_stall::Now(); }
-        const bool finished = canvas->Finish(bitmap);
-        if (traceStarted) { dragDiagnostics.readbackMs += ui_stall::Now() - phaseStarted; phaseStarted = ui_stall::Now(); }
-        if (!finished) return false;
-        if (collectionView && !compact) ClipRoundCorners(bitmap, Radius() * static_cast<float>(dpi) / 96);
-        const bool uploaded = surface.Upload(bitmap);
-        if (traceStarted) dragDiagnostics.uploadMs += ui_stall::Now() - phaseStarted;
-        if (!uploaded) return false;
+        // Only transitions that outlive this paint need a copy of the foreground.
+        if (!canvas->Finish(surface)) return false;
+        if (collectionView && !compact) ClipRoundCorners(surface, Radius() * static_cast<float>(dpi) / 96);
+        if (traceStarted) dragDiagnostics.readbackMs += ui_stall::Now() - phaseStarted;
         ++bitmapGeneration;
         animationSource.reset();
         return Compose();
@@ -1591,6 +1593,8 @@ struct LaunchpadWindow::Impl {
             timeline.clear();
             timelineSprings.clear();
         }
+        // Retain the scaled frame only while the opening animation needs it.
+        if (full && !presenceMoving && !closing && animationCanvas) ReleaseAnimationFrame();
         const bool staging = stage && visible && !closing;
         bool glassContent = staging || stageHandoff;
         if (staging) {
@@ -1616,14 +1620,14 @@ struct LaunchpadWindow::Impl {
         } else if (stageHandoff) {
             stageHandoff = glassContent = false;  // the foreground already shows it
         } else if (!full) {
-            if (!animationSource) animationSource = std::make_shared<const WidgetBitmap>(bitmap);
+            if (!animationSource) animationSource = std::make_shared<const WidgetBitmap>(surface.Snapshot());
             if (!animationCanvas) animationCanvas = std::make_unique<WidgetCanvas>();
             // One fixed-size canvas for the whole motion (a frame-sized one was
             // reallocated every frame and halved the frame rate); only its
             // top-left frame-sized part is composed.
             if (!animationCanvas->Begin(width * MaxSpread, height * MaxSpread, dpi) ||
                 !animationCanvas->ImageFrame(animationSource, {offsetX, offsetY, width * s, height * s}) ||
-                !animationCanvas->Finish(animationBitmap) || !animationSurface.Upload(animationBitmap) ||
+                !animationCanvas->Finish(animationSurface) ||
                 !animationSurface.Compose(window, origin, size, {}, opacity)) return false;
         } else if (!surface.Compose(window, origin, size, {}, opacity)) return false;
         LumeMaterialParameters p;
@@ -1697,9 +1701,9 @@ struct LaunchpadWindow::Impl {
             p.contentY = settled ? 0.f : offsetY;
             p.contentWidth = settled ? width : width * s;
             p.contentHeight = settled ? height : height * s;
-            p.contentPixels = bitmap.pixels.data();
-            p.contentPixelWidth = bitmap.width;
-            p.contentPixelHeight = bitmap.height;
+            p.contentPixels = surface.Pixels();
+            p.contentPixelWidth = surface.Width();
+            p.contentPixelHeight = surface.Height();
             p.contentGeneration = bitmapGeneration;
             if (!timeline.empty()) {
                 // The glass follows the timeline; these fields stay at its first
@@ -1724,6 +1728,7 @@ struct LaunchpadWindow::Impl {
         const int next = std::clamp(page + delta, 0, Pages() - 1);
         if (next == page) return;
         page = next;
+        if (ports.iconPageChanged) ports.iconPageChanged();
         hover = -1;
         // The new page slides in from the side it came from.
         const auto layout = CurrentLayout();
@@ -1837,6 +1842,7 @@ struct LaunchpadWindow::Impl {
         if (found == shown.end()) { pressed = -1; HideGhost(); if (GetCapture() == window) ReleaseCapture(); return true; }
         dragged = pressed = drop = static_cast<int>(found - shown.begin());
         page = dragged / PageSize();
+        if (ports.iconPageChanged) ports.iconPageChanged();
         const auto cell = Cell(CurrentLayout(), dragged % PageSize());
         grabX = dragX - (oldLeft + (oldCell.width - cell.width) / 2);
         grabY = dragY - (oldTop + (oldCell.height - cell.height) / 2);
@@ -2226,8 +2232,10 @@ struct LaunchpadWindow::Impl {
             if (w == IdleTimer) {
                 KillTimer(hwnd, IdleTimer);
                 // A timer already in the queue can outlive KillTimer on reopen.
-                if (!self->visible && !self->closing && !self->preparing && !self->modal)
+                if (!self->visible && !self->closing && !self->preparing && !self->modal) {
                     self->Stop();
+                    if (self->ports.iconPageChanged) self->ports.iconPageChanged();
+                }
                 return 0;
             }
             if (w == SearchTimer) {
@@ -2558,6 +2566,22 @@ void LaunchpadWindow::BeginRename(std::string id, std::string title) {
 int LaunchpadWindow::Page() const { return impl_->page; }
 int LaunchpadWindow::Pages() const { return impl_->Pages(); }
 std::vector<dock::Entry> LaunchpadWindow::PageEntries() const { return impl_->PageEntries(); }
+std::vector<dock::Entry> LaunchpadWindow::IconPage(int offset) const {
+    const auto& p = *impl_;
+    if (!p.window || (offset && !p.visible)) return {};
+    if (!offset && p.dragged >= 0) return p.PageEntries();
+    const int index = p.page + offset;
+    if (index < 0 || index >= p.Pages()) return {};
+    const auto count = static_cast<std::size_t>(p.PageSize());
+    const auto first = std::min(p.shown.size(), static_cast<std::size_t>(index) * count);
+    const auto last = std::min(p.shown.size(), first + count);
+    return {p.shown.begin() + first, p.shown.begin() + last};
+}
+unsigned LaunchpadWindow::IconPixels() const {
+    const auto& p = *impl_;
+    const float side = p.IconSide(Cell(p.CurrentLayout(), 0)) * 1.12f * p.dpi / 96.f;
+    return std::clamp(static_cast<unsigned>(std::ceil(side)), 64u, 256u);
+}
 void LaunchpadWindow::Turn(int delta) { impl_->Turn(delta); }
 void LaunchpadWindow::Invalidate() {
     if (!impl_->visible && !impl_->closing) return;
@@ -2570,6 +2594,6 @@ void LaunchpadWindow::Settle() { impl_->Settle(); }
 float LaunchpadWindow::Presence() const { return impl_->presence.value; }
 float LaunchpadWindow::CollectionPresence() const { return impl_->collectionExpand.value; }
 WidgetRect LaunchpadWindow::CollectionBounds() const { return impl_->CollectionPanel(); }
-WidgetBitmap LaunchpadWindow::ContentSnapshot() const { return impl_->bitmap; }
+WidgetBitmap LaunchpadWindow::ContentSnapshot() const { return impl_->surface.Snapshot(); }
 }  // namespace lume::platform::windows
 

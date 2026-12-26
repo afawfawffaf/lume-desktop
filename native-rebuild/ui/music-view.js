@@ -1,4 +1,4 @@
-import {initialMusicState, normalizeMusicState, musicCommand, musicPage, sortedLocalTracks, updateMusicPlayback} from "./music.js";
+import {initialMusicState, normalizeMusicState, musicCommand, musicPage, groupedLocalTracks, sortedLocalTracks, updateMusicPlayback} from "./music.js";
 import {lxSyncSummary} from './music-library.js';
 import {DEFAULT_MUSIC_VISUALIZER, mountMusicVisualizer, resolveMusicVisualizer} from "./music-visualizer.js";
 import {musicCollectionKey} from './music-collections.js';
@@ -18,7 +18,7 @@ import {musicTrackLiked,canLikeMusicTrack} from './music-online.js';
 
 const NAVS = ["recommendations", "albums", "favorites", "recent", "local", "playlists"];
 const SCROLLERS = "[data-music-home-content], [data-music-home-sidebar], [data-music-scroll], .MusicContent, .MusicMain, .MusicPanelBody, .MusicPlayerPanel, .MusicPlaylistItems, .MusicSettingsBody, [data-music-font-list]";
-const FOCUS_KEYS = ["id", "data-music-search", "data-music-list-search", "data-music-progress", "data-music-rail-search", "data-music-rail-tab", "data-music-rail-playlist",
+const FOCUS_KEYS = ["id", "data-music-local-sort", "data-music-search", "data-music-list-search", "data-music-progress", "data-music-rail-search", "data-music-rail-tab", "data-music-rail-playlist",
   "data-music-action", "data-music-quality-trigger", "data-music-quality-option", "data-music-nav", "data-music-playlist", "data-music-playlist-group", "data-music-online-provider", "data-music-provider-open", "data-music-file-input", "data-music-panel-tab", "data-music-preference", "data-music-setting", "data-music-color-reset", "data-music-sonnet-color", "data-music-sonnet-reset", "data-music-background-action", "data-music-cover-copy", "data-music-font-search", "data-music-font-family", "data-music-font-trigger", "data-music-lx-resolver"];
 const UNAVAILABLE = "\u97f3\u4e50\u64cd\u4f5c\u6682\u4e0d\u53ef\u7528";
 const IMPORT_FAILED = "\u65e0\u6cd5\u5bfc\u5165\u97f3\u4e50\u6587\u4ef6";
@@ -119,14 +119,15 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   let playlistSelection=null;
   // 本 fork：MV 图层。mv 是壳层推来的状态，mvRenderer 是画面本身。
   let mv=null,mvRenderer=null;
+  let lastMvBackground=false;
   let mvQueryDialog=null;
   // B站账号：cookie 在壳层，这里只有登录态和画质上限。
   let bilibili=initialBilibili?{...DEFAULT_BILIBILI_ACCOUNT,...initialBilibili}:{...DEFAULT_BILIBILI_ACCOUNT};
   let bilibiliDialog=null;
   // Bumped by the shell when the candidate list changes.
   let lastMvChoicesRevision=0;
-  // 本 fork：已经处理过的 LX 歌单批次，避免重复弹框。
-  let handledLxListKey='';
+  // Full snapshots can carry the previous list response. Only an explicit request opens the picker.
+  let awaitingLxLists=false;
   // 本 fork：上一次是否在同步，用于检测「刚刚结束」。
   let wasSyncing=false;
   // 本 fork：排序字段（方向由单独的按钮控制）。
@@ -152,12 +153,16 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
   const document = root.ownerDocument;
   // 本 fork：本地搜索的防抖计时器。
   let localSearchTimer=null;
+  let locatePending=false;
   let lxLyricsOnly=false;
-  const pageLibrary=()=>localLibrary?{...library,localLimit:localLibrary.state.limit,
-    // 本 fork 新增：同步进行中由页面禁用「同步 LX 歌单」按钮。
-    localSyncing:localLibrary.state.sync?.active===true,
-    localSync:localLibrary.state.sync??null,
-    lxLists:localLibrary.state.lists??null}:library;  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state,componentControls:getComponentControls?.()||[],mv,bilibili});
+  let lxQuality='auto';
+  const pageLibrary=()=>{
+    if(!localLibrary)return library;
+    const local=localLibrary.state;
+    return {...library,localLimit:local.limit,localSyncing:local.sync?.active===true,
+      localSync:local.sync??null,lxLists:local.lists??null};
+  };
+  const pageOptions=()=>({view,library:pageLibrary(),preferences:settings,background,desktopControls:desktopControls?.state,componentControls:getComponentControls?.()||[],mv,bilibili});
   // Optional native adapter: queryFonts({signal}) resolves [{family:string}], like queryLocalFonts().
   const fontPicker=createMusicFontPicker(root,{queryFonts,onUpload:onFontUpload,getFontLabel});
   const wallpaperGallery=createMusicWallpaperGallery({document,query:queryBackgrounds,onSelect:onBackgroundSelect});
@@ -300,8 +305,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     cancelInactiveCopy();
     if (!disposed && surface && root.contains(surface)) {
       backgroundRenderer?.update({media:background.media,defaultMedia:defaultBackground,visible:state.pageVisible && nativeVisible});
+      // 本 fork：MV 铺满背景时它就是背景本身，雨窗等依赖背景画布的特效会把它整块盖住。
+      const mvBackground = mv?.enabled && mv?.status === 'ready' && !!mv?.url && mv?.mode !== 'window';
       effects?.update({mode:settings.preferences.effectMode||'none',visualizer:view.visualizer,
-        visible:state.pageVisible && nativeVisible,scene:backgroundRenderer?.getScene?.(),current:state.current});
+        visible:state.pageVisible && nativeVisible && !mvBackground,scene:backgroundRenderer?.getScene?.(),current:state.current});
       updateMusicPlayback(root, state, {seeking:!!seek});
       // 本 fork：关掉歌词样式时整层隐藏，MV 铺满时只剩画面。
       surface.classList.toggle('is-lyrics-hidden', settings.preferences.lyricsVisible===false);
@@ -382,6 +389,33 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       update(row.querySelector('.MusicTrackArtwork'),row.dataset.musicTrackId);
   }
 
+  // 本 fork：在本地列表里定位正在播放的歌曲（版本组里的任意一版都算）。
+  function revealCurrentRow() {
+    if (!surface || !state.current) return false;
+    const id=state.current.id;
+    const rows=[...surface.querySelectorAll('.MusicTrackList [data-music-track-id]')];
+    const row=rows.find(item=>item.dataset.musicTrackId===id||(item.dataset.versionIds||'').split(' ').includes(id));
+    if (!row) return false;
+    row.scrollIntoView({block:'center',behavior:'smooth'});
+    row.classList.remove('is-locating');
+    void row.offsetWidth;
+    row.classList.add('is-locating');
+    setTimeout(()=>row.classList.remove('is-locating'),1500);
+    return true;
+  }
+  function locateCurrent() {
+    if (!state.current) { notice('当前没有正在播放的歌曲'); return; }
+    if (revealCurrentRow()) return;
+    if (view.nav!=='local'||view.search||view.listQuery) {
+      locatePending=true;
+      render({nav:'local',search:'',query:'',listQuery:'',listSearchOpen:false,localPage:0});
+      localLibrary?.page(0,'');
+      if (revealCurrentRow()) locatePending=false;
+      return;
+    }
+    notice('当前播放的歌曲不在本地列表中');
+  }
+
   // Keep both the stage browsing context and active native input nodes connected.
   function renderPanels(nextRoot) {
     setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);
@@ -441,6 +475,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const hadFocus = owned(document.activeElement);
     const focus = saveFocus();
     const seekingValue = seek?.dirty ? surface?.querySelector("[data-music-progress]")?.value : null;
+    if(change.nav!==undefined)clearTimeout(localSearchTimer);
     view = {...view, ...change};
     cancelInactiveCopy();
     const updatedPlayer = view.screen === 'player' && surface?.dataset.screen === 'player' && renderPlayerChrome();
@@ -492,6 +527,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       const position = scrollPositions.get(scrollKey(element));
       if (position) [element.scrollTop, element.scrollLeft] = position;
     }
+    if(view.nav==='local' && change.localPage!==undefined) {
+      const content=surface.querySelector('.MusicContent');
+      if(content)content.scrollTop=0;
+    }
     if (!restoreFocus(focus) && hadFocus) {
       surface.tabIndex = -1;
       surface.focus({preventScroll:true});
@@ -516,7 +555,14 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const next=document.createElement('div');next.innerHTML=musicPage(state,pageOptions());
     const nextRoot=next.querySelector('[data-music-root]');
     const search=surface.querySelector('[data-music-search]');
-    if(search && search.value!==view.query)search.value=view.query;
+    const nextSearch=nextRoot.querySelector('[data-music-search]');
+    if(search && nextSearch) {
+      if(search.value!==view.query)search.value=view.query;
+      if(search.placeholder!==nextSearch.placeholder) {
+        search.placeholder=nextSearch.placeholder;
+        search.setAttribute('aria-label',nextSearch.placeholder);
+      }
+    }
     const clear=surface.querySelector('[data-music-action="clear-search"]');
     if(clear)clear.hidden=!view.query;
     const oldFilter=surface.querySelector('[data-music-list-search]');
@@ -786,7 +832,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     closePlaylistDialog();
     const dialog = document.createElement('dialog');
     playlistDialog = dialog;
-    dialog.className = 'MusicCollectionDialog';
+    dialog.className = 'MusicCollectionDialog MusicLxDialog';
     dialog.setAttribute('aria-label', '选择要同步的 LX 歌单');
     const form = document.createElement('form'); form.method = 'dialog';
     const title = document.createElement('h2');
@@ -802,17 +848,45 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       field.append(option);
     }
     label.append(field);
+    form.append(title,label);
+    const qualities = document.createElement('fieldset');
+    const checkLibrary=document.createElement('input');
+    checkLibrary.type='checkbox';
+    checkLibrary.checked=true;
+    if(!lyricsOnly) {
+      const legend=document.createElement('legend');
+      legend.textContent='下载音质';
+      qualities.append(legend);
+      for(const [value,name,description] of [
+        ['auto','自动','优先 320K，其次 128K'],
+        ['flac','无损','仅接受 FLAC'],
+        ['320k','高品质 · 320K','至少 300 kbps 或无损'],
+        ['128k','标准 · 128K','至少 120 kbps 或无损'],
+      ]) {
+        const choice=document.createElement('label');
+        const radio=document.createElement('input');
+        radio.type='radio'; radio.name='quality'; radio.value=value; radio.checked=value===lxQuality;
+        const caption=document.createElement('strong'); caption.textContent=name;
+        const note=document.createElement('small'); note.textContent=description;
+        choice.append(radio,caption,note);
+        qualities.append(choice);
+      }
+      const duplicateLabel=document.createElement('label');
+      duplicateLabel.className='MusicLxDuplicateChoice';
+      duplicateLabel.append(checkLibrary,'跳过其他目录已入库的同一首歌');
+      form.append(qualities,duplicateLabel);
+    }
     const hint = document.createElement('p');
     hint.className = 'MusicDialogHint';
     hint.textContent=lyricsOnly
       ? '首次同步选择已有音乐目录，以后自动使用。按“歌名 - 歌手”匹配文件，保留有效歌词，无音频时跳过。可从“更换同步文件夹”修改。'
-      : '将下载所选歌单中缺少的音频文件，并同步歌词。只需歌词时，请取消并使用“同步 LX 歌词”。';
+      : '仅下载缺少的歌曲，保留原格式并补齐歌词和封面。已有音频不会被替换。指定音质不可用时会列入失败清单。';
     const actions = document.createElement('div');
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
     const save = document.createElement('button'); save.type = 'submit'; save.textContent = lyricsOnly ? '只同步歌词' : '开始下载音频';
     save.disabled = !lists.length;
     actions.append(cancel, save);
-    form.append(title, label, hint, actions);
+    form.append(hint,actions);
     dialog.append(form);
     document.body.append(dialog);
     const opener = document.activeElement;
@@ -824,8 +898,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       if (disposed || playlistDialog !== dialog) return;
       const value = field.value;
       if (!value) return;
+      if(!lyricsOnly)lxQuality=qualities.querySelector('input:checked')?.value||'auto';
       close();
-      const accepted=lyricsOnly?localLibrary?.syncLxLyrics?.(value):localLibrary?.syncLxList?.(value);
+      const accepted=lyricsOnly?localLibrary?.syncLxLyrics?.(value):localLibrary?.syncLxList?.(value,lxQuality,checkLibrary.checked);
       if (accepted === true) notice('正在开始同步，首次使用请选择音乐文件夹');
       else notice('无法开始同步，请稍后再试');
     });
@@ -837,15 +912,19 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     view={...view,query:target.value.slice(0,512)};
     const clear=surface.querySelector('[data-music-action="clear-search"]');
     if(clear)clear.hidden=!view.query;
+    if(view.nav==='local' && !composing && view.query!==view.listQuery)filterList(target);
   }
 
   function filterList(target) {
     view={...view,listQuery:target.value.slice(0,512)};
     // 本 fork：本地列表只是整库上的一个页窗口，匹配必须交给本机去做，
     // 否则只能过滤当前这一页。
-    if(view.nav==='local'&&localLibrary){
+    if(view.nav==='local'){
       view={...view,localPage:0};
-      scheduleLocalSearch();
+      const content=surface.querySelector('.MusicContent');
+      if(content)content.scrollTop=0;
+      if(localLibrary)scheduleLocalSearch();
+      else render();
       return;
     }
     // Keep the active native editor (including selection and IME) in place.
@@ -865,7 +944,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     clearTimeout(localSearchTimer);
     localSearchTimer=setTimeout(()=>{
       localSearchTimer=null;
-      localLibrary?.page(0,view.listQuery.trim());
+      if(!disposed && view.nav==='local')localLibrary?.page(0,view.listQuery.trim().slice(0,128));
     },180);
   }
 
@@ -903,7 +982,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       return;
     }
     closeVisualizerPickerOutside(event);
-    const button = target.closest("[data-music-action], [data-music-local-desc], [data-music-quality-trigger], [data-music-quality-option], [data-music-rail-tab], [data-music-rail-playlist], [data-music-nav], [data-music-playlist], [data-music-playlist-group], [data-music-panel-tab], [data-music-setting], [data-music-color-reset], [data-music-sonnet-reset], [data-music-background-action], [data-music-background-trigger], [data-music-visualizer-trigger], [data-music-visualizer], [data-music-cover-copy], [data-music-effect-trigger], [data-music-effect], [data-music-font-trigger], [data-music-font-close], [data-music-font-family], [data-music-mv-trigger], [data-music-mv-action], [data-music-mv-offset], [data-music-lyrics-visible], [data-music-bilibili-open]");
+    const button = target.closest("[data-music-action], [data-music-local-desc], [data-music-quality-trigger], [data-music-quality-option], [data-music-rail-tab], [data-music-rail-playlist], [data-music-nav], [data-music-playlist], [data-music-playlist-group], [data-music-panel-tab], [data-music-setting], [data-music-color-reset], [data-music-sonnet-reset], [data-music-background-action], [data-music-background-trigger], [data-music-visualizer-trigger], [data-music-visualizer], [data-music-cover-copy], [data-music-effect-trigger], [data-music-effect], [data-music-font-trigger], [data-music-font-close], [data-music-font-family], [data-music-mv-trigger], [data-music-mv-action], [data-music-mv-offset], [data-music-lyrics-visible], [data-music-bilibili-open], [data-music-card-float]");
     if (!owned(button) || button.disabled || button.getAttribute("aria-disabled") === "true") return;
     const started = pressed || identity(button);
     pressed = null;
@@ -964,6 +1043,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       menu.hidden=!next;
       return;
     }
+    if(button.matches('[data-music-card-float]')) {
+      sendMv?.(mv?.floating?'floatOff':'floatOn',{});
+      return;
+    }
     if(button.dataset.musicMvAction) {
       const action=button.dataset.musicMvAction;
       const menu=surface.querySelector('[data-music-mv-menu]');
@@ -977,6 +1060,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       } else if(action==='pin'||action==='unpin') {
         mv={...mv,pinsCurrent:action==='pin'};
         sendMv?.(action,{});
+      } else if(action==='auto') {
+        mv={...mv,manualMv:false};
+        sendMv?.('clearManual',{});
       } else if(action==='pin-query') {
         openMvQueryDialog();
         return;
@@ -1068,8 +1154,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       const action={recommendations:'home',albums:'explore',favorites:'favorites',recent:'recent'}[button.dataset.musicNav];
       if(action&&library.signedIn&&online&&!online.request(action))return;
       if (NAVS.includes(button.dataset.musicNav)) render({nav:button.dataset.musicNav, screen:"home", panel:"",
-        playlistId:"",query:"",search:"",listQuery:"",listSearchOpen:false});
-      if(button.dataset.musicNav==='local')localLibrary?.load();      return;
+        playlistId:"",query:"",search:"",listQuery:"",listSearchOpen:false,localPage:0});
+      if(button.dataset.musicNav==='local')localLibrary?.page(0,'');
+      return;
     }
     if(button.dataset.musicPlaylist !== undefined) {
       const collection=(library.playlists || []).concat(library.recommendations || [])
@@ -1086,7 +1173,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     }
     const action = button.dataset.musicAction;
     if(button.dataset.musicLocked&&['online-play','play-now'].includes(action)){notice(`${button.dataset.musicLocked}才能播放`);return;}
-    const rowId=button.closest('[data-music-track-id]')?.dataset.musicTrackId||button.dataset.musicTrack||state.current?.id;
+    const rowId=button.dataset.musicTrack||button.closest('[data-music-track-id]')?.dataset.musicTrackId||state.current?.id;
+    if(action==='local-versions'){
+      render({openVersions:view.openVersions===rowId?'':rowId});
+      return;
+    }
     if(action==='immersive') {
       view={...view,immersive:!view.immersive};
       immersiveArmed=false;immersiveRevealed=false;
@@ -1107,8 +1198,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     else if(action==='local-next'&&rowId)localLibrary?.enqueue(rowId,true);
     else if(action==='local-remove'&&rowId)localLibrary?.remove(rowId);
     else if(action==='local-retry')localLibrary?.load();
+    else if(action==='locate-current')locateCurrent();
     else if(action==='local-previous'||action==='local-more') {
-      const pages=Math.max(1,Math.ceil((localLibrary?.state.tracks?.length||0)/100));
+      const pages=Math.max(1,Math.ceil(groupedLocalTracks(localLibrary?.state.tracks||[]).length/100));
       render({localPage:Math.max(0,Math.min(pages-1,(view.localPage||0)+(action==='local-more'?1:-1)))});
     } else if(action==='online-retry')online?.retry();
     else if(action==='account-home') {
@@ -1160,9 +1252,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     else if (action === "sync-lx" || action === "sync-lx-lyrics") {
       if (localLibrary?.state.sync?.active === true) { notice("正在同步，请等待完成"); return; }
       lxLyricsOnly=action==='sync-lx-lyrics';
-      handledLxListKey='';
-      if (!(localLibrary?.listLists?.() === true)) notice("无法读取 LX 歌单");
-      else notice("正在读取 LX 歌单…");
+      awaitingLxLists=true;
+      if (localLibrary?.listLists?.() !== true) {
+        awaitingLxLists=false;
+        notice("无法读取 LX 歌单");
+      } else notice("正在读取 LX 歌单…");
     }
     else if (action === "choose-lx-folder") {
       if (!(localLibrary?.chooseLxFolder?.() === true)) notice('无法更换同步文件夹');
@@ -1174,7 +1268,11 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         const read=collection?'playlist':({albums:'explore',favorites:'favorites',recent:'recent'})[view.nav]||'home';
         if(!online.request(read,collection?{id:String(collection.id)}:{}))return;
       }
-      render({query:"", search:""});
+      if(view.nav==='local') {
+        clearTimeout(localSearchTimer);
+        render({query:"",search:"",listQuery:"",localPage:0});
+        localLibrary?.page(0,'');
+      } else render({query:"", search:""});
       surface.querySelector("[data-music-search]")?.focus({preventScroll:true});
     } else if (action === "list-search") {
       render({listSearchOpen:true});
@@ -1231,6 +1329,8 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     const rows = [...list.querySelectorAll('[data-music-track-id]')];
     const from = rows.indexOf(row);
     if (from < 0) return;
+    const pointerId = event.pointerId;
+    try { handle.setPointerCapture?.(pointerId); } catch {}
     row.classList.add('is-dragging');
     let to = from;
     const move = moveEvent => {
@@ -1245,12 +1345,18 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       else list.insertBefore(row, under);
       to = index;
     };
-    const finish = () => {
+    let finished = false;
+    const finish = (commit = true) => {
+      if (finished) return;
+      finished = true;
       row.classList.remove('is-dragging');
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-      if (to === from) return;
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', onVisibility);
+      try { handle.releasePointerCapture?.(pointerId); } catch {}
+      if (!commit || to === from) return;
       const pageOrder = [...list.querySelectorAll('[data-music-track-id]')]
         .map(node => node.dataset.musicTrackId);
       const all=sortedLocalTracks(localLibrary?.state.tracks||[],view).map(track=>track.id);
@@ -1259,9 +1365,14 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       render({ localSort: 'custom', localDesc: false, localOrder: all });
       notice('已切换为自定义排序');
     };
+    const onUp = () => finish(true);
+    const cancel = () => finish(false);
+    const onVisibility = () => { if (document.hidden) cancel(); };
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', onVisibility);
   }
   // 手柄按下时就要阻止冒泡，否则会先触发整行的播放。
   root.addEventListener('pointerdown', event => {
@@ -1329,14 +1440,14 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
     if (!owned(target) || !target.matches("[data-music-search-form]")) return;
     event.preventDefault();
     if(composing)return;
-    const query = target.querySelector("[data-music-search]")?.value || "";
+    const field = target.querySelector("[data-music-search]");
+    const query = field?.value || "";
     if(!query.trim())return;
     // 本 fork：本地音乐页只用本地搜索，不向在线平台发请求 ——
     // 用户只用 LX 同步下来的本地曲库，未登录时那条在线请求必然失败，
     // 还会顺带弹出“音乐平台返回的数据无法读取”，完全是干扰。
     if(view.nav==='local') {
-      view={...view,listQuery:query.trim()};
-      if(localLibrary)scheduleLocalSearch();
+      updateSearchDraft(field);
       return;
     }
     if(library.signedIn&&online&&!online.request('search',{query:query.trim()},null,false,true))return;
@@ -1589,6 +1700,17 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         status.className=nextStatus.className;status.setAttribute('role',nextStatus.getAttribute('role'));
       }
     },
+    updateLxProgress(sync) {
+      if(disposed)return;
+      library.localSync=sync;
+      const report=surface?.querySelector('[data-lx-progress]');
+      if(!report)return;
+      const meter=report.querySelector('progress');
+      meter.max=Math.max(1,sync.total);
+      meter.value=sync.done;
+      report.querySelector('[data-lx-count]').textContent=`${sync.done} / ${sync.total}`;
+      report.querySelector('[data-lx-activity]').textContent=sync.activity||'';
+    },
     updateLibrary(next) {
       if(disposed)return;
       const accountKey=value=>`${value.providerId||''}:${value.signedIn?value.accounts?.find(account=>
@@ -1606,19 +1728,12 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
         notice(lxSyncSummary(next.localSync));
       }
       wasSyncing = syncingNow;
-      // 本 fork：收到歌单列表就弹选择框。用一个 key 记住处理过的批次，
-      // 避免后续状态刷新把同一个框反复弹出来。
       const lists=next.lxLists;
-      if(lists&&lists.lists&&!lists.error&&!next.localError){
-        const key=String(lists.lists.length)+':'+lists.lists.map(row=>row.id).join(',');
-        if(key!==handledLxListKey) {
-          handledLxListKey=key;
-          if(lists.lists.length)openLxListPicker(lists.lists);
-          else notice('LX 里没有可同步的歌单');
-        }
-      } else if(lists&&lists.error) {
-        notice('读取 LX 歌单失败');
-        handledLxListKey='';
+      if(awaitingLxLists && (lists || next.localError)) {
+        awaitingLxLists=false;
+        if(next.localError || lists?.error)notice('读取 LX 歌单失败');
+        else if(lists?.lists?.length)openLxListPicker(lists.lists);
+        else notice('LX 里没有可同步的歌单');
       }
       fillVisibleList();
       if(view.screen==='home')render();
@@ -1632,6 +1747,10 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
           like.classList.toggle('is-active',liked);like.setAttribute('aria-pressed',String(liked));
           like.title=liked?'取消喜欢':'喜欢';like.setAttribute('aria-label',like.title);
         }
+      }
+      if(locatePending){
+        locatePending=false;
+        if(!revealCurrentRow())notice('当前播放的歌曲不在本地列表中');
       }
     },
     refreshFontLabels() {
@@ -1667,7 +1786,7 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       const wasEnabled=!!mv?.enabled;
       // 逐字段归一化：菜单读的每个字段都做过类型收敛，floating 也一样，
       // 否则缺字段会让那一行的动作来回跳。
-      mv=next?{...next,floating:next.floating===true,pinsCurrent:next.pinsCurrent===true}:next;
+      mv=next?{...next,floating:next.floating===true,pinsCurrent:next.pinsCurrent===true,manualMv:next.manualMv===true}:next;
       updateMusicMv(surface,mv);
       // The picker repaints only when the list itself changed, not on every tick.
       const revision=mv?.choicesRevision??0;
@@ -1680,6 +1799,9 @@ export function mountMusicView(root, {snapshot = initialMusicState(), viewState,
       }
       if(mv?.enabled)mvRenderer?.update(mv);
       else if(wasEnabled){mvRenderer?.dispose();mvRenderer=null;}
+      // 只有"MV 是否占据背景"变化时才重算特效可见性；状态帧本身是高频的。
+      const mvBackground=!!(mv?.enabled&&mv?.status==='ready'&&mv?.url&&mv?.mode!=='window');
+      if(mvBackground!==lastMvBackground){lastMvBackground=mvBackground;playback();}
     },
     setVisible(visible) {nativeVisible=visible===true;if(!nativeVisible){fontPicker.close(false);closePlaylistDialog();closeMvQueryDialog();closeBilibiliDialog();setMusicBackgroundPickerOpen(surface,false);setQualityMenuOpen(surface,false);setVolumeMenuOpen(surface,false);}wallpaperGallery.setVisible(nativeVisible);accountView?.setVisible(nativeVisible);playback();},
     update(next,{syncClock=true}={}) {

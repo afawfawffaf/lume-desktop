@@ -1,3 +1,4 @@
+#include "platform/windows/widget_ui/layered_surface.h"
 #include "platform/windows/widget_ui/widget_canvas.h"
 #include <windows.h>
 #include <objbase.h>
@@ -8,6 +9,19 @@ using namespace lume::platform::windows;
 void Expect(bool value,const char* message){if(!value){std::cerr<<message<<'\n';std::exit(1);}}
 int main(){
     Expect(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"COM startup");
+    {
+        LayeredSurface surface;
+        WidgetCanvas canvas;
+        Expect(surface.Fill(360, 240, 0x01000000u) && surface.Width()==360 && surface.Height()==240,
+               "hit mask allocates the requested pixel size");
+        Expect(canvas.Begin(240,160,144) && canvas.Finish(surface) && surface.Width()==360 && surface.Height()==240,
+               "direct frame uses physical pixels at scaled DPI");
+        Expect(canvas.Begin(240,160,96) && canvas.Finish(surface) && surface.Width()==240 && surface.Height()==160,
+               "direct frame resizes when DPI changes");
+        surface.Release();
+        Expect(!surface.Width() && !surface.Height() && surface.Fill(240,160,0x01000000u),
+               "hidden surface can be released and recreated");
+    }
     {
         WidgetCanvas canvas;WidgetBitmap bitmap;
         Expect(canvas.SurfaceGeneration()==0,"construction creates no surface");

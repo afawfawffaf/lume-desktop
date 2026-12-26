@@ -668,6 +668,7 @@ bool InitializeAndRun(GlassInstance* glass) {
   ComPtr<ID3D11Texture2D> contentTexture;
   ComPtr<ID3D11ShaderResourceView> contentView;
   unsigned contentUploaded = ~0u;
+  D3D11_TEXTURE2D_DESC contentDesc{};
   ComPtr<ID3D11Buffer> constantBuffer;
   ComPtr<ID3D11SamplerState> sampler;
   ComPtr<ID3D11RasterizerState> rasterizer;
@@ -1236,26 +1237,30 @@ bool InitializeAndRun(GlassInstance* glass) {
       std::unique_lock<std::mutex> contentLock(glass->contentMutex);
       if (glass->contentEnabled && glass->contentPixelWidth && glass->contentPixelHeight) {
         if (!contentView || glass->contentRevision != contentUploaded) {
-          contentView.Reset();
-          contentTexture.Reset();
-          D3D11_TEXTURE2D_DESC contentDesc{};
-          contentDesc.Width = glass->contentPixelWidth;
-          contentDesc.Height = glass->contentPixelHeight;
-          contentDesc.MipLevels = 0;
-          contentDesc.ArraySize = 1;
-          contentDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-          contentDesc.SampleDesc.Count = 1;
-          contentDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-          contentDesc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
-          if (SUCCEEDED(device->CreateTexture2D(&contentDesc, nullptr, contentTexture.GetAddressOf())) &&
-              SUCCEEDED(device->CreateShaderResourceView(contentTexture.Get(), nullptr, contentView.GetAddressOf()))) {
+          // The content changes on hover, scrolling and animation. Keep the
+          // texture and its full mip chain while the pixel dimensions match.
+          if (!contentView || contentDesc.Width != glass->contentPixelWidth ||
+              contentDesc.Height != glass->contentPixelHeight) {
+            contentView.Reset();
+            contentTexture.Reset();
+            contentDesc = {};
+            contentDesc.Width = glass->contentPixelWidth;
+            contentDesc.Height = glass->contentPixelHeight;
+            contentDesc.MipLevels = 0;
+            contentDesc.ArraySize = 1;
+            contentDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            contentDesc.SampleDesc.Count = 1;
+            contentDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+            contentDesc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+            if (SUCCEEDED(device->CreateTexture2D(&contentDesc, nullptr, contentTexture.GetAddressOf())) &&
+                FAILED(device->CreateShaderResourceView(contentTexture.Get(), nullptr, contentView.GetAddressOf())))
+              contentTexture.Reset();
+          }
+          if (contentView) {
             context->UpdateSubresource(contentTexture.Get(), 0, nullptr, glass->contentPixels.data(),
                 glass->contentPixelWidth * 4, 0);
             context->GenerateMips(contentView.Get());
             contentUploaded = glass->contentRevision;
-          } else {
-            contentView.Reset();
-            contentTexture.Reset();
           }
         }
         const float contentScale = GetDpiForWindow(glass->owner) / 96.0f;
@@ -1476,6 +1481,11 @@ void Configure(GlassInstance& g,const LumeMaterialParameters& p) {
        g.contentPixelWidth=p.contentPixelWidth;g.contentPixelHeight=p.contentPixelHeight;g.contentGeneration=p.contentGeneration;
        ++g.contentRevision;
      }
+   }else if(g.contentPixelWidth){
+     // A warm glass-only scene no longer needs the last CPU foreground.
+     // Invalidate dimensions so the same generation can be submitted again.
+     std::vector<uint32_t>().swap(g.contentPixels);
+     g.contentPixelWidth=g.contentPixelHeight=0;
    }
    if(v7&&p.timelineCount){
      if(p.timelineStart!=g.timelineStart||p.timelineCount!=g.timeline.size()){

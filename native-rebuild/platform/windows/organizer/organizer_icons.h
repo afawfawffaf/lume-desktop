@@ -20,6 +20,7 @@ class OrganizerIconCache final {
 public:
     using Loader=std::function<std::shared_ptr<const WidgetBitmap>(const std::wstring&,const std::atomic_bool&,unsigned pixelSize)>;
     using Notify=std::function<void()>;
+    struct Request { std::wstring path; unsigned side; };
     // Recent mode retains other tabs' completed icons in a bounded LRU cache.
     // Default mode keeps only wanted paths, as used by the Dock.
     explicit OrganizerIconCache(Loader={},bool keepRecent=false);
@@ -35,6 +36,8 @@ public:
     // An idle owner can drop prefetched and previous-tab icons, including
     // lookups which are still in flight, without dropping the visible ones.
     bool SetPaths(const std::vector<std::wstring>&,Notify,unsigned pixelSize=64,bool currentOnly=false);
+    // Ordered by priority. Shared paths are decoded once at the largest requested size.
+    bool SetRequests(const std::vector<Request>&, Notify);
     // Explicit owner polling: two delayed recovery batches, then stop until
     // the wanted paths/DPI change. Successful icons are never re-extracted.
     bool RetryMissing();

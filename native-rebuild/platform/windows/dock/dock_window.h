@@ -59,6 +59,8 @@ struct DockWindowPorts {
     std::function<std::vector<dock::ProgramWindow>(const dock::Item&)> windowsFor;
     std::function<void(std::uint64_t handle)> focusWindow;
     std::function<DockSystemTrayStatus()> systemTray;
+    std::function<void()> prepareLaunchpad = {};
+    std::function<void()> iconDpiChanged = {};
 };
 // The Dock: a glass bar at desktop level, positioned in the primary work
 // area (bottom-centre by default), with a transparent icon layer above it so icons can magnify past the
@@ -120,6 +122,7 @@ public:
     // Testing: true while springs are still settling.
     bool Animating() const;
     // Testing: an item's current animated scale.
+    unsigned IconPixels() const;
     float ScaleOf(std::size_t index) const;
     // Testing: the current external drop gap (0..1) and its slot.
     float GapOpen() const;

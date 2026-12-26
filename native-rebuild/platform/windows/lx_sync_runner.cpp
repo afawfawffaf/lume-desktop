@@ -229,6 +229,8 @@ void LxSyncRunner::ReadLines(bool& finished) {
                     LxSyncEvent event;
                     event.stage = json.value("stage", std::string());
                     event.done = json.value("done", std::int64_t{0});
+                    const auto activity = json.value("activity", std::string{});
+                    if (activity.size() <= 512) event.activity = activity;
                     event.total = json.value("total", std::int64_t{0});
                     Push(std::move(event));
                 } else if (trim(line, kListsPrefix)) {
@@ -260,6 +262,8 @@ void LxSyncRunner::ReadLines(bool& finished) {
                         if (count < 0 || count > 100000) throw std::runtime_error("invalid count");
                         summary[key] = count;
                     }
+                    const auto inLibrary = json.value("inLibrary", std::int64_t{0});
+                    if (inLibrary > 0 && inLibrary <= event.skip) summary["inLibrary"] = inLibrary;
                     summary["lyrics"] = nlohmann::json::object();
                     const auto lyrics = json.value("lyrics", nlohmann::json::object());
                     for (const auto* key : {"saved", "present", "missing", "failed", "skipped"}) {
@@ -273,9 +277,26 @@ void LxSyncRunner::ReadLines(bool& finished) {
                     for (const auto& detail : details) {
                         const auto title = detail.at("title").get<std::string>();
                         const auto reason = detail.at("reason").get<std::string>();
-                        if (title.size() > 512 || (reason != "lyric-missing" && reason != "lyric-failed" && reason != "audio-failed"))
+                        if (title.size() > 512 || (reason != "lyric-missing" && reason != "lyric-failed" &&
+                            reason != "audio-failed" && reason != "audio-invalid" && reason != "audio-duration" &&
+                            reason != "audio-quality" && reason != "audio-write" && reason != "audio-noid" &&
+                            reason != "audio-resolve" && reason != "missing-ffprobe"))
                             throw std::runtime_error("invalid detail");
                         summary["details"].push_back({{"title", title}, {"reason", reason}});
+                    }
+                    if (json.contains("quality")) {
+                        const auto& quality = json.at("quality");
+                        if (!quality.is_array() || quality.size() > 8) throw std::runtime_error("invalid quality");
+                        summary["quality"] = nlohmann::json::array();
+                        for (const auto& item : quality) {
+                            const auto format = item.at("format").get<std::string>();
+                            const auto count = item.at("count").get<std::int64_t>();
+                            const auto low = item.at("low").get<std::int64_t>();
+                            const auto high = item.at("high").get<std::int64_t>();
+                            if (format.empty() || format.size()>16 || count<1 || count>100000 ||
+                                low<0 || high<low || high>100000) throw std::runtime_error("invalid quality range");
+                            summary["quality"].push_back({{"format",format},{"count",count},{"low",low},{"high",high}});
+                        }
                     }
                     event.summary = summary.dump();
                     Push(std::move(event));

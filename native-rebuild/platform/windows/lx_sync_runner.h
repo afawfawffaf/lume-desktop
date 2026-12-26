@@ -25,6 +25,7 @@ struct LxSyncEvent {
     // 由宿主解析后交给页面。其它事件里为空。
     std::string lists;
     std::string summary;
+    std::string activity;
 };
 
 // Runs the LX export helper as a hidden child process and reports its

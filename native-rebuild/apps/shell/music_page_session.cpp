@@ -132,7 +132,7 @@ struct MusicPageSession::Impl {
         } catch (...) { platform::windows::diag::Log("music-page", "caught: music card bounds save"); }
     }
 
-    bool Open() {
+    bool Open(bool floating) {
         if (stopped) return false;
         if (window.IsOpen()) return true;
         // The saved rectangle is the starting point for a fresh window; the
@@ -205,11 +205,13 @@ struct MusicPageSession::Impl {
             {},
             [this](const widget::Preferences& bounds) { Persist(bounds); }, L"",
             MusicPageWindowOptions{options.path, options.verification,
-                                   options.files ? options.files : &localFiles});
+                                   options.files ? options.files : &localFiles, floating});
     }
 
     void Close() { window.Close(); }
     bool IsOpen() const { return window.IsOpen(); }
+    void SetFloating(bool floating) { window.SetFloating(floating); }
+    bool Floating() const { return window.Floating(); }
 
     void Shutdown() {
         if (stopped) return;
@@ -275,7 +277,9 @@ MusicPageSession::MusicPageSession(HINSTANCE instance, MusicPageSessionOptions o
                                    std::move(settingsHandler), std::move(readyHandler),
                                    std::move(bilibiliHandler), std::move(musicMvHandler))) {}
 MusicPageSession::~MusicPageSession() = default;
-bool MusicPageSession::Open() { return impl_->Open(); }
+bool MusicPageSession::Open(bool floating) { return impl_->Open(floating); }
+void MusicPageSession::SetFloating(bool floating) { impl_->SetFloating(floating); }
+bool MusicPageSession::Floating() const { return impl_->Floating(); }
 void MusicPageSession::Close() { impl_->Close(); }
 bool MusicPageSession::IsOpen() const { return impl_->IsOpen(); }
 bool MusicPageSession::Ready() const { return impl_->window.Ready(); }
