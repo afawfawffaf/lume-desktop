@@ -11,6 +11,8 @@
 #include <vector>
 #include <appmodel.h>
 #include <string_view>
+#include <thread>
+#include <tlhelp32.h>
 
 namespace {
 using namespace lume::platform::windows::organizer_icon_ipc;
@@ -181,6 +183,34 @@ bool Extract(Message& message) {
     }
     return ResourceIcon(factory.value,message.path,0,message);
 }
+struct WindowQuery { DWORD process; bool visible; };
+bool OwnsVisibleWindow() {
+    WindowQuery query{GetCurrentProcessId(),false};
+    EnumWindows([](HWND window,LPARAM data) -> BOOL {
+        auto& query=*reinterpret_cast<WindowQuery*>(data);
+        DWORD process=0;
+        GetWindowThreadProcessId(window,&process);
+        if(process!=query.process||!IsWindowVisible(window))return TRUE;
+        query.visible=true;
+        return FALSE;
+    },reinterpret_cast<LPARAM>(&query));
+    return query.visible;
+}
+// A one-shot --open helper may legitimately wait for the user: UAC runs in
+// consent.exe on the secure desktop (the helper owns no window while it waits),
+// while "Open with" style prompts are windows of the helper itself.
+bool InteractivePromptActive() {
+    const HANDLE snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+    if(snapshot!=INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W entry{sizeof(entry)};
+        bool consent=false;
+        for(BOOL ok=Process32FirstW(snapshot,&entry);ok;ok=Process32NextW(snapshot,&entry))
+            if(_wcsicmp(entry.szExeFile,L"consent.exe")==0){consent=true;break;}
+        CloseHandle(snapshot);
+        if(consent)return true;
+    }
+    return OwnsVisibleWindow();
+}
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int) {
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
@@ -188,6 +218,18 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int) {
     if(args&&count==3&&_wcsicmp(args[1],L"--open")==0) {
         // Hand the foreground right on to whatever the shell starts.
         AllowSetForegroundWindow(ASFW_ANY);
+        // ShellExecuteEx can wait indefinitely on a DDE conversation when the
+        // target app is busy. The launcher keeps no handle to this one-shot
+        // helper, so bound its lifetime instead of leaving a resident process
+        // behind after every click that does not return.
+        try {
+            std::thread([] {
+                for(;;) {
+                    Sleep(30'000);
+                    if(!InteractivePromptActive())ExitProcess(0);
+                }
+            }).detach();
+        } catch(...) {}
         const auto opened=lume::platform::windows::OpenShellTarget(args[2]);
         LocalFree(args);return opened?0:10;
     }
