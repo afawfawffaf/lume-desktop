@@ -174,9 +174,10 @@ std::vector<IslandReminderNotice> IslandReminderScheduler::Tick(
         emit(kind, name, std::move(title), std::move(body));
     };
     // Projection hours are already ordered in the selected city's timezone.
-    // Skip its current/past hour using snapshot age, without comparing city
-    // forecast labels to the computer's potentially different local timezone.
-    const auto firstHour = static_cast<std::size_t>(tick.weatherAgeMs / Hour) + 1;
+    // Skip its current/past hour using elapsed time since hourly[0]; providers
+    // anchor that first hour differently relative to the snapshot timestamp.
+    const auto weatherElapsed = static_cast<std::int64_t>(tick.weatherAgeMs) - weather.hourlyLeadMs;
+    const auto firstHour = weatherElapsed < 0 ? std::size_t{0} : static_cast<std::size_t>(weatherElapsed / Hour) + 1;
     const auto endHour = std::min({weather.hours, weather.hourly.size(), firstHour + 3});
     int severeCode = Severe(weather.code) ? weather.code : 0;
     std::wstring severeHour;

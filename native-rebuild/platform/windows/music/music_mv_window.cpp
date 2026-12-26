@@ -214,8 +214,11 @@ void MusicMvWindow::State::Attach(ICoreWebView2Controller *created) {
     auto message = Handler<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2 *,
                            ICoreWebView2WebMessageReceivedEventArgs *>(
         L"{8e2b6c14-7a3f-4d95-b0c8-5e1a9d3f7c62}",
-        [self = shared_from_this()](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) {
-            if (self->closing) return S_OK;
+        [weak = weak_from_this()](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) {
+            // Weak on purpose: State owns the WebView, and a strong handler
+            // capture would keep the controller alive after the window closes.
+            const auto self = weak.lock();
+            if (!self || self->closing) return S_OK;
             LPWSTR source = nullptr, data = nullptr;
             if (SUCCEEDED(args->get_Source(&source)) && IsPageUrl(source) &&
                 SUCCEEDED(args->get_WebMessageAsJson(&data)) && data) {
@@ -342,6 +345,12 @@ LRESULT CALLBACK MusicMvWindow::State::Proc(HWND hwnd, UINT message, WPARAM wPar
             if (self) {
                 self->closing = true;
                 self->hwnd = nullptr;
+                // Releasing the controller also releases its environment. The
+                // message handler is weak, so no handler cycle keeps it alive.
+                self->ready = false;
+                self->inbox.clear();
+                self->view.Reset();
+                self->controller.Reset();
             }
             return 0;
         case WM_NCCALCSIZE:
@@ -472,7 +481,7 @@ void MusicMvWindow::RequestClose() {
     if (state_ && state_->hwnd) PostMessageW(state_->hwnd, WM_CLOSE, 0, 0);
 }
 
-bool MusicMvWindow::IsOpen() const { return state_ && state_->hwnd != nullptr; }
+bool MusicMvWindow::IsOpen() const { return state_ && state_->hwnd != nullptr && !state_->closing; }
 
 bool MusicMvWindow::Ready() const { return state_ && state_->ready; }
 

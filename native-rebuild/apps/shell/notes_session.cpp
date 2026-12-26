@@ -536,6 +536,32 @@ struct NotesSession::Impl {
     void Shutdown() {
         if (stopped)
             return;
+        // Exit used to DestroyWindow every note page directly, bypassing the
+        // notes-close -> save -> closeReady handshake. An edit still waiting in
+        // the 700 ms debounce (or a multi-part save) was then lost. Give open
+        // pages that handshake a bounded chance while messages can still flow;
+        // fall back to the old immediate close only if a page never answers.
+        const auto open = [this] {
+            return page.IsOpen() || std::any_of(desktops.begin(), desktops.end(),
+                [](const auto &item) { return item.second->window.IsOpen(); });
+        };
+        if (open()) {
+            page.RequestClose();
+            for (auto &[id, entry] : desktops) entry->window.RequestClose();
+            const auto deadline = GetTickCount64() + 1500;
+            while (open() && GetTickCount64() < deadline) {
+                MSG message{};
+                bool pumped = false;
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                    pumped = true;
+                    if (message.message == WM_QUIT) continue;
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                if (!open() || GetTickCount64() >= deadline) break;
+                if (!pumped) MsgWaitForMultipleObjectsEx(0, nullptr, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            }
+        }
         stopped = true;
         page.Close();
         for (auto &[id, entry] : desktops) entry->window.Close();

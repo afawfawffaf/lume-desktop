@@ -137,10 +137,12 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
         }else if(choices.count(id)&&selections[id]>=0&&static_cast<std::size_t>(selections[id])<choices[id].size())
             SetWindowTextW(Get(id),choices[id][static_cast<std::size_t>(selections[id])].c_str());
     }
+    // The schedule hint is painted on the form, not in a child control.
+    void RefreshHint() { if (form) InvalidateRect(form, nullptr, FALSE); }
     static LRESULT CALLBACK SelectorProc(HWND control,UINT message,WPARAM wp,LPARAM lp,UINT_PTR subclass,DWORD_PTR data) {
         auto& self=*reinterpret_cast<Impl*>(data);const auto id=GetDlgCtrlID(control);
         if(message==DTM_GETSYSTEMTIME&&self.dates.count(id)){if(lp)*reinterpret_cast<SYSTEMTIME*>(lp)=self.dates[id];return GDT_VALID;}
-        if(message==DTM_SETSYSTEMTIME&&self.dates.count(id)&&wp==GDT_VALID&&lp){self.dates[id]=*reinterpret_cast<SYSTEMTIME*>(lp);self.SelectorText(id);return TRUE;}
+        if(message==DTM_SETSYSTEMTIME&&self.dates.count(id)&&wp==GDT_VALID&&lp){self.dates[id]=*reinterpret_cast<SYSTEMTIME*>(lp);self.SelectorText(id);self.RefreshHint();return TRUE;}
         if(message==CB_GETCURSEL&&self.choices.count(id))return self.selections[id];
         if(message==CB_SETCURSEL&&self.choices.count(id)){if(wp>=self.choices[id].size())return CB_ERR;self.selections[id]=static_cast<int>(wp);self.SelectorText(id);return self.selections[id];}
         if(message==WM_NCDESTROY)RemoveWindowSubclass(control,SelectorProc,subclass);
@@ -361,7 +363,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
             if(choices.count(id))picker.OpenChoice(instance,window,Get(id),monitor.rcWork,dpi,appearance,choices[id],selections[id],[weak,id](int choice){if(const auto self=weak.lock();self&&!self->closing){self->selections[id]=choice;self->SelectorText(id);}});
             else{const auto value=dates[id];const auto now=time->ToLocal(Current());if(!now)return;
                 picker.OpenDate(instance,window,Get(id),monitor.rcWork,dpi,appearance,{{value.wYear,value.wMonth,value.wDay},value.wHour,value.wMinute},*now,
-                    [weak,id](todo::LocalDateTime selected){if(const auto self=weak.lock();self&&!self->closing){self->dates[id]=NativeDate(selected.date,selected.hour,selected.minute);self->SelectorText(id);return true;}return false;});}
+                    [weak,id](todo::LocalDateTime selected){if(const auto self=weak.lock();self&&!self->closing){self->dates[id]=NativeDate(selected.date,selected.hour,selected.minute);self->SelectorText(id);self->RefreshHint();return true;}return false;});}
             return;
         }
         if(id==Pending||id==Complete)draft["completed"]=id==Complete;
@@ -515,7 +517,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
         case WM_COMMAND:
             if(hwnd!=self->window)return SendMessageW(self->window,message,wp,lp);
             if(HIWORD(wp)==BN_CLICKED&&lp)PostMessageW(self->window,todo_ui::ActionMessage,wp,lp);
-            else if(HIWORD(wp)==EN_CHANGE&&!self->initializing)self->UpdateSave();return 0;
+            else if(HIWORD(wp)==EN_CHANGE&&!self->initializing){self->UpdateSave();if(LOWORD(wp)==Days)self->RefreshHint();}return 0;
         case todo_ui::ActionMessage:
             if(IsWindow(reinterpret_cast<HWND>(lp))&&IsChild(hwnd,reinterpret_cast<HWND>(lp))&&GetDlgCtrlID(reinterpret_cast<HWND>(lp))==LOWORD(wp))self->Action(LOWORD(wp));return 0;
         case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:case WM_CTLCOLORLISTBOX:

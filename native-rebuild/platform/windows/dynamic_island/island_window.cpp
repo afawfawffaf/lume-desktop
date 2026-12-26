@@ -1971,12 +1971,17 @@ struct IslandWindow::Impl {
         if (!hwnd || suppressed || window_layer::Suppressed(hwnd)) return false;
         if(window_layer::enabled && window_layer::ReadContext().foreignForeground)return false;
         const Notice next{id, title, time, false, {}, 0, {}};
+        const bool queuedNotice = notice && (notice->transient || notice->id != id);
+        // A full queue cannot retain this notice. Report that honestly so the
+        // reminder runtime leaves it pending (popup fallback or retry) instead
+        // of marking it delivered and losing it. Check before touching history.
+        if (queuedNotice && queued.size() >= static_cast<std::size_t>(MaxReminders)) return false;
         reminders.erase(std::remove_if(reminders.begin(), reminders.end(), [&](const Notice& n) { return n.id == id; }), reminders.end());
         reminders.insert(reminders.begin(), next);
         if (reminders.size() > static_cast<std::size_t>(MaxReminders)) reminders.resize(static_cast<std::size_t>(MaxReminders));
         // Several reminders due together are shown one after another.
-        if (notice && (notice->transient || notice->id != id)) {
-            if (queued.size() < static_cast<std::size_t>(MaxReminders)) queued.push_back(next);
+        if (queuedNotice) {
+            queued.push_back(next);
             return true;
         }
         notice = next;

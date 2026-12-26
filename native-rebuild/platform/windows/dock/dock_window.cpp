@@ -417,6 +417,11 @@ struct DockWindow::Impl {
         if (!Create()) return false;
         // A periodic refresh must not cancel a drag; apply it when the drag ends.
         if (dragged != None) { pending = std::move(next); pendingLook = nextLook; hasPending = true; return true; }
+        // A refresh can also land while the button is down but before the drag
+        // threshold was crossed. Remember that icon across the rebuild instead
+        // of dropping the press (which would swallow both click and drag).
+        const bool pressedBefore = pressed != None && pressed < items.size();
+        const std::string pressedKey = pressedBefore ? Key(items[pressed]) : std::string{};
         hasPending = false;
         BOOL animate = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
@@ -439,7 +444,7 @@ struct DockWindow::Impl {
         if (!dock::ValidIconSpacing(look.iconSpacing)) look.iconSpacing = dock::DefaultIconSpacing;
         frosted = look.frosted;
         if (look.transparent) { material.Detach(); lastMaterial = {}; }
-        pressed = hover = None;
+        hover = None;
         HidePreview();
         std::map<std::string, Motion> kept;
         for (const auto& item : items) {
@@ -464,6 +469,9 @@ struct DockWindow::Impl {
         order = RestOrder();
         Layout();
         if (!visible) { anchor = {Centered(), 0}; barLeft = Centered(); }
+        pressed = None;
+        if (pressedBefore) for (std::size_t i = 0; i < items.size(); ++i)
+            if (Key(items[i]) == pressedKey) { pressed = i; break; }
         for (std::size_t i = 0; i < items.size(); ++i) {
             const auto found = screen.find(Key(items[i]));
             if (found != screen.end()) motion[Key(items[i])].offset.value = found->second - (barLeft + newOrigin + layoutX[i]);

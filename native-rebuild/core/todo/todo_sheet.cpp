@@ -153,7 +153,12 @@ Json SheetRow(const TaskView &task, const ILocalTimePort &time) {
                 const bool allDay = Midnight(*start) && Midnight(*end) && DayNumber(end->date) > DayNumber(start->date);
                 const auto span = DayNumber(end->date) - DayNumber(start->date);
                 row["allDay"] = allDay;
-                row["days"] = std::clamp<long long>(allDay ? span : span + (Midnight(*end) && span > 0 ? 0 : 1), 1, 366);
+                // FullSchedule counts the start day for timed tasks (days=1
+                // may roll over to the next midnight; days>=2 ends on
+                // start+days-1). Round-trip that last representation exactly;
+                // subtracting one for a midnight end shortened multi-day tasks
+                // by a day each time the sheet was reopened and saved.
+                row["days"] = std::clamp<long long>(allDay ? span : span + 1, 1, 366);
                 row["endDate"] = DateText(allDay ? calendar::AddDays(end->date, -1).value_or(end->date) : end->date);
                 if (allDay) row["time"] = row["end"] = "";
             }

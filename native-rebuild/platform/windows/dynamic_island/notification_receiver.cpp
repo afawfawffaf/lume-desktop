@@ -522,12 +522,18 @@ struct IslandNotificationReceiver::Impl : std::enable_shared_from_this<Impl> {
                     }
                 }
             }
-            // Shell notifications are event driven. The five-second QQ sync
-            // repairs a missed change event and rechecks permission revocation.
-            DWORD waitMilliseconds = 500;
-            if (current.qq && apartment) {
-                const auto now = GetTickCount64();
-                waitMilliseconds = nextRead > now ? static_cast<DWORD>(std::min<ULONGLONG>(500, nextRead - now)) : 0;
+            // Shell notifications are event driven and Wake() posts a message.
+            // Sleep until the work that actually exists: the five-second QQ
+            // sync that repairs missed change events, or the retry of a failed
+            // attention window. A fixed 500 ms tick kept the thread waking all
+            // day with nothing to do.
+            const auto now = GetTickCount64();
+            DWORD waitMilliseconds = INFINITE;
+            if (current.qq && apartment)
+                waitMilliseconds = nextRead > now ? static_cast<DWORD>(nextRead - now) : 0;
+            if (attentionWanted && !attentionWindow) {
+                const auto retry = nextAttentionAttempt > now ? static_cast<DWORD>(nextAttentionAttempt - now) : 0;
+                waitMilliseconds = std::min(waitMilliseconds, retry);
             }
             MsgWaitForMultipleObjectsEx(0, nullptr, waitMilliseconds, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {

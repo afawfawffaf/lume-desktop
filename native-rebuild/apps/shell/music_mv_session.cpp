@@ -574,6 +574,10 @@ void MusicMvSession::SetEnabled(bool enabled) {
         impl_->state.pinKind.clear();
         impl_->state.pinQuery.clear();
         if (!enabled) {
+            // Invalidate both a queued request and one already resolving: a
+            // disabled MV must not register a late lease or publish a ready URL.
+            ++impl_->generation;
+            impl_->pending.reset();
             impl_->state.active = false;
             impl_->state.url.clear();
             impl_->state.status = "idle";
@@ -590,6 +594,7 @@ void MusicMvSession::SetEnabled(bool enabled) {
             }
         }
     }
+    if (!enabled) impl_->condition.notify_all();  // cancel a throttle-delayed resolve
     // 重新开启后由下一次 Update() 决定：有手选记录就用手选，否则自动匹配。
 }
 

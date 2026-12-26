@@ -143,6 +143,7 @@ struct DockSession::Impl {
     dock::TextKey pathKey = dock_sources::PathKey, searchKey = dock_sources::SearchKey;
     dock::Preferences prefs;
     std::vector<std::string> targets;
+    ULONGLONG targetsResolvedAt = 0;
     std::vector<dock::Item> items;
     std::string load = "fresh", error;
     std::string lumePath;
@@ -170,7 +171,10 @@ struct DockSession::Impl {
         using M = lume::platform::windows::ControlCenterWindow::Material;
         return prefs.transparent ? M::None : prefs.frosted ? M::Frosted : M::Liquid;
     }
-    OrganizerIconCache icons;
+    // Keep recently completed Launchpad icons in the bounded cache. The
+    // launchpad's warm window closes after 5 s, but the icons do not change;
+    // dropping them meant every hover ran Shell extraction again.
+    OrganizerIconCache icons{OrganizerIconCache::Loader{}, true};
     std::shared_ptr<std::atomic_bool> iconNotificationPending=std::make_shared<std::atomic_bool>(false);
     DockWindow dock;
     LaunchpadWindow launchpad;
@@ -499,6 +503,7 @@ struct DockSession::Impl {
             OutputDebugStringW(L"Lume Dock icon cache update rejected\n");
     }
     void ResolveTargets() {
+        targetsResolvedAt = GetTickCount64();
         targets.clear();
         if (!prefs.enabled) return;
         for (const auto& path : prefs.pinned) targets.push_back(dock_sources::ShortcutTarget(path));
@@ -515,7 +520,10 @@ struct DockSession::Impl {
         if (!ready) return;
         // Store apps move to a new versioned directory when they update.
         // Re-resolve pins so an update does not leave icons or launches stale.
-        ResolveTargets();
+        // Shortcut resolution is COM + disk I/O, so the periodic poll only
+        // revisits it once a minute (and forced refreshes still update it now).
+        const auto now = GetTickCount64();
+        if (force || !targetsResolvedAt || now - targetsResolvedAt >= 60000) ResolveTargets();
         // The periodic poll also tracks monitor changes for the edge summon.
         summonScreens = MonitorBounds();
         auto running = dock_sources::RunningApps();

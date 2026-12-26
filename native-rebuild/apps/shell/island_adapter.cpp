@@ -97,6 +97,22 @@ dynamic_island::Weather IslandWeather(const platform::windows::WeatherReading& r
         projected.code=hour.weatherCode;
         projected.isDay=hour.isDay.value_or(hour.time.size()>=13&&hour.time.substr(11,2)>="06"&&hour.time.substr(11,2)<"18");
     }
+    // MET's first hour is validAt itself. The QWeather page starts its
+    // hourly list at the next full hour (+08:00, no daylight saving). Record
+    // that distance so the alert scheduler skips the same number of hours for
+    // both providers instead of assuming hourly[0] is the current hour.
+    if(snapshot.source==weather::Source::Qweather&&!snapshot.hourly.empty()){
+        const auto& time=snapshot.hourly.front().time;
+        if(time.size()==16&&time[10]=='T'&&time[13]==':'&&time[14]=='0'&&time[15]=='0'&&
+           time[11]>='0'&&time[11]<='9'&&time[12]>='0'&&time[12]<='9'){
+            const int hour=(time[11]-'0')*10+(time[12]-'0');
+            constexpr std::int64_t zoneOffsetMs=8*3600000;
+            const auto localHour=((snapshot.validAt+zoneOffsetMs)/weather::Hour+24)%24;
+            const auto deltaHours=(hour-static_cast<int>(localHour)+24)%24;
+            const auto lead=deltaHours*weather::Hour-(snapshot.validAt%weather::Hour);
+            if(hour<24&&lead>=-weather::Hour&&lead<=weather::Hour)next.hourlyLeadMs=lead;
+        }
+    }
     return next;
 }
 

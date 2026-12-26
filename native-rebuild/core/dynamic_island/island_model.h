@@ -54,6 +54,11 @@ struct Weather {
     std::wstring sunrise,sunset;
     std::array<Hour,6> hourly{};
     std::size_t hours = 0;
+    // Offset from the snapshot's freshness anchor (validAt) to hourly[0].
+    // MET's first hour is validAt itself; QWeather starts at the next full
+    // hour, so alert scheduling cannot assume both arrays begin at the same
+    // point.
+    std::int64_t hourlyLeadMs = 0;
 };
 class Model final {
 public:
