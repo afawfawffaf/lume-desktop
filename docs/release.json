@@ -1,18 +1,18 @@
 {
-    "tag":  "v1.1.6",
-    "name":  "Lume 1.1.6 Windows x64",
-    "releaseUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.1.6",
-    "runtime":  "mpv",
-    "asset":  {
-                  "name":  "LumeSetup-1.1.6-fixed.exe",
-                  "size":  74297678,
-                  "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/LumeSetup-1.1.6-fixed.exe",
-                  "sha256":  "293ae1d2a7939d1ade5af900b377eec3b84ec8c454deb0d1bb4a5c3e4c122416"
-              },
-    "portable":  {
-                     "name":  "Lume-Complete-x64-1.1.6-fixed.zip",
-                     "size":  113057584,
-                     "downloadUrl":  "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.6/Lume-Complete-x64-1.1.6-fixed.zip",
-                     "sha256":  "a8ec40c014141a0b4ac236559bdd10faaf865b8ecd1f728e15c0cc2bddc9bc2c"
-                 }
+  "tag": "v1.1.8",
+  "name": "Lume 1.1.8 Windows x64",
+  "releaseUrl": "https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.1.8",
+  "runtime": "mpv",
+  "asset": {
+    "name": "LumeSetup-1.1.8.exe",
+    "size": 131143068,
+    "downloadUrl": "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.8/LumeSetup-1.1.8.exe",
+    "sha256": "9c1765f4b8a1d46e2f02f2a3bf5a1843d955c1deb61c55b3eec5e995872b53f1"
+  },
+  "portable": {
+    "name": "Lume-Complete-x64-1.1.8.zip",
+    "size": 201933309,
+    "downloadUrl": "https://github.com/afawfawffaf/lume-desktop/releases/download/v1.1.8/Lume-Complete-x64-1.1.8.zip",
+    "sha256": "2895565e9d3dd58e58f6d7e5c8338b43bc8b1aea201ab7d71a1a11f89d8c9476"
+  }
 }
