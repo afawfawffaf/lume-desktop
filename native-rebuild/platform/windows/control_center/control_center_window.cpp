@@ -76,8 +76,10 @@ struct Worker {
     std::string joinStatus;  // started | needs-password | unsupported | failed | connected
     ULONGLONG joinDeadline = 0;
     ULONGLONG scanUntil = 0;
+    std::string accentColor;  // UISettings construction is cached for a while
+    ULONGLONG accentAt = 0;
     std::string Execute(cc::PanelWorker::Generation current,const cc::PanelWorker::Job& job) {
-            if(generation!=current){generation=current;display.clear();view.clear();joining.clear();joinStatus.clear();joinDeadline=0;scanUntil=0;}
+            if(generation!=current){generation=current;display.clear();view.clear();joining.clear();joinStatus.clear();joinDeadline=0;scanUntil=0;cc::InvalidateSoundDetailsCache();}
             bool full = false;
             const auto& v = job.value;
             if (job.key == "refresh") full = v.is_boolean() && v.get<bool>();
@@ -102,6 +104,7 @@ struct Worker {
                 view = v.get<std::string>();
                 if (view != "wifi" && view != "bluetooth" && view != "sound") view.clear();
                 if (view == "wifi") { cc::ScanNetworks(); scanUntil = GetTickCount64() + 6000; }
+                if (view == "sound") cc::InvalidateSoundDetailsCache();
             }
             else if (job.key == "scan") { cc::ScanNetworks(); scanUntil = GetTickCount64() + 6000; }
             else if (job.key == "disconnect") cc::Disconnect();
@@ -116,17 +119,23 @@ struct Worker {
                 joinDeadline = GetTickCount64() + 15000;
             }
             else return {};
-            // Skip the read while more changes for the panel are queued.
-            if(const auto active=queue.lock();active&&active->PendingActions(current))return {};
+            // Skip an ordinary read while more changes for the panel are queued.
+            // A full refresh is the only job that resynchronizes display
+            // brightness, so let that one read even when work is waiting.
+            if(!full){if(const auto active=queue.lock();active&&active->PendingActions(current))return {};}
             // Radio changes invalidate the cached slow fields; volume, slider
             // and page actions only need the cheap half of the snapshot.
             const bool slowAction = job.key == "wifi" || job.key == "bluetooth" || job.key == "airplane" || job.key == "hotspot";
             const auto state = cc::Read(display, full, job.key == "refresh" || !slowAction);
             display = state.display;
             auto encoded = Encode(state);
-            char accent[8]{};
-            std::snprintf(accent, sizeof(accent), "#%06x", static_cast<unsigned>(cc::AccentColor() & 0xffffff));
-            encoded["accent"] = accent;
+            const auto now = GetTickCount64();
+            if (accentColor.empty() || now - accentAt >= 30000) {
+                char accent[8]{};
+                std::snprintf(accent, sizeof(accent), "#%06x", static_cast<unsigned>(cc::AccentColor() & 0xffffff));
+                accentColor = accent;accentAt = now;
+            }
+            encoded["accent"] = accentColor;
             if (joinStatus == "started") {
                 if (cc::ConnectedTo(joining)) joinStatus = "connected";
                 else if (GetTickCount64() > joinDeadline) { cc::ForgetCreatedProfile(joining);joinStatus = "failed"; }
@@ -246,7 +255,10 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void ReadState(){
         BindWorker();const auto now=GetTickCount64();const bool full=!lastFullRead||now-lastFullRead>=60000;
-        if(full)lastFullRead=now;worker->Push(workerGeneration,{"refresh",full});
+        // If the queue could not accept the full poll, retry on the next tick
+        // instead of counting it as refreshed for another minute.
+        const bool queued=worker->Push(workerGeneration,{"refresh",full});
+        if(full)lastFullRead=queued?now:0;
     }
     bool Prewarm(){if(!window||closing)return false;if(!haveState&&!workerGeneration)ReadState();return true;}
     void Dismiss(){POINT point{};lastDismiss=GetCursorPos(&point)&&PtInRect(&anchor,point)?GetTickCount64():0;Close();}
@@ -316,6 +328,14 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto now=GetTickCount64();
         for(auto it=pending.begin();it!=pending.end();)it=now>it->second.until?pending.erase(it):std::next(it);
     }
+    // Stable identity for keyboard focus across live state updates. List rows
+    // reorder as signal changes, so an index alone would move focus to another
+    // network's button; value-changing controls (sliders, toggles) match by key.
+    std::string FocusKey(const HitTarget& hit)const{
+        if(hit.key=="network"||hit.key=="disconnect") return hit.key+"\n"+hit.value.value("ssid",std::string{});
+        if(hit.key=="page"||hit.key=="settings"||hit.key=="output"||hit.key=="display"||hit.key=="picker") return hit.key+"\n"+hit.value.dump();
+        return hit.key;
+    }
     void Hit(WidgetRect rect,std::string key,Json value={},bool enabled=true){hits.push_back({rect,std::move(key),std::move(value),enabled});}
     void Text(const std::wstring& text,WidgetRect rect,float size=13,float alpha=1,bool bold=false,WidgetTextAlign align=WidgetTextAlign::Left){
         auto display=text;
@@ -382,7 +402,10 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void Main(){
         Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);Glyph("settings",329,22);Hit({322,16,34,32},"settings","home");
-        const auto wifi=Group("wifi");Panel({115,17,145,30},15,.08f);Text(state.value("ethernet",false)?T(L"以太网",L"Ethernet"):Wide(wifi.value("ssid",std::string{})),{124,16,127,32},12,.8f);
+        const auto wifi=Group("wifi");Panel({115,17,145,30},15,.08f);
+        auto network=state.value("ethernet",false)?T(L"以太网",L"Ethernet"):Wide(wifi.value("ssid",std::string{}));
+        if(network.empty()&&fresh)network=T(L"未连接",L"Not connected");
+        Text(network,{124,16,127,32},12,.8f);
         const auto battery=Group("battery");if(battery.value("available",false))Text(std::to_wstring(battery.value("percent",0))+L"%",{269,16,50,32},12,.75f);
         const auto sub=[&](const char* key){return !Available(key)?T(L"不可用",L"Unavailable"):On(key)?T(L"已开启",L"On"):T(L"已关闭",L"Off");};
         const bool portal=On("wifi")&&state.value("captivePortal",false);
@@ -528,7 +551,12 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         RECT client{};GetClientRect(window,&client);const float width=client.right*96.f/Dpi(),height=client.bottom*96.f/Dpi();
         if(!canvas->Begin(width,height,Dpi()))return false;
         canvas->Rounded({0,0,width,height},kCornerRadius,UseGlass()?0x000000:0x1e1e22,UseGlass()?.004f:1.f);
+        const std::string focused=keyboardFocus&&focus>=0&&static_cast<std::size_t>(focus)<hits.size()?FocusKey(hits[static_cast<std::size_t>(focus)]):std::string();
         hits.clear();if(page.empty())Main();else Details();
+        if(!focused.empty()){
+            focus=-1;
+            for(std::size_t i=0;i<hits.size();++i)if(hits[i].enabled&&FocusKey(hits[i])==focused){focus=static_cast<int>(i);break;}
+        }
         SyncHover();  // layout and list order are final now; follow the stationary cursor
         if(keyboardFocus&&focus>=0&&static_cast<std::size_t>(focus)<hits.size()){const auto r=hits[static_cast<std::size_t>(focus)].rect;canvas->Line(r.x+7,r.y+r.height-3,r.x+r.width-7,r.y+r.height-3,0xffffff,.9f,2);}
         if(hover>=0&&static_cast<std::size_t>(hover)<hits.size()&&hits[static_cast<std::size_t>(hover)].enabled){
@@ -749,7 +777,10 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             else if(wp==kMaterialStartTimer&&self->shown)self->CheckMaterial(true);return 0;
         case LumeMaterialStatusChangedMessage:self->CheckMaterial();return 0;
         case kState:if(self->workerGeneration&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration){const auto value=Json::parse(self->worker->Take(self->workerGeneration),nullptr,false);if(value.is_object()){const bool same=value==self->state;self->state=value;self->fresh=self->haveState=true;if(!same)self->SyncHover();self->PrunePending();if(self->shown&&(!same||!self->pending.empty()))self->Render();}if(!self->shown)self->worker->Unbind(std::exchange(self->workerGeneration,0));}return 0;
-        case WM_DPICHANGED:self->Place();self->Render();return 0;
+        case WM_DPICHANGED:
+            // Corner hit-testing uses physical pixels; update it for the new DPI.
+            ConfigureRoundedWindow(hwnd,kCornerRadius*static_cast<float>(HIWORD(wp))/96.f,true);
+            self->Place();self->Render();return 0;
         case WM_CLOSE:self->Close();return 0;
         case WM_DESTROY:if(self->window==hwnd){self->Close();self->window=nullptr;self->closing=true;SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);}return 0;
         default:return DefWindowProcW(hwnd,message,wp,lp);

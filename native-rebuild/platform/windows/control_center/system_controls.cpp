@@ -218,6 +218,22 @@ std::wstring SpatialFormat(const std::wstring& output) {
         return L"on";
     } catch (const winrt::hresult_error&) { return {}; }
 }
+// The sound page is polled every couple of seconds. Spatial audio settings
+// only change from Windows Settings (which the panel hands off to and closes),
+// so keep the WinRT lookup for a short while and revalidate per output device.
+std::mutex spatialMutex;
+std::wstring spatialDevice, spatialFormat;
+ULONGLONG spatialAt = 0;
+std::wstring CachedSpatialFormat(const std::wstring& output) {
+    std::lock_guard lock(spatialMutex);
+    const auto now = GetTickCount64();
+    if (spatialDevice != output || now < spatialAt || now - spatialAt >= 30000) {
+        spatialDevice = output;
+        spatialFormat = SpatialFormat(output);
+        spatialAt = now;
+    }
+    return spatialFormat;
+}
 
 std::wstring SessionName(IAudioSessionControl2* session) {
     wchar_t* text = nullptr;
@@ -233,6 +249,24 @@ std::wstring SessionName(IAudioSessionControl2* session) {
         const auto file = wcsrchr(path, L'\\');
         name = file ? file + 1 : path;
         if (name.size() > 4 && !_wcsicmp(name.c_str() + name.size() - 4, L".exe")) name.resize(name.size() - 4);
+    }
+    return name;
+}
+// A session keeps its instance identifier for its lifetime. Resolving the
+// executable name opens a process and reads its image path, so do that once per
+// session instead of on every poll. Misses stay uncached so they can recover.
+std::wstring CachedSessionName(IAudioSessionControl2* session, const std::wstring& id) {
+    static std::mutex mutex;
+    static std::map<std::wstring, std::wstring> names;
+    {
+        std::lock_guard lock(mutex);
+        if (const auto found = names.find(id); found != names.end()) return found->second;
+    }
+    auto name = SessionName(session);
+    if (!name.empty()) {
+        std::lock_guard lock(mutex);
+        if (names.size() >= 256) names.clear();
+        names[id] = name;
     }
     return name;
 }
@@ -532,6 +566,11 @@ void CALLBACK OverflowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object
 }
 }  // namespace
 
+void InvalidateSoundDetailsCache() {
+    std::lock_guard lock(spatialMutex);
+    spatialDevice.clear();spatialFormat.clear();spatialAt = 0;
+}
+
 State Read(const std::wstring& display, bool readBrightness, bool allowCached) {
     // Slow fields change rarely. Re-enumerating WinRT radios, adapters,
     // tethering and every audio endpoint every 2 s kept the worker busy;
@@ -671,13 +710,13 @@ bool SetOutput(const std::wstring& id) {
 SoundDetails ReadSoundDetails(const std::wstring& output) {
     SoundDetails result;
     if (output.empty()) return result;
-    result.spatial = SpatialFormat(output);
+    result.spatial = CachedSpatialFormat(output);
     VisitSessions(output, [&](const auto& id, IAudioSessionControl2* session, ISimpleAudioVolume* volume) {
         float level = 0;
         BOOL muted = FALSE;
         if (SUCCEEDED(volume->GetMasterVolume(&level)) && SUCCEEDED(volume->GetMute(&muted))) {
             const bool system = session->IsSystemSoundsSession() == S_OK;
-            result.sessions.push_back({id, system ? L"" : SessionName(session),
+            result.sessions.push_back({id, system ? L"" : CachedSessionName(session, id),
                 static_cast<int>(std::lround(level * 100)), muted != FALSE, system});
         }
         return false;

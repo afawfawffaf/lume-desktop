@@ -58,6 +58,8 @@ bool SetVolume(int percent);
 bool SetMute(bool muted);
 bool SetOutput(const std::wstring& id);
 SoundDetails ReadSoundDetails(const std::wstring& output);
+// Drops the cached spatial-audio lookup (panel reopened or sound page entered).
+void InvalidateSoundDetailsCache();
 bool SetSessionVolume(const std::wstring& id, int percent);
 bool SetSessionMute(const std::wstring& id, bool muted);
 bool SetBrightness(const std::wstring& display, int percent);
