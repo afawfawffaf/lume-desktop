@@ -25,8 +25,8 @@ namespace cc = control_center;
 namespace {
 using Json = nlohmann::json;
 constexpr wchar_t kClass[]=L"LumeControlCenter", kPasswordClass[]=L"LumeControlCenterPassword";
-constexpr UINT kState=WM_APP+0x6f6, kAction=WM_APP+0x6f8,kDismiss=WM_APP+0x6f9;
-constexpr UINT_PTR kRefreshTimer=1,kContactTimer=2,kMaterialStartTimer=3;
+constexpr UINT kState=WM_APP+0x6f6, kAction=WM_APP+0x6f8,kDismiss=WM_APP+0x6f9,kContact=WM_APP+0x6fa;
+constexpr UINT_PTR kRefreshTimer=1,kMaterialStartTimer=2;
 constexpr int kWidth=372,kGap=12;
 constexpr float kCornerRadius=22.f;
 std::atomic<bool> english{false};
@@ -75,8 +75,9 @@ struct Worker {
     std::wstring joining;
     std::string joinStatus;  // started | needs-password | unsupported | failed | connected
     ULONGLONG joinDeadline = 0;
+    ULONGLONG scanUntil = 0;
     std::string Execute(cc::PanelWorker::Generation current,const cc::PanelWorker::Job& job) {
-            if(generation!=current){generation=current;display.clear();view.clear();joining.clear();joinStatus.clear();joinDeadline=0;}
+            if(generation!=current){generation=current;display.clear();view.clear();joining.clear();joinStatus.clear();joinDeadline=0;scanUntil=0;}
             bool full = false;
             const auto& v = job.value;
             if (job.key == "refresh") full = v.is_boolean() && v.get<bool>();
@@ -94,9 +95,9 @@ struct Worker {
             else if (job.key == "view" && v.is_string()) {
                 view = v.get<std::string>();
                 if (view != "wifi" && view != "bluetooth" && view != "sound") view.clear();
-                if (view == "wifi") cc::ScanNetworks();
+                if (view == "wifi") { cc::ScanNetworks(); scanUntil = GetTickCount64() + 6000; }
             }
-            else if (job.key == "scan") cc::ScanNetworks();
+            else if (job.key == "scan") { cc::ScanNetworks(); scanUntil = GetTickCount64() + 6000; }
             else if (job.key == "disconnect") cc::Disconnect();
             else if (job.key == "connect" && v.is_object() && v.contains("ssid") && v["ssid"].is_string()) {
                 if (!joining.empty() && joinStatus == "started" && joining != Wide(v["ssid"].get<std::string>())) cc::ForgetCreatedProfile(joining);
@@ -111,7 +112,10 @@ struct Worker {
             else return {};
             // Skip the read while more changes for the panel are queued.
             if(const auto active=queue.lock();active&&active->PendingActions(current))return {};
-            const auto state = cc::Read(display, full);
+            // Radio changes invalidate the cached slow fields; volume, slider
+            // and page actions only need the cheap half of the snapshot.
+            const bool slowAction = job.key == "wifi" || job.key == "bluetooth" || job.key == "airplane" || job.key == "hotspot";
+            const auto state = cc::Read(display, full, job.key == "refresh" || !slowAction);
             display = state.display;
             auto encoded = Encode(state);
             char accent[8]{};
@@ -135,6 +139,7 @@ struct Worker {
                 for (const auto& n : cc::Networks())
                     rows.push_back({{"ssid", Utf8(n.ssid)}, {"signal", n.signal}, {"secured", n.secured}, {"connected", n.connected}, {"known", n.known}});
                 encoded["networks"] = rows;
+                encoded["scanning"] = GetTickCount64() < scanUntil;
             } else if (view == "bluetooth") {
                 auto rows = nlohmann::json::array();
                 for (const auto& d : cc::PairedDevices()) rows.push_back({{"name", Utf8(d.name)}, {"connected", d.connected}});
@@ -173,7 +178,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     RECT anchor{};
     Material look=Material::Liquid;
     bool closing=false,shown=false,fresh=false,haveState=false,en=false,solidFallback=false,keyboardFocus=false;
-    int heightDip=432,pressed=-1,focus=-1,scroll=0,pickerScroll=0;
+    int heightDip=432,pressed=-1,focus=-1,hover=-1,scroll=0,pickerScroll=0;
     std::string page,picker,dragging,passwordSsid;
     ULONGLONG lastFullRead=0;
     float opacity=1;
@@ -186,18 +191,29 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         std::atomic<cc::PanelWorker::Generation> generation{0};
         std::atomic<DWORD> thread{0};
         std::atomic<bool> stopped{false};
+        ULONGLONG lastMove=0;  // low-level hook thread only
     };
     std::shared_ptr<OutsideState> outside;
     inline static thread_local OutsideState* hookState=nullptr;
 
     static bool Contains(HWND window,POINT point){RECT bounds{};return window&&IsWindowVisible(window)&&GetWindowRect(window,&bounds)&&PtInRect(&bounds,point);}
     static LRESULT CALLBACK OutsideMouse(int code,WPARAM message,LPARAM data){
-        if(code>=0&&(message==WM_LBUTTONDOWN||message==WM_RBUTTONDOWN||message==WM_MBUTTONDOWN||message==WM_XBUTTONDOWN)){
-            const auto point=reinterpret_cast<const MSLLHOOKSTRUCT*>(data)->pt;
+        if(code>=0){
             if(const auto state=hookState;state&&!state->stopped.load()){
-                const auto window=state->window.load();
-                if(window&&!Contains(window,point)&&!Contains(state->password.load(),point))
-                    PostMessageW(window,kDismiss,static_cast<WPARAM>(state->generation.load()),0);
+                const auto point=reinterpret_cast<const MSLLHOOKSTRUCT*>(data)->pt;
+                if(message==WM_MOUSEMOVE){
+                    // Feed the material contact point from the hook instead of
+                    // a 33 ms polling timer; at most ~60 updates per second.
+                    const auto now=GetTickCount64();
+                    if(now-state->lastMove>=16){
+                        state->lastMove=now;
+                        if(const auto window=state->window.load())PostMessageW(window,kContact,0,0);
+                    }
+                }else if(message==WM_LBUTTONDOWN||message==WM_RBUTTONDOWN||message==WM_MBUTTONDOWN||message==WM_XBUTTONDOWN){
+                    const auto window=state->window.load();
+                    if(window&&!Contains(window,point)&&!Contains(state->password.load(),point))
+                        PostMessageW(window,kDismiss,static_cast<WPARAM>(state->generation.load()),0);
+                }
             }
         }
         return CallNextHookEx(nullptr,code,message,data);
@@ -223,7 +239,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(!workerGeneration)workerGeneration=worker->Bind([weak=weak_from_this()](auto generation){const auto self=weak.lock();return self&&self->window&&!self->closing&&PostMessageW(self->window,kState,static_cast<WPARAM>(generation),0)!=FALSE;});
     }
     void ReadState(){
-        BindWorker();const auto now=GetTickCount64();const bool full=!lastFullRead||now-lastFullRead>=30000;
+        BindWorker();const auto now=GetTickCount64();const bool full=!lastFullRead||now-lastFullRead>=60000;
         if(full)lastFullRead=now;worker->Push(workerGeneration,{"refresh",full});
     }
     bool Prewarm(){if(!window||closing)return false;if(!haveState&&!workerGeneration)ReadState();return true;}
@@ -466,7 +482,9 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         }
         const int total=static_cast<int>(rows.size()),visible=portal?3:4;scroll=std::clamp(scroll,0,std::max(0,total-visible));
         if(!on){Text(wifi?T(L"Wi-Fi 已关闭",L"Wi-Fi is off"):T(L"蓝牙已关闭",L"Bluetooth is off"),{16,130,340,80},13,.65f,false,WidgetTextAlign::Center);return;}
-        if(rows.empty()){Text(wifi?T(L"附近没有找到网络",L"No networks found nearby"):T(L"没有已配对的设备",L"No paired devices"),{16,130,340,80},13,.65f,false,WidgetTextAlign::Center);return;}
+        if(rows.empty()){
+            const bool scanning=wifi&&state.value("scanning",false);
+            Text(scanning?T(L"正在搜索网络…",L"Looking for networks…"):wifi?T(L"附近没有找到网络",L"No networks found nearby"):T(L"没有已配对的设备",L"No paired devices"),{16,130,340,80},13,.65f,false,WidgetTextAlign::Center);return;}
         for(int i=0;i<visible&&i+scroll<total;++i){const auto& row=rows[static_cast<std::size_t>(i+scroll)];const float y=top+i*65.f;
             const bool connected=row.value("connected",false);Panel({16,y,340,57},14,connected?.12f:.06f);
             const int signal=row.value("signal",0);Glyph(wifi?"wifi":"bluetooth",28,y+18,1,signal>=75?4:signal>=50?3:signal>=25?2:1);const auto name=row.value(wifi?"ssid":"name",std::string{});
@@ -477,6 +495,11 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             Text(subtitle,{62,y+31,202,19},11.5f,.65f);
             if(wifi)Button({270,y+12,76,34},connected?T(L"断开",L"Disconnect"):T(L"连接",L"Connect"),connected?"disconnect":"network",row,Available("wifi"));
         }
+        if(total>visible){
+            const float track=visible*65.f-8.f;
+            const float thumb=std::max(24.f,track*visible/total);
+            canvas->Rounded({361,top+(track-thumb)*scroll/(total-visible),3,thumb},1.5f,0xffffff,.56f);
+        }
     }
     bool Render(){
         if(!window||closing||!shown||!canvas)return false;
@@ -485,6 +508,10 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         canvas->Rounded({0,0,width,height},kCornerRadius,UseGlass()?0x000000:0x1e1e22,UseGlass()?.004f:1.f);
         hits.clear();if(page.empty())Main();else Details();
         if(keyboardFocus&&focus>=0&&static_cast<std::size_t>(focus)<hits.size()){const auto r=hits[static_cast<std::size_t>(focus)].rect;canvas->Line(r.x+7,r.y+r.height-3,r.x+r.width-7,r.y+r.height-3,0xffffff,.9f,2);}
+        if(hover>=0&&static_cast<std::size_t>(hover)<hits.size()&&hits[static_cast<std::size_t>(hover)].enabled){
+            const auto r=hits[static_cast<std::size_t>(hover)].rect;
+            canvas->Rounded(r,10.f,0xffffff,.085f);
+        }
         if(!canvas->Finish(lastFrame))return false;
         if(UseGlass()){
             // The material presents glass and controls in the same frame. The
@@ -503,7 +530,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         return surface.Present(window,lastFrame,nullptr,static_cast<BYTE>(std::clamp(opacity,0.f,1.f)*255));
     }
     bool Fallback(){
-        if(!UseGlass())return false;solidFallback=true;KillTimer(window,kMaterialStartTimer);KillTimer(window,kContactTimer);material.Detach();
+        if(!UseGlass())return false;solidFallback=true;KillTimer(window,kMaterialStartTimer);material.Detach();
         return Render();
     }
     void CheckMaterial(bool expired=false){
@@ -569,6 +596,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void Activate(const HitTarget& hit){
         if(!hit.enabled||!shown)return;
+        hover=-1;
         const auto& key=hit.key;
         if(key=="page"){page=hit.value.get<std::string>();picker.clear();scroll=0;focus=-1;Push("view",page);}
         else if(key=="back"){page.clear();picker.clear();scroll=0;focus=-1;Push("view","");}
@@ -601,9 +629,9 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     }
     void Close(){
         if(!window||closing)return;shown=false;StopWatchingOutside();ShowWindow(window,SW_HIDE);
-        ClosePassword();KillTimer(window,kRefreshTimer);KillTimer(window,kContactTimer);KillTimer(window,kMaterialStartTimer);
+        ClosePassword();KillTimer(window,kRefreshTimer);KillTimer(window,kMaterialStartTimer);
         if(workerGeneration)worker->Unbind(std::exchange(workerGeneration,0));
-        if(GetCapture()==window)ReleaseCapture();dragging.clear();pressedTarget.reset();
+        if(GetCapture()==window)ReleaseCapture();dragging.clear();pressedTarget.reset();hover=-1;
         material.Detach();canvas.reset();surface.Release();lastFrame={};inputMaskReady=false;hits.clear();pending.clear();fresh=haveState;
     }
     bool Show(){
@@ -612,7 +640,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         if(!Render()){Close();return false;}
         const auto target=window;ShowWindow(target,SW_SHOW);if(closing||!IsWindow(target))return false;SetForegroundWindow(target);
         if(!shown)return true;WatchOutside();ReadState();SetTimer(target,kRefreshTimer,2000,nullptr);
-        if(UseGlass()){SetTimer(target,kContactTimer,33,nullptr);if(!SetTimer(target,kMaterialStartTimer,1200,nullptr))Fallback();else CheckMaterial();}
+        if(UseGlass()){if(!SetTimer(target,kMaterialStartTimer,1200,nullptr))Fallback();else CheckMaterial();}
         return true;
     }
     void Destroy(){
@@ -630,8 +658,26 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         case WM_ERASEBKGND:return 1;
         case WM_PRINTCLIENT:if(!self->lastFrame.pixels.empty()){const auto& frame=self->lastFrame;BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=static_cast<LONG>(frame.width);info.bmiHeader.biHeight=-static_cast<LONG>(frame.height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;SetDIBitsToDevice(reinterpret_cast<HDC>(wp),0,0,frame.width,frame.height,0,0,0,frame.height,frame.pixels.data(),&info,DIB_RGB_COLORS);}return 0;
         case WM_LBUTTONDOWN:{const auto p=point();self->pressed=self->HitAt(static_cast<float>(p.x),static_cast<float>(p.y));self->keyboardFocus=false;self->focus=self->pressed;
+            if(self->pressed<0&&!self->picker.empty()){self->picker.clear();self->Render();}
             self->pressedTarget.reset();if(self->pressed>=0){const auto hit=self->hits[static_cast<std::size_t>(self->pressed)];self->pressedTarget=hit;if(hit.enabled&&hit.key.rfind("slider:",0)==0){self->dragging=hit.key.substr(7);SetCapture(hwnd);self->SetSlider(self->dragging,static_cast<float>(p.x));}}return 0;}
-        case WM_MOUSEMOVE:if(!self->dragging.empty()){self->SetSlider(self->dragging,static_cast<float>(point().x));}return 0;
+        case WM_MOUSEMOVE:{
+            const auto p=point();
+            if(!self->dragging.empty())self->SetSlider(self->dragging,static_cast<float>(p.x));
+            const int hit=self->HitAt(static_cast<float>(p.x),static_cast<float>(p.y));
+            const int next=hit>=0&&self->hits[static_cast<std::size_t>(hit)].enabled?hit:-1;
+            if(next!=self->hover){self->hover=next;self->Render();}
+            TRACKMOUSEEVENT track{sizeof(track)};track.dwFlags=TME_LEAVE;track.hwndTrack=hwnd;TrackMouseEvent(&track);
+            return 0;}
+        case WM_MOUSELEAVE:if(self->hover!=-1){self->hover=-1;self->Render();}return 0;
+        case WM_SETCURSOR:{
+            if(LOWORD(lp)==HTCLIENT){
+                POINT p{};if(GetCursorPos(&p)&&ScreenToClient(hwnd,&p)){
+                    const float scale=96.f/static_cast<float>(self->Dpi());
+                    const int hit=self->HitAt(p.x*scale,p.y*scale);
+                    if(hit>=0&&self->hits[static_cast<std::size_t>(hit)].enabled){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}
+                }
+            }
+            return DefWindowProcW(hwnd,message,wp,lp);}
         case WM_LBUTTONUP:{if(!self->dragging.empty()){self->SetSlider(self->dragging,static_cast<float>(point().x));self->dragging.clear();ReleaseCapture();self->pressed=-1;return 0;}
             const auto p=point();const auto hit=self->HitAt(static_cast<float>(p.x),static_cast<float>(p.y));const auto previous=std::exchange(self->pressed,-1);
             if(hit>=0&&hit==previous&&self->pressedTarget){const auto action=self->hits[static_cast<std::size_t>(hit)];if(action.key==self->pressedTarget->key&&action.value==self->pressedTarget->value)self->Activate(action);}self->pressedTarget.reset();return 0;}
@@ -654,12 +700,20 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             if(LOWORD(wp)==WA_INACTIVE&&self->shown&&(!self->passwordWindow||(lp&&reinterpret_cast<HWND>(lp)!=self->passwordWindow)))self->Dismiss();return 0;
         case WM_ACTIVATEAPP:if(!wp&&self->shown)self->Dismiss();return 0;
         case kDismiss:if(self->shown&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration)self->Dismiss();return 0;
+        case kContact:
+            if(self->shown&&self->UseGlass()){
+                POINT cursor{};
+                if(GetCursorPos(&cursor)&&(cursor.x!=self->cursor.x||cursor.y!=self->cursor.y)){
+                    self->cursor=cursor;
+                    if(!self->UpdateMaterial())self->Fallback();
+                }
+            }
+            return 0;
         case WM_TIMER:
             if(wp==kRefreshTimer&&self->shown)self->ReadState();
-            else if(wp==kContactTimer&&self->shown){POINT cursor{};GetCursorPos(&cursor);if(cursor.x!=self->cursor.x||cursor.y!=self->cursor.y){self->cursor=cursor;if(!self->UpdateMaterial())self->Fallback();}}
             else if(wp==kMaterialStartTimer&&self->shown)self->CheckMaterial(true);return 0;
         case LumeMaterialStatusChangedMessage:self->CheckMaterial();return 0;
-        case kState:if(self->workerGeneration&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration){const auto value=Json::parse(self->worker->Take(self->workerGeneration),nullptr,false);if(value.is_object()){self->state=value;self->fresh=self->haveState=true;if(self->shown)self->Render();}if(!self->shown)self->worker->Unbind(std::exchange(self->workerGeneration,0));}return 0;
+        case kState:if(self->workerGeneration&&static_cast<cc::PanelWorker::Generation>(wp)==self->workerGeneration){const auto value=Json::parse(self->worker->Take(self->workerGeneration),nullptr,false);if(value.is_object()){const bool same=value==self->state;self->state=value;self->fresh=self->haveState=true;if(!same)self->hover=-1;if(self->shown&&(!same||!self->pending.empty()))self->Render();}if(!self->shown)self->worker->Unbind(std::exchange(self->workerGeneration,0));}return 0;
         case WM_DPICHANGED:self->Place();self->Render();return 0;
         case WM_CLOSE:self->Close();return 0;
         case WM_DESTROY:if(self->window==hwnd){self->Close();self->window=nullptr;self->closing=true;SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);}return 0;

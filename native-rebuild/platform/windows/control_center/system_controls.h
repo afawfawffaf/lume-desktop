@@ -48,7 +48,9 @@ struct State {
 };
 // display: selected display (empty picks the first adjustable one).
 // readBrightness=false keeps the cached value (DDC/CI reads are slow).
-State Read(const std::wstring& display, bool readBrightness);
+// allowCached lets the 2 s panel poll reuse slow fields (radios, adapters,
+// tethering and the output list); actions pass false for a fresh snapshot.
+State Read(const std::wstring& display, bool readBrightness, bool allowCached = false);
 bool SetRadio(bool wifi, bool on);
 bool SetAirplane(bool on);
 bool SetHotspot(bool on);

@@ -179,6 +179,25 @@ void ReadAudio(State& state) {
         }
     }
 }
+// Cheap half of ReadAudio: default endpoint, volume and mute without opening
+// every render device's property store.
+void ReadAudioLevels(State& state) {
+    const auto devices = Devices();
+    if (!devices) { state.audioAvailable = false; return; }
+    com_ptr<IMMDevice> current;
+    if (SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender, eMultimedia, current.put())))
+        state.output = DeviceId(current.get());
+    const auto endpoint = Endpoint();
+    float level = 0;
+    BOOL muted = FALSE;
+    if (endpoint && SUCCEEDED(endpoint->GetMasterVolumeLevelScalar(&level)) && SUCCEEDED(endpoint->GetMute(&muted))) {
+        state.audioAvailable = true;
+        state.volume = static_cast<int>(std::lround(level * 100));
+        state.muted = muted != FALSE;
+    } else {
+        state.audioAvailable = false;
+    }
+}
 
 std::wstring SpatialFormat(const std::wstring& output) {
     namespace audio = winrt::Windows::Media::Audio;
@@ -513,31 +532,49 @@ void CALLBACK OverflowEvent(HWINEVENTHOOK, DWORD event, HWND window, LONG object
 }
 }  // namespace
 
-State Read(const std::wstring& display, bool readBrightness) {
+State Read(const std::wstring& display, bool readBrightness, bool allowCached) {
+    // Slow fields change rarely. Re-enumerating WinRT radios, adapters,
+    // tethering and every audio endpoint every 2 s kept the worker busy;
+    // reuse them for quick refreshes and re-read at most every 15 s.
+    static State slowState;
+    static ULONGLONG slowAt = 0;
+    static bool haveSlow = false;
+    const auto now = GetTickCount64();
+    const bool refreshSlow = !allowCached || !haveSlow || readBrightness || now - slowAt >= 15000;
     State state;
-    const auto radios = AllRadios();
-    for (const auto& radio : radios) {
-        const bool on = radio.State() == Radios::RadioState::On;
-        if (radio.Kind() == Radios::RadioKind::WiFi && !state.wifi.available) state.wifi = {true, on};
-        if (radio.Kind() == Radios::RadioKind::Bluetooth && !state.bluetooth.available) state.bluetooth = {true, on};
-        if (Wireless(radio.Kind())) {
-            state.airplaneAvailable = true;
-            if (on) state.airplaneOn = false;
+    if (refreshSlow) {
+        const auto radios = AllRadios();
+        for (const auto& radio : radios) {
+            const bool on = radio.State() == Radios::RadioState::On;
+            if (radio.Kind() == Radios::RadioKind::WiFi && !state.wifi.available) state.wifi = {true, on};
+            if (radio.Kind() == Radios::RadioKind::Bluetooth && !state.bluetooth.available) state.bluetooth = {true, on};
+            if (Wireless(radio.Kind())) {
+                state.airplaneAvailable = true;
+                if (on) state.airplaneOn = false;
+            }
         }
+        // Airplane is on only when every wireless radio is off.
+        if (state.airplaneAvailable) {
+            state.airplaneOn = true;
+            for (const auto& radio : radios)
+                if (Wireless(radio.Kind()) && radio.State() == Radios::RadioState::On) state.airplaneOn = false;
+        }
+        if (state.wifi.on) ReadWifi(state);
+        ReadAdapters(state);
+        if (const auto manager = Tethering(state.hotspotReason)) {
+            state.hotspotAvailable = true;
+            try { state.hotspotOn = manager->TetheringOperationalState() == Operators::TetheringOperationalState::On; } catch (...) { diag::Log("control-center", "caught: hotspot state read"); }
+        }
+        ReadAudio(state);
+        if (readBrightness) ReadBrightness();
+    } else {
+        state = slowState;
+        // Cheap values may change outside Lume: volume keys, Wi-Fi roaming.
+        state.ssid.clear();
+        state.signal = 0;
+        if (state.wifi.on) ReadWifi(state);
+        ReadAudioLevels(state);
     }
-    // Airplane is on only when every wireless radio is off.
-    if (state.airplaneAvailable) {
-        state.airplaneOn = true;
-        for (const auto& radio : radios)
-            if (Wireless(radio.Kind()) && radio.State() == Radios::RadioState::On) state.airplaneOn = false;
-    }
-    if (state.wifi.on) ReadWifi(state);
-    ReadAdapters(state);
-    if (const auto manager = Tethering(state.hotspotReason)) {
-        state.hotspotAvailable = true;
-        try { state.hotspotOn = manager->TetheringOperationalState() == Operators::TetheringOperationalState::On; } catch (...) { diag::Log("control-center", "caught: hotspot state read"); }
-    }
-    ReadAudio(state);
     // Campus, hotel and cafe Wi-Fi often report constrained Internet access
     // while Windows waits for the browser sign-in. Only a WLAN profile counts.
     try {
@@ -545,7 +582,7 @@ State Read(const std::wstring& display, bool readBrightness) {
         state.captivePortal = profile && profile.IsWlanConnectionProfile() &&
             profile.GetNetworkConnectivityLevel() == Connectivity::NetworkConnectivityLevel::ConstrainedInternetAccess;
     } catch (...) {}
-    if (readBrightness) ReadBrightness();
+    state.displays.clear();
     for (const auto& item : adjustable) state.displays.push_back({item.device, item.name});
     if (!adjustable.empty()) {
         const auto found = std::find_if(adjustable.begin(), adjustable.end(), [&](const auto& a) { return a.device == display; });
@@ -553,17 +590,26 @@ State Read(const std::wstring& display, bool readBrightness) {
         state.brightnessAvailable = true;
         state.display = chosen.device;
         state.brightness = chosen.level;
+    } else {
+        state.brightnessAvailable = false;
+        state.display.clear();
+        state.brightness = 0;
     }
     SYSTEM_POWER_STATUS power{};
     if (GetSystemPowerStatus(&power) && power.BatteryLifePercent != 255 && !(power.BatteryFlag & 128)) {
         state.batteryAvailable = true;
         state.battery = power.BatteryLifePercent;
         state.charging = (power.BatteryFlag & BATTERY_FLAG_CHARGING) || power.ACLineStatus == 1;
+    } else {
+        state.batteryAvailable = false;
+        state.battery = 0;
+        state.charging = false;
     }
     // Checked on every read and cheaply: the taskbar exists. Finding the
     // overflow button (UI Automation, slow, and not ready while Explorer
     // starts) waits for the click, so the row never appears late.
     state.trayAvailable = FindWindowW(L"Shell_TrayWnd", nullptr) != nullptr;
+    if (refreshSlow) { slowState = state; slowAt = now; haveSlow = true; }
     return state;
 }
 

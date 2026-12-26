@@ -41,7 +41,14 @@ public:
         if(job.key=="volume"||job.key=="brightness"||job.key.rfind("mix:",0)==0)
             jobs_.erase(std::remove_if(jobs_.begin(),jobs_.end(),[&](const Job& old){return old.key==job.key;}),jobs_.end());
         if(job.key=="refresh"&&std::any_of(jobs_.begin(),jobs_.end(),[&](const Job& old){return old.key==job.key&&old.value==job.value;}))return true;
-        if(jobs_.size()>=Capacity)return false;
+        if(jobs_.size()>=Capacity){
+            const bool coalesced=job.key=="volume"||job.key=="brightness"||job.key.rfind("mix:",0)==0||job.key=="refresh";
+            if(coalesced)return false;
+            // Never drop a discrete user action while a stale poll can go.
+            const auto stale=std::find_if(jobs_.begin(),jobs_.end(),[](const Job& old){return old.key=="refresh";});
+            if(stale==jobs_.end())return false;
+            jobs_.erase(stale);
+        }
         jobs_.push_back(std::move(job));StartLocked();wake_.notify_one();return true;
     }
     bool PendingActions(Generation generation) const {
