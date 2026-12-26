@@ -38,7 +38,7 @@ public:
     bool Push(Generation generation,Job job) {
         std::lock_guard lock(mutex_);
         if(generation!=generation_||!notify_)return false;
-        if(job.key=="volume"||job.key=="brightness"||job.key.rfind("mix:",0)==0)
+        if(job.key=="volume"||job.key=="brightness"||job.key.rfind("mix:",0)==0||job.key=="view"||job.key=="scan")
             jobs_.erase(std::remove_if(jobs_.begin(),jobs_.end(),[&](const Job& old){return old.key==job.key;}),jobs_.end());
         if(job.key=="refresh"&&std::any_of(jobs_.begin(),jobs_.end(),[&](const Job& old){return old.key==job.key&&old.value==job.value;}))return true;
         if(jobs_.size()>=Capacity){
@@ -53,7 +53,10 @@ public:
     }
     bool PendingActions(Generation generation) const {
         std::lock_guard lock(mutex_);
-        return generation!=generation_||!notify_||(!jobs_.empty()&&jobs_.front().key!="refresh");
+        // A queued poll will read the new state itself; including one that sits
+        // behind another action. Any queued job therefore makes a read now
+        // redundant, even when the front job is only a refresh.
+        return generation!=generation_||!notify_||!jobs_.empty();
     }
     std::string Take(Generation generation) {
         std::lock_guard lock(mutex_);
