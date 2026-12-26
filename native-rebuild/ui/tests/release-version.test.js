@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const version = '1.1.6';
-const numericVersion = '1,1,6,0';
+const version = '1.1.8';
+const numericVersion = '1,1,8,0';
 const read = relative => fs.readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 
 test('PowerShell scripts with non-ASCII content carry a UTF-8 BOM', () => {
@@ -33,7 +33,7 @@ test('PowerShell scripts with non-ASCII content carry a UTF-8 BOM', () => {
   assert.ok(scanned.length >= 5, `expected to scan the release/test scripts, found ${scanned.length}`);
 });
 
-test('build and update policy identify the 1.1.6 release', () => {
+test('build and update policy identify the 1.1.8 release', () => {
   assert.equal(read('CMakeLists.txt').match(/project\(LumeNativeRebuild VERSION ([\d.]+)/)?.[1], version);
   assert.equal(read('core/application_settings/application_settings.h').match(/CurrentVersion\[\] = "([\d.]+)"/)?.[1], version);
 });

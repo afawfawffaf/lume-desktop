@@ -5,7 +5,7 @@
 #error OutputDir must be supplied by package-original-pages.ps1
 #endif
 #ifndef OutputBaseFilename
-#define OutputBaseFilename "LumeSetup-1.1.6"
+#define OutputBaseFilename "LumeSetup-1.1.8"
 #endif
 #ifndef IconFile
 #error IconFile must be supplied by package-original-pages.ps1
@@ -38,11 +38,11 @@ SignToolRetryCount=1
 #endif
 AppId={{8B29B016-65A4-4F35-8F0A-F6D7B9C10101}
 AppName=Lume
-AppVersion=1.1.6
+AppVersion=1.1.8
 AppPublisher=Lume
-AppPublisherURL=https://lumedesktop.com/
-AppSupportURL=https://lumedesktop.com/
-AppUpdatesURL=https://lumedesktop.com/
+AppPublisherURL=https://github.com/afawfawffaf/lume-desktop
+AppSupportURL=https://github.com/afawfawffaf/lume-desktop/issues
+AppUpdatesURL=https://github.com/afawfawffaf/lume-desktop/releases
 DefaultDirName=D:\lume
 UsePreviousAppDir=yes
 UsePreviousTasks=yes
@@ -65,11 +65,11 @@ CloseApplications=no
 RestartApplications=no
 LanguageDetectionMethod=uilanguage
 ShowLanguageDialog=yes
-VersionInfoVersion=1.1.6
+VersionInfoVersion=1.1.8
 VersionInfoCompany=Lume
 VersionInfoDescription=Lume Setup
 VersionInfoProductName=Lume
-VersionInfoProductVersion=1.1.6
+VersionInfoProductVersion=1.1.8
 
 [Languages]
 Name: "chinesesimp"; MessagesFile: "{#SourcePath}\installer-languages\ChineseSimplified.isl"

@@ -17,6 +17,7 @@ Lume 客户端整体按 AGPL-3.0 发布（见 `LICENSE`）。其中包含的第�
 
 | 项目 | 许可 | 位置 |
 |---|---|---|
+| FFmpeg ffprobe 8.1.1 x64 | GPL v3 | [Gyan full build](https://www.gyan.dev/ffmpeg/builds/) · [上游源码](https://github.com/FFmpeg/FFmpeg/commit/239f2c733d) · 随包提供 python-runtime/ffprobe-LICENSE.txt 和 ffprobe-SOURCES.txt，哈希见 Copy-LxProbe.ps1。 |
 | CPython 3.14.10 Windows x64 embeddable package | PSF-2.0 及随包第三方许可 | 构建和安装目录 `python-runtime/`，完整许可在 `python-runtime/LICENSE.txt`；[官方来源](https://www.python.org/downloads/release/python-31410/)，固定 SHA-256 见 `native-rebuild/cmake/StageLxSync.cmake` |
 | Three.js | MIT | `ui/music-visualizers/vendor/`、`motif-vendor/` |
 | PixiJS 及依赖（@pixi/colord、earcut、eventemitter3、ismobilejs、parse-svg-path、tiny-lru、@xmldom/xmldom） | MIT / ISC / BSD-3 | `ui/music-visualizers/lumiere/`、`reference*/` |

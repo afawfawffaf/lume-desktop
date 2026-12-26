@@ -27,7 +27,13 @@ LX 同步还会从 python.org 下载固定版本的 CPython 3.14.10 x64 嵌入�
 `python-3.14.10-embed-amd64.zip` 放入此目录；哈希记录在
 `native-rebuild/cmake/StageLxSync.cmake`。构建会把 `lxsync.py` 和完整的
 `python-runtime/`（包含许可）放到主程序旁，安装包也必须保留它们。
-最终用户无需安装 Python；只同步歌词也不依赖 ffmpeg 或音频解析服务。
+最终用户无需安装 Python。仅同步歌词不依赖 ffprobe 或音频解析服务。
+
+制作 1.1.8 安装包、完整便携包或 LX 更新包时，准备 Gyan 的 Windows x64
+`ffmpeg-8.1.1-full_build` 解压目录，将环境变量 `LUME_FFMPEG_ROOT` 指向该目录。
+未指定时从 PATH 中的 `bin/ffprobe.exe` 推导目录。打包脚本
+`native-rebuild/tools/release/Copy-LxProbe.ps1` 核对工具、许可、构建说明的
+SHA-256，复制到 `python-runtime/`。开发时可使用 PATH 中的 ffprobe。
 
 ## 2. 编译
 
@@ -76,11 +82,11 @@ node --test tests/
 
 ```bat
 cd native-rebuild
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\scripts\package-original-pages.ps1 ^
+pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\scripts\package-original-pages.ps1 ^
   -IncludeWallpaperValidationRuntime -WallpaperValidationOnly -VerificationMode Quick -OutputDirectory <输出目录>
 ```
 
-为已有 Lume 1.1.3 用户生成只含程序、界面和 LX 运行环境的更新包（不读取个人安装目录）：
+为已有 Lume 1.1.8 用户生成只含程序、界面和 LX 运行环境的更新包（不读取个人安装目录）：
 
 ```powershell
 .\native-rebuild\tools\release\Package-LxSyncUpdate.ps1

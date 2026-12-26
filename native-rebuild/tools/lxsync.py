@@ -48,7 +48,8 @@ AUDIO_EXT = ('.mp3', '.m4a', '.flac', '.aac', '.ogg')
 # Keep resolver requests serial. A separate bounded worker handles sidecars.
 LEVELS = {'auto': ('320k', '128k'), '128k': ('128k',), '320k': ('320k',), 'flac': ('flac',)}
 MAX_AUDIO_BYTES = 512 * 1024 * 1024
-PROBE = shutil.which('ffprobe')
+BUNDLED_PROBE = Path(__file__).resolve().parent / 'python-runtime' / 'ffprobe.exe'
+PROBE = str(BUNDLED_PROBE) if BUNDLED_PROBE.is_file() else shutil.which('ffprobe')
 last_progress = 0.0
 last_resolution = 0.0
 

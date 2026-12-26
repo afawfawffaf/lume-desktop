@@ -68,7 +68,7 @@ $packageRoot = Join-Path $repoRoot ('build-artifacts\native-rebuild\package-orig
 $stage = Join-Path $packageRoot 'stage'
 $outputRoot = Join-Path $packageRoot 'output'
 $extractRoot = Join-Path $packageRoot 'extracted'
-$outputName = 'LumeSetup-1.1.6.exe'
+$outputName = 'LumeSetup-1.1.8.exe'
 $output = Join-Path $OutputDirectory $outputName
 # LUME_ISCC / LUME_INNOUNP select other installs of Inno Setup 6 and innounp.
 $iscc = if ($env:LUME_ISCC) { $env:LUME_ISCC } else { Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe' }
@@ -296,6 +296,7 @@ foreach ($name in $products) {
     Copy-Item -LiteralPath (Join-Path $releaseRoot $name) -Destination (Join-Path $stage $name)
 }
 Copy-Item -LiteralPath (Join-Path $releaseRoot 'python-runtime') -Destination (Join-Path $stage 'python-runtime') -Recurse
+& (Join-Path $repoRoot 'native-rebuild\tools\release\Copy-LxProbe.ps1') -PayloadDirectory $stage
 $notificationIdentityRoot = Join-Path $releaseRoot 'notification-identity'
 $notificationIdentityEnabled = Select-String -LiteralPath (Join-Path $releaseRoot 'CMakeCache.txt') -Pattern '^LUME_NOTIFICATION_IDENTITY:BOOL=ON$' -Quiet
 $notificationIdentityMode = 'metadata-only-not-user-ready'
@@ -465,6 +466,10 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\platform\windows\wid
 Copy-Item -LiteralPath (Join-Path $repoRoot 'native-rebuild\platform\windows\widget_ui\SOURCES.md') -Destination (Join-Path $stage 'WidgetUI-SOURCES.md')
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'licenses') | Out-Null
 foreach ($name in $licenses) { Copy-Item -LiteralPath (Join-Path $licenseRoot $name) -Destination (Join-Path $stage ('licenses/' + $name)) }
+foreach ($file in @('LICENSE','PROVENANCE.md','THIRD-PARTY.md')) {
+    Copy-Item -LiteralPath (Join-Path $repoRoot $file) -Destination (Join-Path $stage "licenses\$file")
+}
+& (Join-Path $repoRoot 'native-rebuild\tools\release\Copy-MpvNotices.ps1') -Stage $stage -RuntimeHashes $runtimeExpectedHashes
 $musicOnlineNoticeRoot = Join-Path $stage 'licenses/music-online'
 New-Item -ItemType Directory -Force -Path $musicOnlineNoticeRoot | Out-Null
 foreach ($entry in $musicOnlineNotices.GetEnumerator()) {
@@ -829,13 +834,13 @@ Complete-PackagePhase 'acceptance-probes'
 $previousHash = $null
 if (Test-Path -LiteralPath $output -PathType Leaf) {
     $previousHash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
-    $previous = Join-Path $packageRoot 'previous-LumeSetup-1.1.6.exe'
+    $previous = Join-Path $packageRoot 'previous-LumeSetup-1.1.8.exe'
     Copy-Item -LiteralPath $output -Destination $previous
     if ((Get-FileHash -LiteralPath $previous -Algorithm SHA256).Hash -ne $previousHash) { throw 'Previous installer backup verification failed' }
 }
 foreach ($suffix in @('.sha256.txt', '.验收说明.txt')) {
     if (Test-Path -LiteralPath ($output + $suffix) -PathType Leaf) {
-        Copy-Item -LiteralPath ($output + $suffix) -Destination (Join-Path $packageRoot ('previous-LumeSetup-1.1.6.exe' + $suffix))
+        Copy-Item -LiteralPath ($output + $suffix) -Destination (Join-Path $packageRoot ('previous-LumeSetup-1.1.8.exe' + $suffix))
     }
 }
 # Prepare and verify on the destination volume, then replace the installer in
