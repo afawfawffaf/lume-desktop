@@ -52,19 +52,20 @@
     const { release, asset } = result;
     $('release-card').classList.remove('loading', 'unavailable');
     $('release-card').classList.add('ready');
-    $('release-title').textContent = `当前公开版本：${release.name || release.tag_name}`;
-    $('release-note').textContent = '这是可直接使用的 Windows x64 完整版本，动态壁纸所需的 mpv 运行时已包含在内。';
+    $('release-title').textContent = release.tag_name;
+    $('release-note').textContent = '已包含动态壁纸所需的 mpv 运行时';
     const download = $('download');
-    download.querySelector('span').textContent = asset.name.toLowerCase().endsWith('.exe') ? '下载 Windows x64 安装包' : '下载 Windows x64 完整便携版';
+    download.querySelector('span').textContent = asset.name.toLowerCase().endsWith('.exe') ? '下载安装包' : '下载完整便携版';
     download.href = asset.browser_download_url;
     download.classList.remove('disabled');
     download.removeAttribute('aria-disabled');
     $('asset-name').textContent = asset.name;
+    $('file-info').hidden = false;
     $('asset-size').textContent = formatSize(asset.size);
     $('release-details').hidden = false;
     $('release-notes').href = release.html_url;
   }).catch(() => {
-    setUnavailable('完整版本正在准备',
-      '当前还没有通过完整运行时验证的公开安装包。准备完成后，下载按钮会自动开放。', '尚未开放下载');
+    setUnavailable('无法获取版本信息',
+      '请刷新页面重试，或前往「所有版本」查看下载文件。', '下载暂不可用');
   });
 })();

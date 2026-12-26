@@ -3,82 +3,94 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Lume Desktop Windows x64 完整版下载页面">
   <meta name="color-scheme" content="light dark">
-  <title>Lume Desktop 下载</title>
+  <meta name="description" content="下载 Lume Desktop Windows x64 完整版，使用动态壁纸、桌面组件、灵动岛与全屏歌词。">
+  <title>Lume Desktop · Windows 下载</title>
+  <link rel="icon" href="./lume.ico">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./requirements.css">
-  <style>[hidden]{display:none!important}</style>
 </head>
 <body>
-  <div class="page-glow page-glow-one" aria-hidden="true"></div>
-  <div class="page-glow page-glow-two" aria-hidden="true"></div>
+  <header>
+    <div class="brand"><img src="./lume.ico" width="38" height="38" alt="">Lume</div>
+    <nav aria-label="快捷入口">
+      <a href="#help">安装帮助</a>
+      <a href="https://github.com/afawfawffaf/lume-desktop">GitHub ↗</a>
+    </nav>
+  </header>
   <main>
-    <header>
-      <img src="./lume-mark.svg" alt="Lume" width="72" height="72">
-      <div>
-        <h1>Lume Desktop</h1>
-        <p class="subtitle">让壁纸、音乐与日常工具，共同成为你的桌面。</p>
-      </div>
-    </header>
-
-    <section class="intro" aria-labelledby="intro-title">
-      <h2 id="intro-title" class="visually-hidden">项目说明</h2>
-      <p>
-        这是由 <a href="https://github.com/afawfawffaf" rel="author">@afawfawffaf</a>
-        维护的 Lume Windows 桌面客户端，包含动态壁纸、桌面组件、Dock、灵动岛和音乐歌词。
-        本项目基于 <a href="https://github.com/HloongDev/Lumedesktop">Lume 上游项目</a>继续开发，
-        来源、贡献和许可均在源码仓库中公开说明。
-      </p>
-    </section>
-
-    <section class="release loading" id="release-card" aria-live="polite" aria-labelledby="release-title">
-      <div class="release-top">
-        <div class="release-copy">
-          <span class="eyebrow"><span class="status-dot" aria-hidden="true"></span>Windows 10 / 11 · x64</span>
-          <h2 id="release-title">正在查找完整公开版本</h2>
-          <p id="release-note">正在从 GitHub Releases 核对安装包与动态壁纸运行时。</p>
+    <section class="hero" aria-labelledby="name">
+      <div id="release-card" class="loading" aria-live="polite">
+        <div class="platform">
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h7.5v7.5H0zm8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zm8.5 0H16V16H8.5z"/></svg>
+          Windows 10 / 11 · x64
         </div>
-        <div class="windows-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+        <h1 id="name">Lume Desktop</h1>
+        <p class="intro">把歌词铺在动态壁纸上，用灵动岛切歌，<br>从 Dock 打开常用应用。</p>
+        <div class="actions">
+          <a id="download" class="button disabled" aria-disabled="true">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+            <span>正在获取版本…</span>
+          </a>
+          <a class="secondary" href="https://github.com/afawfawffaf/lume-desktop/releases">所有版本 →</a>
+        </div>
+        <div class="meta">
+          <span id="release-title">正在查询完整版本</span>
+          <span id="release-details" hidden><span id="asset-size"></span></span>
+        </div>
+        <p id="release-note"></p>
+        <noscript>请启用 JavaScript，或在「所有版本」中选择包含 mpv 的完整 x64 版。</noscript>
       </div>
-      <div class="actions">
-        <a id="download" class="button disabled" aria-disabled="true"><span>请稍候</span></a>
-        <a class="secondary" href="https://github.com/afawfawffaf/lume-desktop/releases">查看所有版本 <span aria-hidden="true">→</span></a>
-      </div>
-      <dl id="release-details" hidden>
-        <div><dt>文件</dt><dd id="asset-name"></dd></div>
-        <div><dt>大小</dt><dd id="asset-size"></dd></div>
-        <div><dt>运行时</dt><dd>已包含 mpv 动态壁纸运行时</dd></div>
-      </dl>
+      <figure>
+        <video id="tour" width="1280" height="800" muted loop playsinline controls preload="none"
+               poster="./media/lume-tour.jpg" src="./media/lume-tour.mp4"
+               aria-label="从 Dock 启动 Lume，浏览壁纸库、桌面组件与本地音乐">
+          <a href="./media/lume-tour.mp4">观看 Lume 桌面演示</a>
+        </video>
+      </figure>
     </section>
-
-    <section class="features" aria-label="完整版本包含的功能">
-      <article><span class="feature-icon" aria-hidden="true">◫</span><h2>桌面融入日常</h2><p>动态壁纸、Dock、灵动岛与桌面组件统一管理。</p></article>
-      <article><span class="feature-icon" aria-hidden="true">♪</span><h2>音乐留在桌面</h2><p>音乐卡片、13 种歌词样式和全屏桌面歌词。</p></article>
-      <article><span class="feature-icon" aria-hidden="true">✓</span><h2>完整运行环境</h2><p>正式完整包会随附动态壁纸所需的 mpv 运行时。</p></article>
+    <section class="features" aria-label="主要功能">
+      <article>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3M3 15l5-5 4 4 3-3 6 6"/><circle cx="16" cy="8" r="1"/></svg>
+        <h2>动态壁纸</h2><p>用喜欢的图片或视频作背景，搭配透明、磨砂或玻璃材质。</p>
+      </article>
+      <article>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 17V5l12-2v12M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>
+        <h2>桌面歌词</h2><p>双击音乐卡片展开歌词，右键更换样式、字体与背景。<a href="./media/fullscreen-lyrics-demo.gif">查看全屏演示 ↗</a></p>
+      </article>
+      <article>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="6" rx="3"/><rect x="3" y="13" width="7" height="8" rx="2"/><path d="M14 14h7m-7 6h5"/></svg>
+        <h2>灵动岛与组件</h2><p>悬停查看播放进度，把时钟、天气和待办留在桌面上。</p>
+      </article>
     </section>
-
-    <section class="requirement" aria-labelledby="webview-title">
-      <div class="requirement-icon" aria-hidden="true">W</div>
-      <div>
-        <h2 id="webview-title">界面打不开？安装 WebView2 Runtime</h2>
-        <p>大多数 Windows 10 / 11 电脑已经自带。如果启动后界面空白、无法加载或提示缺少 WebView2，请打开微软官方下载页，下载并安装 <strong>Evergreen Standalone Installer · x64</strong>，安装完成后重新运行 <strong>LumeLauncher.exe</strong>。</p>
-        <a href="https://developer.microsoft.com/microsoft-edge/webview2/consumer/">打开微软 WebView2 官方下载页 <span aria-hidden="true">→</span></a>
-      </div>
+    <section id="help" aria-label="安装帮助">
+      <details>
+        <summary>启动后界面空白，或提示缺少 WebView2？</summary>
+        <p>从 <a href="https://developer.microsoft.com/microsoft-edge/webview2/consumer/">微软官方下载页 ↗</a> 安装 <strong>Evergreen Standalone Installer · x64</strong>，然后重新运行 <code>LumeLauncher.exe</code>。若仍无法加载，请重启电脑。</p>
+      </details>
+      <details>
+        <summary>如何确认下载的是完整版本？</summary>
+        <p>本页主下载包含动态壁纸所需的 mpv 运行时。<span id="file-info" hidden>文件名为 <code id="asset-name"></code>。</span>请查看当前下载包的 <a id="release-notes" href="https://github.com/afawfawffaf/lume-desktop/releases">版本说明 ↗</a>。</p>
+      </details>
     </section>
-
-    <section class="links" aria-label="项目链接">
-      <a href="https://github.com/afawfawffaf/lume-desktop">源码仓库</a>
-      <a id="release-notes" href="https://github.com/afawfawffaf/lume-desktop/releases">版本说明</a>
+  </main>
+  <footer>
+    <p>由 <a href="https://github.com/afawfawffaf">@afawfawffaf</a> 基于 <a href="https://github.com/HloongDev/lume-desktop">Lume 上游项目</a> 维护的衍生版本 · AGPL-3.0</p>
+    <nav aria-label="项目资料">
       <a href="https://github.com/afawfawffaf/lume-desktop/blob/main/BUILDING.md">构建说明</a>
       <a href="https://github.com/afawfawffaf/lume-desktop/blob/main/PROVENANCE.md">来源与贡献</a>
-    </section>
-    <footer>由 afawfawffaf 维护的 Lume 衍生版本 · AGPL-3.0</footer>
-
-    <noscript>
-      <p class="notice">浏览器未启用 JavaScript。请前往 Releases，选择明确标注“完整 x64 版并包含 mpv”的文件。</p>
-    </noscript>
-  </main>
+    </nav>
+  </footer>
+  <script>
+    const tour = document.getElementById('tour');
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (!motion.matches) {
+      // Native controls remain available if the browser blocks autoplay.
+      tour.play().catch(() => {});
+    }
+    motion.addEventListener('change', event => {
+      if (event.matches) tour.pause();
+    });
+  </script>
   <script src="./download.js" defer></script>
 </body>
 </html>

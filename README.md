@@ -1,101 +1,81 @@
 <div align="center">
 
-<img src="native-rebuild/packaging/notification-identity/Assets/Square150x150Logo.png" alt="Lume 标志" width="96" />
+<img src="native-rebuild/packaging/notification-identity/Assets/Square150x150Logo.png" width="72" alt="Lume 标志" />
 
-# Lume
+# Lume Desktop
 
-**让壁纸、音乐与日常工具，共同成为你的桌面。**
+**为 Windows 10 / 11 x64 打造的桌面工具**
 
-为 Windows 打造的桌面美化与效率工具，集动态壁纸、灵动岛、Dock、桌面组件和音乐歌词于一体。
+用动态壁纸铺满屏幕，把常用应用放进 Dock，让歌词跟着音乐浮在桌面上。
 
-[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white)](#开始使用)
-[![C++](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)](#开发与构建)
-[![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
+[![下载 Lume](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD_Lume-5265DC?style=for-the-badge)](https://afawfawffaf.github.io/lume-desktop/)
+[![所有版本](https://img.shields.io/badge/%E6%89%80%E6%9C%89%E7%89%88%E6%9C%AC-303747?style=for-the-badge&logo=github)](https://github.com/afawfawffaf/lume-desktop/releases)
 
-[**下载 Lume**](https://afawfawffaf.github.io/lume-desktop/) · [了解功能](#让桌面按你的习惯工作) · [开始使用](#开始使用) · [从源码构建](BUILDING.md) · [反馈问题](https://github.com/afawfawffaf/lume-desktop/issues)
+[快速上手](#开始使用) · [功能一览](#功能一览) · [音乐设置](#音乐设置) · [构建指南](BUILDING.md) · [反馈问题](https://github.com/afawfawffaf/lume-desktop/issues)
+
+<a href="https://afawfawffaf.github.io/lume-desktop/media/lume-tour.mp4">
+  <img src="docs/media/lume-tour.gif" width="640" alt="从 Dock 打开 Lume，浏览壁纸库、桌面组件和本地音乐" />
+</a>
+
+<sub>Dock 启动 · 壁纸库 · 桌面组件 · 本地音乐　｜　<a href="https://afawfawffaf.github.io/lume-desktop/media/lume-tour.mp4">观看高清演示 ↗</a></sub>
 
 </div>
 
----
+本仓库由 [@afawfawffaf](https://github.com/afawfawffaf) 基于 [Lume 上游项目](https://github.com/HloongDev/lume-desktop) 继续开发，属于非官方衍生版本。[来源与贡献](PROVENANCE.md) · [AGPL-3.0](LICENSE)
 
-> **项目来源与维护者**：本仓库是基于 [Lume 上游项目](https://github.com/HloongDev/lume-desktop) 开发的衍生版本，由 [@afawfawffaf](https://github.com/afawfawffaf) 维护。上游原作者与第三方贡献者保留各自代码及资源的版权；本仓库的维护者负责后续改进与发布，不代表上游官方。详细来源、基线和改动记录见 [来源与贡献说明](PROVENANCE.md)。
+## 开始使用
 
-Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时间和待办，在灵动岛切换歌曲，从 Dock 打开常用应用，也可以让歌词浮在正在播放的壁纸上。
+1. **安装并启动**　从 [下载页](https://afawfawffaf.github.io/lume-desktop/) 获取完整包。使用便携包时，解压后运行 `LumeLauncher.exe`。
+2. **布置桌面**　选一张壁纸，开启 Dock 和灵动岛，再把时钟、天气或待办放到顺手的位置。
+3. **试试桌面歌词**　播放音乐，双击音乐卡片展开歌词。右键把背景设为「无」，就能透过歌词看到当前壁纸。
 
-你可以只开一个时钟，也可以搭配一整套桌面布局。组件按需启用，位置、样式和显示方式由你选择。
+> [!NOTE]
+> 下方介绍的是 `main` 分支的功能。安装包与源码分开更新，具体功能以 [各版本说明](https://github.com/afawfawffaf/lume-desktop/releases) 为准。
+>
+> **使用 1.1.6 时请选文件名带 `-fixed` 的修复版**，原版可能在启动时崩溃。
 
-## 让桌面按你的习惯工作
+<details>
+<summary><strong>安装与排障 · 旧版下载、界面空白、动态壁纸与材质问题</strong></summary>
 
-| 想做什么 | Lume 提供什么 |
-| --- | --- |
-| 给桌面换一种氛围 | 静态与动态壁纸，搭配透明、磨砂和玻璃材质 |
-| 少切换几个窗口 | 灵动岛展示音乐、时间与状态信息，提供播放控制和剪贴板入口 |
-| 更快找到常用应用 | Dock、启动台与桌面图标收纳 |
-| 让音乐融入桌面 | 音乐卡片、17 种歌词样式、自选背景与全屏桌面歌词；B站 MV 背景（可锁定、可搜索、可悬浮小窗） |
-| 把日常信息放在眼前 | 时钟、日历、天气、黄历、待办清单、性能监测与音频频谱 |
-| 改任务栏和快捷面板 | 任务栏透明与自动隐藏、Dock 美化、控制中心（音量、亮度、网络、蓝牙） |
-| 保持自己的桌面布局 | 按需开启组件，调整外观，在全屏歌词中单独控制组件显示 |
+首次发布的 `LumeSetup-1.1.6.exe` 与 `Lume-Complete-x64-1.1.6-8b1c0266.zip` 内含一个会导致启动崩溃的 `LumeGlass.dll`，已从 release 撤下。请下载带 **`-fixed`** 后缀的修复版（`LumeSetup-1.1.6-fixed.exe` / `Lume-Complete-x64-1.1.6-fixed.zip`）。修复版与原始 1.1.6 功能一致，仅替换了该 DLL。
 
-### 灵动岛：随手可用的小空间
+已有的 [v1.0.8 便携包](https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.0.8-portable) 是较早版本，不包含本文所述的全部改进。
 
-灵动岛将常看的信息和常用操作集中在桌面上的一个小区域。
+- 支持环境：Windows 10 / 11 x64。具体视觉效果取决于 Windows 版本、显卡与运行环境。
+- WebView2 界面需要 Microsoft Edge WebView2 Runtime。
+- 动态壁纸需要 mpv 运行时。上述旧版便携包不含 `mpv.exe`，相关补充方式以其发布说明为准。
+- **玻璃/磨砂材质需要 Windows Graphics Capture 能抓取桌面窗口。** 若同时运行 TranslucentTB、ExplorerPatcher 等接管任务栏或桌面层的工具，捕获会被系统拒绝，材质将退化为透明。同一时刻只能有一个程序接管任务栏，请二选一。
 
-- **音乐控制**：查看歌曲与播放状态，切歌、暂停，调整进度和音量。
-- **信息组合**：选择左右两侧显示的信息，搭配不同的展开组件与样式。
-- **剪贴板与文件暂存**：查看剪贴板历史、固定或移除条目，暂存文件并查看路径。
-- **外观调整**：选择尺寸、形状、材质和动画效果，配置悬停展开等交互。
-- **歌词常驻**：钉住小灵动岛，让紧凑的歌词区域保持可见。
-- **音乐颜文字**：播放音乐时，紧凑胶囊会用随机轮换的颜文字代替频谱条，表达歌曲的能量；暂停时换成困倦脸。
+大多数 Windows 10 / 11 电脑已经安装 WebView2 Runtime。如果启动 Lume 后界面空白、无法加载，
+或系统提示缺少 WebView2，请打开[微软 WebView2 官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)，
+下载并安装 **Evergreen Standalone Installer · x64**。安装完成后重新运行 `LumeLauncher.exe`；仍无法加载时重启一次电脑。
 
-### 音乐：从一张卡片，到整个桌面
+</details>
 
-播放音乐时，可以用小卡片查看歌曲，也可以双击展开为歌词大卡片。大卡片的右键菜单集中提供样式、字体、颜色、特效和背景设置。
+## 功能一览
 
-**17 种歌词样式**
+| 功能 | 可以做什么 |
+| :--- | :--- |
+| 壁纸与材质 | 切换静态或动态壁纸，搭配透明、磨砂或玻璃效果 |
+| 灵动岛 | 悬停展开播放控制，钉住歌词，查看通知、剪贴板和暂存文件 |
+| 音乐与歌词 | 在音乐卡片和全屏歌词之间切换，搭配 17 种歌词样式、自选背景或 B 站 MV |
+| 桌面组件 | 添加时钟、日历、天气、黄历、待办、性能监测和音频频谱 |
+| Dock 与启动台 | 启动常用应用，收纳桌面图标、文件和文件夹 |
+| 任务栏与控制中心 | 设置任务栏透明和自动隐藏，调节音量、亮度，管理网络与蓝牙 |
 
-云阶 · 浮名 · 商籁 · 画境 · 3D · 绘光 · 心象 · 倾诉 · 群唱 · 镜台 · 时计 · 流光 · 凝彩 · 回环 · 雾笺 · 花火 · 静止
+<details>
+<summary><strong>灵动岛 · 播放控制、剪贴板与文件暂存</strong></summary>
 
-不同样式保留各自的排版、动画与视觉表现；还可以搭配雨窗、雪天、星河等特效，调整字体、颜色与动画强度。其中回环、雾笺、花火、静止来自 Folia 0.8.2 的一组样式。
+灵动岛展开后可以自由排列七个面板，包括音乐、日历天气、专注、系统、待办、时钟和 Shelf。
 
-**背景由你选择**
+- **音乐**　切歌、暂停、调节进度和音量。钉住小灵动岛后，歌词会保持可见。播放时胶囊里的颜文字会随着音乐变化，暂停时换成困倦脸。
+- **Shelf**　查看、固定或移除剪贴板记录。把文件拖入面板即可暂存，右键可复制或清空。
+- **外观与交互**　选择两侧显示的信息，调整尺寸、形状、材质、动画和悬停展开方式。
 
-- 从电脑选择图片或视频。
-- 使用 Lume 本地壁纸。
-- 将背景设为「无」，透出桌面上正在显示的壁纸。
+</details>
 
-**全屏桌面歌词**
-
-在歌词大卡片上右键，选择「全屏桌面歌词」，歌词会铺开到桌面；按 `Esc` 或通过右键菜单恢复卡片。恢复时保留原来的卡片位置、大小与背景选择。
-
-透明歌词可以叠加在 Wallpaper Engine 等壁纸软件显示的壁纸上。这里通过透明窗口呈现桌面背景，不需要把壁纸导入 Lume，也不代表与 Wallpaper Engine 的接口进行了集成。
-
-全屏歌词显示时，Dock 仍可用于打开应用。音乐设置中的「全屏歌词中的桌面组件」可以独立控制 Dock、时钟、天气等**已启用组件**在此模式下是否显示；退出全屏后恢复原来的显示安排，不改动组件原有设置。
-
-**B站 MV 背景**
-
-开启后，Lume 会跟随当前歌曲自动匹配 B站 MV，作为画面衬在歌词背后。匹配综合歌名、UP主、时长与播放量打分，不需要手动指定。
-
-- **锁定与跟随**：点「锁定当前画面」冻结当前 MV，切歌也不会打断；点「取消锁定（跟随歌曲）」立即回到当前歌曲。「选定了某个 MV」和「锁定画面」是两回事——挑完只是现在看这个，切歌仍会跟随。
-- **搜索指定 MV**：输入歌名，返回 B站默认前三条（封面 / 标题 / UP主 / 播放量）供挑选，选中后按 bvid 精确解析，不会二次匹配到别的视频。
-- **脱离应用悬浮显示**：点「脱离应用悬浮显示」把 MV 弹成独立置顶小窗，可以拖到屏幕任意位置、盖在其它程序上；窗口位置与大小会被记住。点「收回悬浮窗」回到卡片内显示。
-- **画面偏移**：MV 开头常带有 UP主 加的开场片段，与歌曲对不上。「画面偏移」提供 `−5 / −1 / +1 / +5` 秒按钮，按 bvid 分别记忆，范围 ±60 秒。
-- **暂停跟随**：音乐暂停时画面同步暂停。
-
-**B站扫码登录与画质**
-
-未登录时 B站只提供 480P。扫码登录后可解锁更高画质：
-
-1. 在音乐卡片右键菜单或音乐设置里点「B站账号 · 画质设置」
-2. 点「获取二维码」，用 B站 手机客户端扫码
-3. 状态依次显示「等待扫码」→「已扫码」→「已登录」
-
-登录态用 Windows DPAPI 加密保存在本机，重启 Lume 后自动恢复，不需要每次重新扫码。
-
-可用画质（由高到低）：`8K / HDR / 4K / 1080P60 / 1080P+ / 1080P / 720P / 480P`。默认取最高档；某个视频本身没有那一档时，自动降级到该视频实际支持的最高画质。
-
-> 登录凭据只保存在原生侧，不会进入页面、日志或任何状态帧；页面只读到「是否登录」和「画质上限」。B站 不属于下方三平台音乐账号体系，它是独立的 MV/画质通道。
-
-### 桌面组件：需要什么，就留下什么
+<details>
+<summary><strong>桌面组件 · 各组件用途与操作</strong></summary>
 
 | 组件 | 用途 |
 | --- | --- |
@@ -110,9 +90,73 @@ Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时
 
 桌面卡片采用简洁外观，关闭组件等操作可从右键菜单进入。
 
-灵动岛展开后可以从 7 个面板里自由排列组合：音乐、日历天气、专注、系统、待办、时钟，以及 **Shelf**——Shelf 集中放剪贴板历史和临时暂存的文件（拖文件进去即可，右键复制或清空）。
+</details>
 
-### 同步 LX 歌词
+## 音乐设置
+
+<div align="center">
+
+<img src="docs/media/fullscreen-lyrics-demo.gif" width="720" alt="全屏桌面歌词演示，从歌词卡片的右键菜单切换到桌面全景" />
+
+<sub>全屏桌面歌词 · 右键点击歌词大卡片，选择「全屏桌面歌词」。按 Esc 返回卡片。</sub>
+
+</div>
+
+双击音乐卡片展开歌词，右键打开菜单，就能更换样式、字体、颜色、特效和背景。
+
+<details>
+<summary><strong>17 种歌词样式与背景</strong></summary>
+
+云阶 · 浮名 · 商籁 · 画境 · 3D · 绘光 · 心象 · 倾诉 · 群唱 · 镜台 · 时计 · 流光 · 凝彩 · 回环 · 雾笺 · 花火 · 静止
+
+不同样式保留各自的排版、动画与视觉表现；还可以搭配雨窗、雪天、星河等特效，调整字体、颜色与动画强度。其中回环、雾笺、花火、静止来自 Folia 0.8.2 的一组样式。
+
+背景可以选电脑里的图片、视频或 Lume 本地壁纸。选择「无」会透出当前桌面，也能看到 Wallpaper Engine 等软件正在播放的壁纸。这种效果由透明窗口实现，无需导入壁纸或接入其他软件的接口。
+
+</details>
+
+<details>
+<summary><strong>全屏歌词 · 保留 Dock 和指定组件</strong></summary>
+
+选择「全屏桌面歌词」后，仍可通过 Dock 打开应用。按 `Esc` 或通过右键菜单返回卡片，原来的位置、大小和背景都会保留。
+
+在音乐设置中打开「全屏歌词中的桌面组件」，可单独选择哪些已启用的组件继续显示。退出全屏后，Dock、时钟、天气等组件会恢复原来的显示状态。
+
+</details>
+
+<details>
+<summary><strong>B 站 MV · 搜索、锁定、悬浮窗与画面同步</strong></summary>
+
+开启 MV 背景后，Lume 会根据当前歌曲的歌名、UP 主、时长和播放量自动匹配 B 站视频。暂停音乐时，视频同步暂停。
+
+| 想做什么 | 操作 |
+| --- | --- |
+| 手动选 MV | 搜索歌名，从前三条结果中选定视频。切歌后仍会自动匹配。 |
+| 切歌时保留画面 | 点「锁定当前画面」。要恢复自动匹配，点「取消锁定（跟随歌曲）」。 |
+| 在其他窗口上看 MV | 点「脱离应用悬浮显示」，拖动置顶小窗。位置和大小会保留，点「收回悬浮窗」即可还原。 |
+| 让画面跟上音乐 | 用「画面偏移」按 1 秒或 5 秒前后调整，范围为 ±60 秒。每个视频单独记忆。 |
+
+</details>
+
+<details>
+<summary><strong>B 站账号 · 扫码登录与画质</strong></summary>
+
+未登录时 B 站只提供 480P。扫码登录后可解锁更高画质：
+
+1. 在音乐卡片右键菜单或音乐设置里点「B 站账号 · 画质设置」
+2. 点「获取二维码」，用 B 站手机客户端扫码
+3. 状态依次显示「等待扫码」→「已扫码」→「已登录」
+
+登录态用 Windows DPAPI 加密保存在本机，重启 Lume 后自动恢复，不需要每次重新扫码。
+
+可用画质（由高到低）：`8K / HDR / 4K / 1080P60 / 1080P+ / 1080P / 720P / 480P`。默认取最高档；某个视频本身没有那一档时，自动降级到该视频实际支持的最高画质。
+
+> 登录凭据只保存在原生侧，不会进入页面、日志或任何状态帧；页面只读到「是否登录」和「画质上限」。B 站账号仅用于 MV 和画质设置，与音乐账号相互独立。
+
+</details>
+
+<details>
+<summary><strong>LX Music · 同步歌词与管理本地音乐目录</strong></summary>
 
 1. 在 LX Music 电脑版中打开需要同步的歌单。LX 已播放并缓存的歌词可以直接读取。
 2. 打开 Lume 的音乐页，点击左侧「同步 LX 歌词」，选择自己的歌单。
@@ -137,40 +181,18 @@ Lume 把经常需要打开窗口查看的信息，放回桌面：一眼看到时
 `lxsync-config.json` 可放在程序旁，支持 `resolver`、`db`、`out`、`list`；命令行参数优先，
 界面中选择的数据库和音乐目录也优先于配置。同步歌词不会修改 LX 的数据库。
 
-## 开始使用
-
-### 下载与版本
-
-前往 [Releases](https://github.com/afawfawffaf/lume-desktop/releases) 查看已发布的安装包或便携包，并阅读对应版本说明。
-
-> **1.1.6 用户请注意**：首次发布的 `LumeSetup-1.1.6.exe` 与 `Lume-Complete-x64-1.1.6-8b1c0266.zip` 内含一个会导致启动崩溃的 `LumeGlass.dll`，已从 release 撤下。请下载带 **`-fixed`** 后缀的修复版（`LumeSetup-1.1.6-fixed.exe` / `Lume-Complete-x64-1.1.6-fixed.zip`）。修复版与原始 1.1.6 功能一致，仅替换了该 DLL。
-
-**`main` 是当前开发源码，发布包按各自的版本提供功能。** 源码更新与安装包发布分开进行，仓库中的新功能不一定已经进入已有发布包。已有的 [v1.0.8 便携包](https://github.com/afawfawffaf/lume-desktop/releases/tag/v1.0.8-portable) 是较早版本，不包含本文所述的全部改进。
-
-- 支持环境：Windows 10 / 11 x64。具体视觉效果取决于 Windows 版本、显卡与运行环境。
-- WebView2 界面需要 Microsoft Edge WebView2 Runtime。
-- 动态壁纸需要 mpv 运行时。上述旧版便携包不含 `mpv.exe`，相关补充方式以其发布说明为准。
-- **玻璃/磨砂材质需要 Windows Graphics Capture 能抓取桌面窗口。** 若同时运行 TranslucentTB、ExplorerPatcher 等接管任务栏或桌面层的工具，捕获会被系统拒绝，材质将退化为透明。同一时刻只能有一个程序接管任务栏，请二选一。
-
-大多数 Windows 10 / 11 电脑已经安装 WebView2 Runtime。如果启动 Lume 后界面空白、无法加载，
-或系统提示缺少 WebView2，请打开[微软 WebView2 官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)，
-下载并安装 **Evergreen Standalone Installer · x64**。安装完成后重新运行 `LumeLauncher.exe`；仍无法加载时重启一次电脑。
-
-### 第一次打开，建议这样体验
-
-1. **先设置壁纸。** 选择喜欢的背景，确定桌面的整体风格。
-2. **开启 Dock 和灵动岛。** 放入常用应用，选择想在灵动岛中看到的信息。
-3. **添加两三个组件。** 从时钟、天气或待办开始，再按需要调整位置与样式。
-4. **播放一首歌。** 打开音乐卡片，双击展开，右键切换歌词样式与背景。
-5. **试试透明歌词。** 将大卡片背景设为「无」，或进入全屏桌面歌词，让歌词与当前壁纸一起呈现。
-
-不需要一次开启全部功能；从自己每天会用到的部分开始即可。
+</details>
 
 ## 开发与构建
 
-Lume 使用 **C++17 原生 Windows 宿主 + WebView2 界面**。窗口管理、桌面交互与系统能力位于原生层，设置和部分音乐界面由 HTML、CSS 与 JavaScript 实现。
+Lume 使用 **C++17 + WebView2**。原生层负责窗口管理、桌面交互和系统集成，设置页和部分音乐界面由 HTML、CSS 与 JavaScript 实现。
 
-### 快速构建
+[完整构建指南](BUILDING.md) · [本地发布说明](native-rebuild/tools/release/LOCAL-RELEASE.md) · [来源与贡献](PROVENANCE.md)
+
+仓库包含客户端源码，不包含账号、壁纸目录、下载与更新等服务端实现。
+
+<details>
+<summary><strong>快速构建 · Windows x64</strong></summary>
 
 准备 Visual Studio 2022 Build Tools（C++ 桌面开发）、Windows SDK、CMake 3.25+ 和 Ninja。在 **x64 Native Tools Command Prompt for VS 2022** 中执行：
 
@@ -184,9 +206,10 @@ cmake --build --preset windows-release
 
 产物位于仓库根目录下的 `build-artifacts/native-rebuild/release/`。首次配置需要联网获取 WebView2 SDK；动态壁纸还需要单独准备 mpv 运行时。
 
-环境版本、运行时准备、测试与打包步骤请阅读 **[完整构建指南](BUILDING.md)**。
+</details>
 
-### 代码在哪里
+<details>
+<summary><strong>源码目录</strong></summary>
 
 | 路径 | 内容 |
 | --- | --- |
@@ -199,11 +222,10 @@ cmake --build --preset windows-release
 | [`native-rebuild/tools/`](native-rebuild/tools/) | 资源生成、诊断与本地发布工具 |
 | [`native-rebuild/packaging/`](native-rebuild/packaging/) | 安装程序与通知身份打包 |
 
-本地构建、备份、替换安装与启动校验流程见 [本地发布说明](native-rebuild/tools/release/LOCAL-RELEASE.md)。该流程需要已有完整安装；首次构建请从上面的构建指南开始。
+</details>
 
-仓库包含客户端源码，不包含账号、壁纸目录、下载与更新等服务端实现。构建客户端不会同时部署这些服务。
-
-## 来源与本仓库的改进
+<details>
+<summary><strong>本仓库的改进与上游来源</strong></summary>
 
 桌面框架、壁纸、Dock、灵动岛、桌面组件与音乐等基础能力来自 Lume 上游；歌词样式、音乐视觉效果及其他依赖的来源另见 [THIRD-PARTY.md](THIRD-PARTY.md)。上面的功能介绍描述当前版本的使用体验，不表示所有功能均由本仓库原创。
 
@@ -217,6 +239,8 @@ cmake --build --preset windows-release
 - **验证与发布流程**：补充相关原生、前端和浏览器测试，完善本地安装备份、替换与启动校验。
 
 对应提交和实现位置见 [PROVENANCE.md](PROVENANCE.md)。
+
+</details>
 
 ## 反馈与贡献
 
